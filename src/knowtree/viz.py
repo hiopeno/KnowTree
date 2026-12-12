@@ -15,14 +15,13 @@ Implements Chapter 6 and Phase 5 of PROJECT_DEV_PLAN.md:
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date
 import json
 from pathlib import Path
 from typing import Any, Sequence
 
 from knowtree.models import (
     ChangeSource,
-    ChangelogEntry,
     Course,
     KnowledgeNode,
     LeafNode,
@@ -30,12 +29,8 @@ from knowtree.models import (
     MasteryTier,
     SCHEMA_VERSION,
     ScoringConfig,
-    Signal,
-    UpdateStatus,
 )
 from knowtree.review import (
-    SUMMARY_WEAK_MAX_MASTERY,
-    WEAK_NOTE_MAX_MASTERY,
     build_review_report,
     iter_course_leaves,
 )
@@ -48,36 +43,11 @@ from knowtree.scoring import (
     round_half_up_div,
 )
 from knowtree.storage import KnowTreeStore, atomic_write_text
-
-
-def _resolve_date_and_ts(
-    today: date | str | None,
-    now_iso: str | None,
-) -> tuple[date, str, str]:
-    local_now = datetime.now().astimezone()
-    if today is None:
-        anchor = (
-            datetime.fromisoformat(now_iso).date()
-            if now_iso is not None
-            else local_now.date()
-        )
-    elif isinstance(today, date) and not isinstance(today, datetime):
-        anchor = today
-    elif isinstance(today, str):
-        anchor = date.fromisoformat(today)
-    else:
-        raise TypeError(
-            f"today must be date, YYYY-MM-DD str, or None, got {type(today).__name__}"
-        )
-
-    ts = (
-        now_iso
-        if now_iso is not None
-        else datetime.combine(anchor, local_now.time(), tzinfo=local_now.tzinfo).isoformat(
-            timespec="seconds"
-        )
-    )
-    return anchor, anchor.isoformat(), ts
+from knowtree.utils import (
+    is_weak_leaf,
+    resolve_date_and_timestamp,
+    summarize_changelog,
+)
 
 
 def _safe_json_for_script(payload: Any) -> str:
@@ -151,11 +121,7 @@ def _serialize_tree_node(
             "next_eligible_date": next_eligible,
             "cooldown_ready": cooldown_ready,
             "days_until_eligible": days_until_eligible,
-            "is_weak": node.is_measured
-            and (
-                node.mastery <= SUMMARY_WEAK_MAX_MASTERY
-                or (node.mastery < WEAK_NOTE_MAX_MASTERY and bool(node.notes))
-            ),
+            "is_weak": is_weak_leaf(node),
             "history": leaf_history_map.get(cur_path, []),
         }
 
@@ -185,67 +151,6 @@ def _serialize_tree_node(
     }
 
 
-def _build_daily_and_timeline(
-    entries: Sequence[ChangelogEntry],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    buckets: dict[str, list[ChangelogEntry]] = defaultdict(list)
-    for entry in entries:
-        buckets[entry.date].append(entry)
-
-    def _summarize_day(day_entries: Sequence[ChangelogEntry]) -> dict[str, int]:
-        created_nodes = 0
-        misconceptions = 0
-        unfamiliars = 0
-        applied_gains = 0
-        manual_sets = 0
-        inits = 0
-        skipped = 0
-        net_delta = 0
-        for item in day_entries:
-            if item.source == ChangeSource.INIT:
-                inits += 1
-                continue
-            if item.created_node:
-                created_nodes += 1
-            if item.status == UpdateStatus.SKIPPED:
-                skipped += 1
-                continue
-            net_delta += item.delta
-            if item.source == ChangeSource.MANUAL:
-                manual_sets += 1
-            elif item.signal == Signal.MISCONCEPTION.value:
-                misconceptions += 1
-            elif item.signal == Signal.UNFAMILIAR.value:
-                unfamiliars += 1
-            elif item.signal == Signal.APPLIED.value:
-                applied_gains += 1
-        return {
-            "event_count": len(day_entries),
-            "created_nodes": created_nodes,
-            "misconceptions": misconceptions,
-            "unfamiliars": unfamiliars,
-            "applied_gains": applied_gains,
-            "manual_sets": manual_sets,
-            "inits": inits,
-            "skipped": skipped,
-            "net_delta": net_delta,
-        }
-
-    daily_trend = [
-        {"date": day, **_summarize_day(buckets[day])}
-        for day in sorted(buckets.keys())
-    ]
-    timeline = [
-        {
-            "date": day,
-            "summary": _summarize_day(buckets[day]),
-            "entries": [e.to_dict() for e in reversed(buckets[day])],
-        }
-        for day in sorted(buckets.keys(), reverse=True)
-    ]
-    return daily_trend, timeline
-
-
 def build_dashboard_data(
     store: KnowTreeStore,
     *,
@@ -253,7 +158,7 @@ def build_dashboard_data(
     now_iso: str | None = None,
 ) -> dict[str, Any]:
     """Assemble pure-integer structured dashboard data from local JSON & JSONL files."""
-    anchor_date, anchor_str, generated_at = _resolve_date_and_ts(today, now_iso)
+    anchor_date, anchor_str, generated_at = resolve_date_and_timestamp(today, now_iso)
 
     if store.is_initialized():
         cfg = store.load_config()
@@ -291,7 +196,7 @@ def build_dashboard_data(
         courses_by_discipline[course.discipline].append(course)
 
     tier_distribution: dict[str, int] = {tier.value: 0 for tier in MasteryTier}
-    misconception_leaves: list[dict[str, Any]] = []
+    weak_leaves: list[dict[str, Any]] = []
     total_measured_leaves = 0
     total_all_leaves = 0
 
@@ -341,10 +246,8 @@ def build_dashboard_data(
                     continue
                 tier = get_mastery_tier(rec.leaf.mastery)
                 tier_distribution[tier.value] += 1
-                if rec.leaf.mastery <= SUMMARY_WEAK_MAX_MASTERY or (
-                    rec.leaf.mastery < WEAK_NOTE_MAX_MASTERY and bool(rec.leaf.notes)
-                ):
-                    misconception_leaves.append(
+                if is_weak_leaf(rec.leaf):
+                    weak_leaves.append(
                         {
                             "course_id": course.course_id,
                             "discipline": course.discipline,
@@ -400,7 +303,7 @@ def build_dashboard_data(
             }
         )
 
-    misconception_leaves.sort(key=lambda x: (x["mastery"], x["path"]))
+    weak_leaves.sort(key=lambda x: (x["mastery"], x["path"]))
     average_mastery = (
         round_half_up_div(
             sum(c.computed_mastery for c in courses),
@@ -410,9 +313,9 @@ def build_dashboard_data(
         else 0
     )
 
-    daily_trend, timeline = _build_daily_and_timeline(changelog_entries)
+    history_summary = summarize_changelog(changelog_entries)
     review_dict = review_report.to_dict()
-    review_dict["misconception_leaves"] = misconception_leaves
+    review_dict["weak_leaves"] = weak_leaves
 
     return {
         "meta": {
@@ -431,14 +334,13 @@ def build_dashboard_data(
             "measured_leaf_count": total_measured_leaves,
             "average_mastery": average_mastery,
             "today_changes": today_changes,
-            "review_due_count": len(review_report.items),
-            "ebbinghaus_ready_count": len(review_report.ebbinghaus_ready),
-            "misconception_leaf_count": len(misconception_leaves),
+            "unlock_ready_count": len(review_report.items),
+            "weak_leaf_count": len(weak_leaves),
             "tier_distribution": tier_distribution,
         },
         "tree": tree,
-        "daily_trend": daily_trend,
-        "timeline": timeline,
+        "daily_trend": history_summary["daily"],
+        "timeline": history_summary["timeline"],
         "review_queue": review_dict,
     }
 
@@ -1163,7 +1065,7 @@ aside.drawer.open { transform: translateX(0); }
       { label: "已实测 / 总知识点", val: (s.measured_leaf_count || 0) + " / " + (s.total_leaf_count || 0), sub: "已对话实测叶子与预设大纲总计" },
       { label: "全局平均掌握度", val: String(s.average_mastery || 0), sub: "0 ~ 100 纯整数课程均值" },
       { label: "今日变更数", val: String(s.today_changes || 0), sub: "日期 " + ((DATA.meta && DATA.meta.as_of_date) || "-") },
-      { label: "遗忘曲线到期解锁", val: String(s.ebbinghaus_ready_count || 0), sub: "到期可突破 +10 · 薄弱/误区 " + (s.misconception_leaf_count || 0) }
+      { label: "遗忘曲线到期解锁", val: String(s.unlock_ready_count || 0), sub: "到期可突破 +10 · 薄弱/误区 " + (s.weak_leaf_count || 0) }
     ];
     document.getElementById("kpi-grid").innerHTML = cards.map(c =>
       '<div class="kpi-card"><div class="kpi-label">' + esc(c.label) +
@@ -1191,8 +1093,8 @@ aside.drawer.open { transform: translateX(0); }
     document.getElementById("tab-count-trend").textContent = String(totalLogEntries);
     const rq = DATA.review_queue || {};
     const revPaths = new Set();
-    for (const it of (rq.ebbinghaus_ready || [])) revPaths.add(it.path);
-    for (const it of (rq.misconception_leaves || [])) revPaths.add(it.path);
+    for (const it of (rq.items || [])) revPaths.add(it.path);
+    for (const it of (rq.weak_leaves || [])) revPaths.add(it.path);
     document.getElementById("tab-count-review").textContent = String(revPaths.size);
   }
 
@@ -1586,8 +1488,8 @@ aside.drawer.open { transform: translateX(0); }
 
   function renderReviewQueue() {
     const rq = DATA.review_queue || {};
-    const ebbReady = rq.ebbinghaus_ready || [];
-    const misLeaves = rq.misconception_leaves || [];
+    const ebbReady = rq.items || [];
+    const misLeaves = rq.weak_leaves || [];
 
     const weakPool = misLeaves.map(m => Object.assign({ reason: "misconception_weak" }, m));
 

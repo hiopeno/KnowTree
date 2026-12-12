@@ -9,8 +9,7 @@ integers.
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
-from datetime import date, datetime
+from datetime import date
 import json
 from pathlib import Path
 import sys
@@ -19,8 +18,6 @@ from typing import Any, Callable, Sequence
 from knowtree.models import (
     CeilingMode,
     ChangeSource,
-    ChangelogEntry,
-    Course,
     CourseOrigin,
     GroupNode,
     KnowledgeNode,
@@ -31,6 +28,10 @@ from knowtree.models import (
     Signal,
     UpdateStatus,
     UserProfile,
+)
+from knowtree.onboarding import (
+    build_courses_from_init_config,
+    run_builtin_init_wizard,
 )
 from knowtree.review import (
     build_review_report,
@@ -45,22 +46,14 @@ from knowtree.scoring import (
     get_mastery_tier,
     get_next_eligible_date,
     is_ebbinghaus_cooldown_ready,
-    resolve_initial_rating,
 )
 from knowtree.storage import (
     KnowTreeError,
     KnowTreeStore,
     UpdateOutcome,
 )
-from knowtree.templates import (
-    CourseTemplate,
-    build_cold_start_course,
-    build_course_from_template,
-    build_custom_course,
-    find_template,
-    get_cold_start_templates,
-    get_elective_templates,
-)
+from knowtree.templates import find_template
+from knowtree.utils import resolve_date, summarize_changelog
 from knowtree.viz import export_dashboard
 
 
@@ -92,237 +85,9 @@ def _parse_int_strict(raw: str) -> int:
         raise argparse.ArgumentTypeError(f"expected integer, got {raw!r}") from exc
 
 
-def _resolve_anchor_date(date_str: str | None) -> date:
-    if date_str is None:
-        return datetime.now().astimezone().date()
-    return date.fromisoformat(date_str)
-
-
 # ---------------------------------------------------------------------------
 # Subcommand 1: `init`
 # ---------------------------------------------------------------------------
-
-
-def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]:
-    """Build initial courses from `--config` JSON (cold-start + optional electives)."""
-    user_data = config_data.get("user", {})
-    courses: list[Course] = []
-    seen_ids: set[str] = set()
-
-    raw_courses = config_data.get("courses")
-    raw_ratings = config_data.get("course_ratings")
-
-    if raw_courses is not None:
-        if not isinstance(raw_courses, list):
-            raise ValueError("'courses' in init config must be a list")
-        for item in raw_courses:
-            if not isinstance(item, dict):
-                raise ValueError("Each item in 'courses' must be an object")
-            if "rating" not in item and "initial_rating" not in item:
-                raise ValueError(f"Course entry missing 'rating': {item!r}")
-            raw_rating = item.get("rating", item.get("initial_rating"))
-            rating = resolve_initial_rating(raw_rating)
-
-            lookup_key = item.get("course_id") or item.get("name") or ""
-            tpl = find_template(str(lookup_key)) if lookup_key else None
-            origin_override = item.get("origin")
-            mode_override = item.get("ceiling_mode")
-
-            if tpl is not None and "modules" not in item:
-                course = build_course_from_template(
-                    tpl,
-                    rating,
-                    origin=origin_override,
-                    ceiling_mode=mode_override,
-                )
-            else:
-                name = str(item.get("name") or (tpl.name if tpl else "")).strip()
-                discipline = str(
-                    item.get("discipline")
-                    or (tpl.discipline if tpl else "自定义课程")
-                ).strip()
-                modules = item.get("modules")
-                if modules is None and tpl is not None:
-                    modules = [
-                        {"id": m.id, "name": m.name, "concepts": list(m.concepts)}
-                        for m in tpl.modules
-                    ]
-                elif modules is None:
-                    modules = []
-                resolved_origin = (
-                    CourseOrigin(origin_override)
-                    if origin_override is not None
-                    else (
-                        tpl.default_origin
-                        if tpl is not None
-                        else CourseOrigin.COLD_START
-                    )
-                )
-                resolved_mode = (
-                    CeilingMode(mode_override)
-                    if mode_override is not None
-                    else (
-                        CeilingMode.FULL
-                        if resolved_origin == CourseOrigin.COLD_START
-                        else CeilingMode.EBBINGHAUS
-                    )
-                )
-                course = build_custom_course(
-                    course_id=item.get("course_id") or (tpl.course_id if tpl else None),
-                    discipline=discipline,
-                    name=name,
-                    initial_rating=rating,
-                    modules=modules,
-                    origin=resolved_origin,
-                    ceiling_mode=resolved_mode,
-                    sources=item.get("sources", tpl.sources if tpl else ()),
-                )
-            if course.course_id not in seen_ids:
-                courses.append(course)
-                seen_ids.add(course.course_id)
-    elif isinstance(raw_ratings, dict):
-        for key, raw_rating in raw_ratings.items():
-            tpl = find_template(str(key))
-            if tpl is None:
-                raise ValueError(f"Unknown built-in course template: {key!r}")
-            course = build_course_from_template(tpl, raw_rating)
-            if course.course_id not in seen_ids:
-                courses.append(course)
-                seen_ids.add(course.course_id)
-    else:
-        default_rating = resolve_initial_rating(config_data.get("default_rating", 0))
-        templates: list[CourseTemplate] = list(get_cold_start_templates())
-        tpl_ids = {t.course_id for t in templates}
-        for topic in user_data.get("focus_topics", []):
-            matched = find_template(str(topic))
-            if matched is not None and matched.course_id not in tpl_ids:
-                templates.append(matched)
-                tpl_ids.add(matched.course_id)
-        for tpl in templates:
-            courses.append(build_course_from_template(tpl, default_rating))
-
-    return courses
-
-
-def _run_interactive_init(
-    store: KnowTreeStore,
-    *,
-    force: bool,
-    today: str | None,
-    input_fn: Callable[[str], str],
-    output_fn: Callable[[str], None],
-) -> tuple[UserProfile, list[Course]]:
-    """Interactive cold-start wizard: strictly asks ONLY course-level 5-tier ratings."""
-    output_fn("=== KnowTree 冷启动初始化向导 ===")
-    output_fn("规则说明：仅对每门课程进行 5 档自评（0/10/30/60/90），绝不逐知识点提问。")
-    output_fn("冷启动课程默认 ceiling_mode=full（上限置顶 100）；自选新增课程默认 ceiling_mode=ebbinghaus（遗忘曲线渐进上限）。\n")
-
-    education = input_fn("1. 学历/阶段 [默认: 研究生一年级]: ").strip() or "研究生一年级"
-    major = input_fn("2. 专业 [默认: 计算机科学与技术]: ").strip() or "计算机科学与技术"
-
-    elective_templates = get_elective_templates()
-    elective_names = "、".join(t.name for t in elective_templates)
-    raw_topics = input_fn(
-        f"3. 默认自选/主攻课程（逗号分隔，内置默认：{elective_names}）[回车默认加入 {elective_names}，输入 none 跳过]: "
-    ).strip()
-    if raw_topics.lower() == "none":
-        focus_topics: list[str] = []
-    elif not raw_topics:
-        focus_topics = [t.name for t in elective_templates]
-    else:
-        focus_topics = _split_csv_items([raw_topics])
-
-    selected: list[CourseTemplate] = list(get_cold_start_templates())
-    seen_ids = {t.course_id for t in selected}
-    for topic in focus_topics:
-        matched = find_template(topic)
-        if matched is not None and matched.course_id not in seen_ids:
-            selected.append(matched)
-            seen_ids.add(matched.course_id)
-
-    output_fn("\n已选课程清单（仅课程级自评）：")
-    for idx, tpl in enumerate(selected, start=1):
-        concept_cnt = sum(len(m.concepts) for m in tpl.modules)
-        mode_hint = (
-            "冷启动/full"
-            if tpl.default_origin == CourseOrigin.COLD_START
-            else "自选/遗忘曲线"
-        )
-        output_fn(
-            f"  [{idx}] [{tpl.discipline}] {tpl.name}（{mode_hint}，{len(tpl.modules)} 模块 / {concept_cnt} 预设知识点）"
-        )
-
-    raw_remove = input_fn(
-        "\n如需移除课程，请输入序号（逗号分隔）[留空保留全部]: "
-    ).strip()
-    if raw_remove:
-        remove_indices: set[int] = set()
-        for token in _split_csv_items([raw_remove]):
-            if token.isdigit():
-                remove_indices.add(int(token))
-        selected = [
-            tpl for idx, tpl in enumerate(selected, start=1) if idx not in remove_indices
-        ]
-
-    custom_specs: list[tuple[str, str, list[str]]] = []
-    raw_extra = input_fn(
-        "如需追加自定义课程/专题，请输入名称（逗号分隔；更复杂课程推荐用 knowtree-curriculum 子 Skill 导入）[留空跳过]: "
-    ).strip()
-    for extra_name in _split_csv_items([raw_extra]):
-        matched = find_template(extra_name)
-        if matched is not None and all(t.course_id != matched.course_id for t in selected):
-            selected.append(matched)
-        elif matched is None:
-            custom_specs.append(("自定义专题", extra_name, ["核心概念", "方法与实践"]))
-
-    output_fn(
-        "\n请对以下每门课程进行 5 档自评（输入分数或中文标签，不开放 100/精通）：\n"
-        "  0=没有印象 | 10=略有印象 | 30=较为了解 | 60=熟悉 | 90=掌握"
-    )
-
-    def _ask_course_rating(course_label: str) -> int:
-        while True:
-            raw_val = input_fn(f"  - {course_label} 自评 [0/10/30/60/90，默认 30]: ").strip()
-            if not raw_val:
-                return 30
-            try:
-                return resolve_initial_rating(raw_val)
-            except (ValueError, TypeError):
-                output_fn(
-                    "    无效输入：仅接受 0/10/30/60/90 或 没有印象/略有印象/较为了解/熟悉/掌握。"
-                )
-
-    courses: list[Course] = []
-    for tpl in selected:
-        mode_tag = (
-            "冷启动/full"
-            if tpl.default_origin == CourseOrigin.COLD_START
-            else "自选/遗忘曲线"
-        )
-        rating = _ask_course_rating(f"[{tpl.discipline}] {tpl.name} ({mode_tag})")
-        courses.append(build_course_from_template(tpl, rating))
-
-    for discipline, cname, mods in custom_specs:
-        rating = _ask_course_rating(f"[{discipline}] {cname} (自选/遗忘曲线)")
-        courses.append(
-            build_custom_course(
-                discipline=discipline,
-                name=cname,
-                initial_rating=rating,
-                modules=mods,
-                origin=CourseOrigin.ADDED,
-                ceiling_mode=CeilingMode.EBBINGHAUS,
-            )
-        )
-
-    user = UserProfile(education=education, major=major, focus_topics=focus_topics)
-    store.initialize_cold_start(
-        user=user,
-        courses=courses,
-        force=force,
-        today=today,
-    )
-    return user, courses
 
 
 def _cmd_init(
@@ -345,7 +110,7 @@ def _cmd_init(
             if "scoring" in raw_cfg
             else ScoringConfig()
         )
-        courses = _build_courses_from_init_config(raw_cfg)
+        courses = build_courses_from_init_config(raw_cfg)
         config = store.initialize_cold_start(
             user=user,
             courses=courses,
@@ -354,7 +119,7 @@ def _cmd_init(
             today=args.date,
         )
     else:
-        user, courses = _run_interactive_init(
+        user, courses = run_builtin_init_wizard(
             store,
             force=args.force,
             today=args.date,
@@ -693,7 +458,7 @@ def _cmd_get(
     scoring_config = (
         store.load_config().scoring if store.is_initialized() else ScoringConfig()
     )
-    anchor_date = _resolve_anchor_date(args.date)
+    anchor_date = resolve_date(args.date)
     course = target.course
 
     if target.node_kind == "course":
@@ -1050,63 +815,6 @@ def _cmd_review(
 # ---------------------------------------------------------------------------
 
 
-def _summarize_history(entries: Sequence[ChangelogEntry]) -> dict[str, Any]:
-    daily_buckets: dict[str, list[ChangelogEntry]] = defaultdict(list)
-    for entry in entries:
-        daily_buckets[entry.date].append(entry)
-
-    def _agg(items: Sequence[ChangelogEntry]) -> dict[str, int]:
-        created_nodes = 0
-        misconceptions = 0
-        unfamiliars = 0
-        applied_gains = 0
-        manual_sets = 0
-        inits = 0
-        skipped = 0
-        net_delta = 0
-
-        for item in items:
-            if item.source == ChangeSource.INIT:
-                inits += 1
-                continue
-            if item.created_node:
-                created_nodes += 1
-            if item.status == UpdateStatus.SKIPPED:
-                skipped += 1
-                continue
-            net_delta += item.delta
-            if item.source == ChangeSource.MANUAL:
-                manual_sets += 1
-            elif item.signal == Signal.MISCONCEPTION.value:
-                misconceptions += 1
-            elif item.signal == Signal.UNFAMILIAR.value:
-                unfamiliars += 1
-            elif item.signal == Signal.APPLIED.value:
-                applied_gains += 1
-
-        return {
-            "event_count": len(items),
-            "created_nodes": created_nodes,
-            "misconceptions": misconceptions,
-            "unfamiliars": unfamiliars,
-            "applied_gains": applied_gains,
-            "manual_sets": manual_sets,
-            "inits": inits,
-            "skipped": skipped,
-            "net_delta": net_delta,
-        }
-
-    daily = [
-        {"date": day, **_agg(daily_buckets[day])}
-        for day in sorted(daily_buckets.keys())
-    ]
-    return {
-        "summary": _agg(entries),
-        "daily": daily,
-        "entries": [entry.to_dict() for entry in entries],
-    }
-
-
 def _cmd_history(
     args: argparse.Namespace,
     store: KnowTreeStore,
@@ -1126,7 +834,12 @@ def _cmd_history(
             course_id=course_id,
         )
 
-    payload = _summarize_history(entries)
+    history = summarize_changelog(entries)
+    payload = {
+        "summary": history["summary"],
+        "daily": history["daily"],
+        "entries": history["entries"],
+    }
     if args.json:
         output_fn(_dump_json(payload, compact=True))
         return 0
@@ -1197,7 +910,7 @@ def _cmd_export_viz(
             f"已导出本地可视化看板：{out_path.resolve()} "
             f"（学科 {s['discipline_count']}｜课程 {s['course_count']}｜"
             f"实测叶 {s['measured_leaf_count']}｜平均分 {s['average_mastery']}｜"
-            f"待复习 {s['review_due_count']}）"
+            f"到期解锁 {s['unlock_ready_count']}）"
         )
     return 0
 

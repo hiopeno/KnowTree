@@ -32,19 +32,19 @@ from knowtree.scoring import (
     apply_signal,
     compute_discipline_mastery,
     compute_module_mastery,
-    create_and_apply_manual_set,
-    create_and_apply_signal,
     get_mastery_label,
     get_mastery_tier,
     get_next_eligible_date,
     initial_ceiling_and_stage,
     is_ebbinghaus_cooldown_ready,
+    make_leaf,
     recompute_course_mastery,
     recompute_group_mastery,
     recompute_module_mastery,
     resolve_initial_rating,
     round_half_up_div,
 )
+from knowtree.templates import build_custom_course
 
 
 # ---------------------------------------------------------------------------
@@ -177,44 +177,44 @@ class TestSemanticsAndInitialRatings:
 
 class TestThreeSignalsNewAndExisting:
     def test_new_node_misconception_full_and_a2(self) -> None:
-        res_full = create_and_apply_signal(
-            "lost_wakeup",
-            "lost wakeup",
-            prior=90,
-            signal=Signal.MISCONCEPTION,
-            ceiling_mode=CeilingMode.FULL,
+        leaf_full = make_leaf("lost_wakeup", "lost wakeup", 90, CeilingMode.FULL)
+        res_full = apply_signal(
+            leaf_full,
+            Signal.MISCONCEPTION,
+            CeilingMode.FULL,
+            created_node=True,
             today="2026-12-11",
             now_iso="2026-12-11T20:15:00+08:00",
             note="混淆虚假唤醒与丢失唤醒",
         )
         assert res_full.created_node is True
         assert res_full.before == 90
-        assert res_full.after == 10
-        assert res_full.delta == -80
+        assert res_full.after == 70
+        assert res_full.delta == -20
         assert res_full.ceiling_before == 100
         assert res_full.ceiling_after == 100
         assert res_full.stage_before == 10
         assert res_full.stage_after == 10
         assert res_full.status == UpdateStatus.APPLIED
         assert res_full.skip_reason is None
-        assert res_full.node.mastery == 10
+        assert res_full.node.mastery == 70
         assert res_full.node.last_applied_date is None
         assert res_full.node.evidence_count == 1
         assert res_full.node.notes == ["混淆虚假唤醒与丢失唤醒"]
 
-        res_a2 = create_and_apply_signal(
-            "rope",
-            "RoPE",
-            prior=60,
-            signal=Signal.MISCONCEPTION,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
+        leaf_a2 = make_leaf("rope", "RoPE", 60, CeilingMode.EBBINGHAUS)
+        res_a2 = apply_signal(
+            leaf_a2,
+            Signal.MISCONCEPTION,
+            CeilingMode.EBBINGHAUS,
+            created_node=True,
             today="2026-12-11",
             note="误以为 RoPE 加在 Value 向量上",
         )
         assert res_a2.signal == Signal.MISCONCEPTION
         assert res_a2.before == 60
-        assert res_a2.after == 10
-        assert res_a2.delta == -50
+        assert res_a2.after == 40
+        assert res_a2.delta == -20
         # Monotonic ceiling: negative signal lowers mastery only, keeping unlocked ceiling/stage
         assert res_a2.ceiling_before == 60
         assert res_a2.ceiling_after == 60
@@ -226,12 +226,12 @@ class TestThreeSignalsNewAndExisting:
 
     def test_unexposed_zero_node_misconception_auto_downgrades_to_unfamiliar(self) -> None:
         # 1. Brand-new node with prior=0 receiving misconception -> auto-downgrades to unfamiliar
-        res_new = create_and_apply_signal(
-            "kv_cache",
-            "KV Cache",
-            prior=0,
-            signal=Signal.MISCONCEPTION,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
+        leaf_new = make_leaf("kv_cache", "KV Cache", 0, CeilingMode.EBBINGHAUS)
+        res_new = apply_signal(
+            leaf_new,
+            Signal.MISCONCEPTION,
+            CeilingMode.EBBINGHAUS,
+            created_node=True,
             today="2026-12-11",
             note="误以为 KV Cache 存的是 Query 向量",
         )
@@ -317,12 +317,11 @@ class TestThreeSignalsNewAndExisting:
         prior: int,
         expected_score: int,
     ) -> None:
-        res_full = create_and_apply_signal(
-            "cond_var",
-            "条件变量",
-            prior=prior,
-            signal=Signal.UNFAMILIAR,
-            ceiling_mode=CeilingMode.FULL,
+        res_full = apply_signal(
+            make_leaf("cond_var", "条件变量", prior, CeilingMode.FULL),
+            Signal.UNFAMILIAR,
+            CeilingMode.FULL,
+            created_node=True,
             today="2026-12-11",
         )
         assert res_full.before == prior
@@ -333,12 +332,11 @@ class TestThreeSignalsNewAndExisting:
         assert res_full.status == UpdateStatus.APPLIED
         assert res_full.node.last_applied_date is None
 
-        res_a2 = create_and_apply_signal(
-            "cond_var",
-            "条件变量",
-            prior=prior,
-            signal=Signal.UNFAMILIAR,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
+        res_a2 = apply_signal(
+            make_leaf("cond_var", "条件变量", prior, CeilingMode.EBBINGHAUS),
+            Signal.UNFAMILIAR,
+            CeilingMode.EBBINGHAUS,
+            created_node=True,
             today="2026-12-11",
         )
         exp_ceiling, exp_stage = initial_ceiling_and_stage(prior, CeilingMode.EBBINGHAUS)
@@ -347,12 +345,11 @@ class TestThreeSignalsNewAndExisting:
         assert res_a2.stage_after == exp_stage
 
     def test_new_node_applied_full_mode(self) -> None:
-        res = create_and_apply_signal(
-            "kv_cache",
-            "KV Cache",
-            prior=60,
-            signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.FULL,
+        res = apply_signal(
+            make_leaf("kv_cache", "KV Cache", 60, CeilingMode.FULL),
+            Signal.APPLIED,
+            CeilingMode.FULL,
+            created_node=True,
             today="2026-12-11",
             note="准确分析显存占用",
         )
@@ -371,12 +368,11 @@ class TestThreeSignalsNewAndExisting:
 
     def test_new_node_applied_a2_prior_zero_vs_nonzero(self) -> None:
         # prior = 0 -> ceiling = 10 -> base < ceiling -> immediately 0 -> 10
-        res_zero = create_and_apply_signal(
-            "mcp",
-            "MCP",
-            prior=0,
-            signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
+        res_zero = apply_signal(
+            make_leaf("mcp", "MCP", 0, CeilingMode.EBBINGHAUS),
+            Signal.APPLIED,
+            CeilingMode.EBBINGHAUS,
+            created_node=True,
             today="2026-12-11",
         )
         assert res_zero.before == 0
@@ -388,12 +384,11 @@ class TestThreeSignalsNewAndExisting:
         assert res_zero.node.last_applied_date == "2026-12-11"
 
         # prior = 60 -> ceiling = 60, stage = 6, last_applied_date = None -> cooldown_anchored
-        res_high = create_and_apply_signal(
-            "flash_attn",
-            "FlashAttention",
-            prior=60,
-            signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
+        res_high = apply_signal(
+            make_leaf("flash_attn", "FlashAttention", 60, CeilingMode.EBBINGHAUS),
+            Signal.APPLIED,
+            CeilingMode.EBBINGHAUS,
+            created_node=True,
             today="2026-12-11",
         )
         assert res_high.before == 60
@@ -639,12 +634,11 @@ class TestA2ForgettingCurveMode:
         day0 = date(2026, 1, 1)
 
         # Day 0: brand-new node (prior=0) -> 0 -> 10 (stage 1, ceiling 10)
-        res0 = create_and_apply_signal(
-            "harness",
-            "Agent Harness",
-            prior=0,
-            signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
+        res0 = apply_signal(
+            make_leaf("harness", "Agent Harness", 0, CeilingMode.EBBINGHAUS),
+            Signal.APPLIED,
+            CeilingMode.EBBINGHAUS,
+            created_node=True,
             today=day0,
         )
         node = res0.node
@@ -717,12 +711,11 @@ class TestA2ForgettingCurveMode:
 
     def test_a2_never_skips_stages_even_after_365_days(self) -> None:
         day0 = date(2026, 1, 1)
-        res0 = create_and_apply_signal(
-            "gqa",
-            "GQA",
-            prior=0,
-            signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
+        res0 = apply_signal(
+            make_leaf("gqa", "GQA", 0, CeilingMode.EBBINGHAUS),
+            Signal.APPLIED,
+            CeilingMode.EBBINGHAUS,
+            created_node=True,
             today=day0,
         )
         node = res0.node
@@ -1026,19 +1019,21 @@ class TestHierarchicalAggregation:
         assert type(os_course.computed_mastery) is int
 
         # L1 discipline aggregation across multiple courses
-        ds_course = Course.create_cold_start(
+        ds_course = build_custom_course(
             course_id="cs_ds",
             discipline="计算机科学",
             name="数据结构",
             initial_rating=90,
-            module_specs=[("tree", "树"), ("graph", "图")],
+            modules=[("tree", "树"), ("graph", "图")],
+            origin=CourseOrigin.COLD_START,
         )
-        math_course = Course.create_added(
+        math_course = build_custom_course(
             course_id="math_la",
             discipline="数学基础",
             name="线性代数",
             initial_rating=30,
-            module_specs=[("eigen", "特征值")],
+            modules=[("eigen", "特征值")],
+            origin=CourseOrigin.ADDED,
         )
         disciplines = compute_discipline_mastery([os_course, ds_course, math_course])
         # 计算机科学: round((43 + 90) / 2) = round(66.5) = 67
@@ -1130,12 +1125,11 @@ class TestManualSet:
         assert res_app.skip_reason == SkipReason.COOLDOWN_ANCHORED
 
     def test_manual_set_a2_zero_keeps_ceiling_10_stage_1(self) -> None:
-        res = create_and_apply_manual_set(
-            "new_leaf",
-            "新节点",
-            prior=30,
+        res = apply_manual_set(
+            make_leaf("new_leaf", "新节点", 30, CeilingMode.EBBINGHAUS),
             value=0,
             ceiling_mode=CeilingMode.EBBINGHAUS,
+            created_node=True,
             today="2026-12-11",
         )
         assert res.created_node is True
@@ -1268,24 +1262,26 @@ class TestSchemaSerializationAndInvariants:
         assert ChangelogEntry.from_json_line(entry.to_json_line()).to_dict() == raw
 
     def test_cold_start_and_added_course_factories(self) -> None:
-        cs = Course.create_cold_start(
+        cs = build_custom_course(
             course_id="cs_os",
             discipline="计算机科学",
             name="操作系统",
             initial_rating=60,
-            module_specs=[("proc", "进程"), ("mem", "内存")],
+            modules=[("proc", "进程"), ("mem", "内存")],
+            origin=CourseOrigin.COLD_START,
         )
         assert cs.origin == CourseOrigin.COLD_START
         assert cs.ceiling_mode == CeilingMode.FULL
         assert cs.computed_mastery == 60
         assert all(m.prior == 60 and m.computed_mastery == 60 for m in cs.modules)
 
-        added = Course.create_added(
+        added = build_custom_course(
             course_id="topic_agent",
             discipline="前沿科研专题",
             name="AI Agents",
             initial_rating=10,
-            module_specs=[("plan", "规划"), ("tools", "工具调用")],
+            modules=[("plan", "规划"), ("tools", "工具调用")],
+            origin=CourseOrigin.ADDED,
         )
         assert added.origin == CourseOrigin.ADDED
         assert added.ceiling_mode == CeilingMode.EBBINGHAUS

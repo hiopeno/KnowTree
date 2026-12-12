@@ -8,6 +8,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Mapping
 
+from knowtree import curriculum_agent, onboarding
 from knowtree.models import CeilingMode, CourseOrigin
 from knowtree.storage import KnowTreeStore
 
@@ -16,15 +17,6 @@ SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "clean_local_
 
 def _load_clean_script() -> ModuleType:
     spec = importlib.util.spec_from_file_location("clean_local_data", SCRIPT_PATH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _load_init_skills_script() -> ModuleType:
-    path = Path(__file__).resolve().parent.parent / "scripts" / "init_skills.py"
-    spec = importlib.util.spec_from_file_location("init_skills", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -160,7 +152,7 @@ def test_clean_local_data_dry_run_keep_config_and_full_clean(tmp_path: Path) -> 
 def test_init_skills_builtin_onboarding_interactive_and_safety(
     tmp_path: Path,
 ) -> None:
-    mod = _load_init_skills_script()
+    mod = onboarding
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     custom_dir = tmp_path / "project_skills"
@@ -189,7 +181,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
 
     # 1. --non-interactive --dry-run creates neither symlinks nor data dir
     out: list[str] = []
-    code = mod.main(
+    code = mod.run_onboarding(
         ["--non-interactive", "--use-builtin", "--target", "all", "--dry-run"],
         home_dir=fake_home,
         output_fn=out.append,
@@ -202,7 +194,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     # 2. Full non-interactive offline onboarding: Skills + User Profile + LA + CS336 + extra-spec + viz
     viz_out = tmp_path / "init_dashboard.html"
     out.clear()
-    code = mod.main(
+    code = mod.run_onboarding(
         [
             "--non-interactive",
             "--use-builtin",
@@ -265,7 +257,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
 
     # Re-running without --force-data preserves existing tree and skips existing symlinks
     out.clear()
-    code = mod.main(
+    code = mod.run_onboarding(
         ["--non-interactive", "--use-builtin"],
         home_dir=fake_home,
         output_fn=out.append,
@@ -278,7 +270,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
 
     # 3. --status reports both Skill mount status and initialized knowledge tree
     out.clear()
-    code = mod.main(
+    code = mod.run_onboarding(
         ["--status"],
         home_dir=fake_home,
         output_fn=out.append,
@@ -310,7 +302,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     ]
     ans_iter = iter(answers)
     out.clear()
-    code = mod.main(
+    code = mod.run_onboarding(
         [
             "--use-builtin",
             "--dir",
@@ -347,7 +339,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     (existing / "old.txt").write_text("old", encoding="utf-8")
 
     out.clear()
-    code = mod.main(
+    code = mod.run_onboarding(
         ["--dir", str(conflict_dir), "--skip-data"],
         home_dir=fake_home,
         output_fn=out.append,
@@ -357,7 +349,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert (existing / "old.txt").exists()
 
     out.clear()
-    code = mod.main(
+    code = mod.run_onboarding(
         ["--dir", str(conflict_dir), "--copy", "--force", "--skip-data"],
         home_dir=fake_home,
         output_fn=out.append,
@@ -372,7 +364,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
     tmp_path: Path,
 ) -> None:
     """Default agent mode invokes Gemini 4 Neon (High) + knowtree-curriculum, retries validation errors."""
-    mod = _load_init_skills_script()
+    mod = onboarding
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     data_dir = tmp_path / "agent_kt"
@@ -450,7 +442,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
 
     curriculum_dir = tmp_path / "custom_curriculum"
     out: list[str] = []
-    code = mod.main(
+    code = mod.run_onboarding(
         [
             "--non-interactive",
             "--data-dir",
@@ -500,7 +492,7 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
     tmp_path: Path,
 ) -> None:
     """Mid-run interruption persists checkpoint; next run resumes ONLY remaining courses and viz."""
-    mod = _load_init_skills_script()
+    mod = onboarding
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     data_dir = tmp_path / "resume_kt"
@@ -533,7 +525,7 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
         raise KeyboardInterrupt("Simulated Ctrl+C mid-CS336")
 
     out1: list[str] = []
-    code1 = mod.main(
+    code1 = mod.run_onboarding(
         [
             "--non-interactive",
             "--data-dir",
@@ -571,7 +563,7 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
     # --status surfaces the unfinished checkpoint
     status_out: list[str] = []
     assert (
-        mod.main(
+        mod.run_onboarding(
             ["--status", "--data-dir", str(data_dir)],
             home_dir=fake_home,
             output_fn=status_out.append,
@@ -607,7 +599,7 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
         return 0, "done", ""
 
     out2: list[str] = []
-    code2 = mod.main(
+    code2 = mod.run_onboarding(
         ["--data-dir", str(data_dir), "--resume"],
         home_dir=fake_home,
         output_fn=out2.append,
@@ -634,7 +626,7 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
     tmp_path: Path,
 ) -> None:
     """If a crash happened AFTER valid spec JSON was written, resume imports directly without re-calling LLM."""
-    mod = _load_init_skills_script()
+    mod = onboarding
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     data_dir = tmp_path / "reconcile_kt"
@@ -706,7 +698,7 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
         raise AssertionError("Runner should NOT be called when valid Spec already exists!")
 
     out: list[str] = []
-    code = mod.main(
+    code = mod.run_onboarding(
         ["--non-interactive", "--data-dir", str(data_dir)],
         home_dir=fake_home,
         output_fn=out.append,
@@ -727,7 +719,7 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
         json.dumps(ckpt_payload, ensure_ascii=False), encoding="utf-8"
     )
     out.clear()
-    code_restart = mod.main(
+    code_restart = mod.run_onboarding(
         [
             "--non-interactive",
             "--use-builtin",
@@ -755,7 +747,7 @@ def test_init_skills_stream_json_realtime_progress_rendering(tmp_path: Path) -> 
     """Verify real-time NDJSON stream parsing and progress output during subprocess execution."""
     import sys
 
-    mod = _load_init_skills_script()
+    mod = onboarding
     fake_stream_script = tmp_path / "fake_agy.py"
     fake_stream_script.write_text(
         "\n".join(
@@ -778,7 +770,7 @@ def test_init_skills_stream_json_realtime_progress_rendering(tmp_path: Path) -> 
     )
 
     progress_lines: list[str] = []
-    rc, stdout, stderr = mod._run_subprocess_streaming(
+    rc, stdout, stderr = curriculum_agent._run_subprocess_streaming(
         [sys.executable, str(fake_stream_script)],
         cwd=tmp_path,
         timeout_sec=10.0,
@@ -813,7 +805,7 @@ def _load_remove_skills_script() -> ModuleType:
 
 
 def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) -> None:
-    init_mod = _load_init_skills_script()
+    init_mod = onboarding
     rm_mod = _load_remove_skills_script()
 
     fake_home = tmp_path / "home"
@@ -821,7 +813,7 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
 
     # Mount skills into all 3 preset dirs (agents=symlink, antigravity=symlink, claude=copy) + init data
     assert (
-        init_mod.main(
+        init_mod.run_onboarding(
             ["--non-interactive", "--use-builtin", "--target", "agents,antigravity"],
             home_dir=fake_home,
             output_fn=lambda _: None,
@@ -830,7 +822,7 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
         == 0
     )
     assert (
-        init_mod.main(
+        init_mod.run_onboarding(
             ["--skip-data", "--target", "claude", "--copy"],
             home_dir=fake_home,
             output_fn=lambda _: None,
@@ -913,7 +905,7 @@ def _load_open_dashboard_script() -> ModuleType:
 
 
 def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
-    init_mod = _load_init_skills_script()
+    init_mod = onboarding
     viz_mod = _load_open_dashboard_script()
 
     fake_home = tmp_path / "home"
@@ -936,7 +928,7 @@ def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
 
     # 2. Initialize via builtin mode, then generate & open dashboard
     assert (
-        init_mod.main(
+        init_mod.run_onboarding(
             [
                 "--non-interactive",
                 "--use-builtin",

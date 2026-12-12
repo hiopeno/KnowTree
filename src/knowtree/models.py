@@ -496,69 +496,6 @@ class Course:
         validate_mastery(self.computed_mastery, "computed_mastery")
         self.sources = [str(s).strip() for s in self.sources if str(s).strip()]
 
-    @classmethod
-    def create_cold_start(
-        cls,
-        course_id: str,
-        discipline: str,
-        name: str,
-        initial_rating: int,
-        module_specs: Sequence[tuple[str, str]],
-        *,
-        sources: Sequence[str] = (),
-    ) -> Course:
-        """Create a cold-start course (origin='cold_start', ceiling_mode='full').
-
-        Assigns the course-level initial_rating uniformly to every preset L3 module.
-        """
-        rating = validate_initial_rating(initial_rating, "initial_rating")
-        modules = [
-            ModuleNode.from_prior(id=mod_id, name=mod_name, prior=rating)
-            for mod_id, mod_name in module_specs
-        ]
-        return cls(
-            course_id=course_id,
-            discipline=discipline,
-            name=name,
-            origin=CourseOrigin.COLD_START,
-            ceiling_mode=CeilingMode.FULL,
-            initial_rating=rating,
-            computed_mastery=rating,
-            modules=modules,
-            sources=list(sources),
-        )
-
-    @classmethod
-    def create_added(
-        cls,
-        course_id: str,
-        discipline: str,
-        name: str,
-        initial_rating: int,
-        module_specs: Sequence[tuple[str, str]],
-        ceiling_mode: CeilingMode = CeilingMode.EBBINGHAUS,
-        *,
-        sources: Sequence[str] = (),
-    ) -> Course:
-        """Create a newly added course (origin='added', default ceiling_mode='ebbinghaus')."""
-        rating = validate_initial_rating(initial_rating, "initial_rating")
-        mode = CeilingMode(ceiling_mode)
-        modules = [
-            ModuleNode.from_prior(id=mod_id, name=mod_name, prior=rating)
-            for mod_id, mod_name in module_specs
-        ]
-        return cls(
-            course_id=course_id,
-            discipline=discipline,
-            name=name,
-            origin=CourseOrigin.ADDED,
-            ceiling_mode=mode,
-            initial_rating=rating,
-            computed_mastery=rating,
-            modules=modules,
-            sources=list(sources),
-        )
-
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "course_id": self.course_id,

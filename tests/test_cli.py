@@ -154,7 +154,7 @@ class TestEndToEndCLIWorkflow:
             ]
         )
         assert code == 0, err
-        assert json.loads(out_rev0)["counts"]["total"] == 0
+        assert json.loads(out_rev0)["count"] == 0
 
         # 3) import-course (simulating knowtree-curriculum sub-skill)
         spec_file = _write_json(
@@ -391,9 +391,10 @@ class TestEndToEndCLIWorkflow:
         assert code == 0, err
         rev_json = json.loads(out_rev)
         _assert_no_floats(rev_json)
-        assert [i["name"] for i in rev_json["ebbinghaus_ready"]] == [
+        assert [i["name"] for i in rev_json["items"]] == [
             "KV Cache 显存管理与 PagedAttention"
         ]
+        assert rev_json["count"] == 1
         assert "weak_stale" not in rev_json
 
         code, out_md, err = _run_cli(

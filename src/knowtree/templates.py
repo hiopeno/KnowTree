@@ -32,7 +32,8 @@ from knowtree.models import (
     LeafNode,
     ModuleNode,
 )
-from knowtree.scoring import initial_ceiling_and_stage, resolve_initial_rating
+from knowtree.scoring import make_leaf, resolve_initial_rating
+from knowtree.utils import normalize_key
 
 MAX_SPEC_MODULES: int = 30
 MAX_CONCEPTS_PER_MODULE: int = 12
@@ -749,59 +750,17 @@ def make_unique_id(base_id: str, existing_ids: set[str]) -> str:
     return f"{base_id}_{counter}"
 
 
-def _normalize_lookup(text: str) -> str:
-    return " ".join(text.strip().casefold().split())
-
-
-def get_builtin_course_templates() -> list[CourseTemplate]:
-    """Return all built-in templates (cold-start + elective)."""
-    return list(ALL_BUILTIN_TEMPLATES)
-
-
-def get_cold_start_templates() -> list[CourseTemplate]:
-    """Return default cold-start course templates (`线性代数`)."""
-    return list(COLD_START_TEMPLATES)
-
-
-def get_elective_templates() -> list[CourseTemplate]:
-    """Return default self-selected/elective course templates (`CS336`, `Learn Claude Code`, `CMU 11-768`)."""
-    return list(ELECTIVE_TEMPLATES)
-
-
 def find_template(query: str) -> CourseTemplate | None:
-    """Find a built-in template by `course_id`, `name`, or alias (case-insensitive)."""
-    needle = _normalize_lookup(query)
+    """Find a built-in template by `course_id`, `name`, or alias (punctuation/case-tolerant)."""
+    needle = normalize_key(query)
     if not needle:
         return None
     for tpl in ALL_BUILTIN_TEMPLATES:
-        if needle == _normalize_lookup(tpl.course_id) or needle == _normalize_lookup(
-            tpl.name
-        ):
+        if needle == normalize_key(tpl.course_id) or needle == normalize_key(tpl.name):
             return tpl
-        if any(needle == _normalize_lookup(alias) for alias in tpl.aliases):
+        if any(needle == normalize_key(alias) for alias in tpl.aliases):
             return tpl
     return None
-
-
-def _build_preset_leaf(
-    leaf_id: str,
-    name: str,
-    *,
-    initial_rating: int,
-    ceiling_mode: CeilingMode,
-) -> LeafNode:
-    ceiling, stage = initial_ceiling_and_stage(initial_rating, ceiling_mode)
-    return LeafNode(
-        id=leaf_id,
-        name=name,
-        mastery=initial_rating,
-        ceiling=ceiling,
-        stage=stage,
-        last_applied_date=None,
-        last_seen_at=None,
-        evidence_count=0,
-        notes=[],
-    )
 
 
 def build_course_from_template(
@@ -812,7 +771,6 @@ def build_course_from_template(
     ceiling_mode: CeilingMode | str | None = None,
 ) -> Course:
     """Instantiate a Course from a template, directly creating all preset L4 LeafNodes."""
-    rating = resolve_initial_rating(initial_rating)
     resolved_origin = (
         CourseOrigin(origin) if origin is not None else template.default_origin
     )
@@ -825,70 +783,18 @@ def build_course_from_template(
             else template.default_ceiling_mode
         )
     )
-
-    modules: list[ModuleNode] = []
-    for mod_tpl in template.modules:
-        used_leaf_ids: set[str] = set()
-        leaves: list[LeafNode] = []
-        for concept in mod_tpl.concepts:
-            leaf_id = make_unique_id(slugify_id(concept, prefix="leaf"), used_leaf_ids)
-            used_leaf_ids.add(leaf_id)
-            leaves.append(
-                _build_preset_leaf(
-                    leaf_id,
-                    concept,
-                    initial_rating=rating,
-                    ceiling_mode=resolved_mode,
-                )
-            )
-        modules.append(
-            ModuleNode(
-                id=mod_tpl.id,
-                name=mod_tpl.name,
-                prior=rating,
-                computed_mastery=rating,
-                children=leaves,
-            )
-        )
-
-    return Course(
+    return build_custom_course(
         course_id=template.course_id,
         discipline=template.discipline,
         name=template.name,
+        initial_rating=initial_rating,
+        modules=[
+            {"id": m.id, "name": m.name, "concepts": list(m.concepts)}
+            for m in template.modules
+        ],
         origin=resolved_origin,
         ceiling_mode=resolved_mode,
-        initial_rating=rating,
-        computed_mastery=rating,
-        modules=modules,
-        sources=list(template.sources),
-    )
-
-
-def build_cold_start_course(
-    template: CourseTemplate,
-    initial_rating: int | str,
-) -> Course:
-    """Instantiate a cold-start Course (`origin='cold_start', ceiling_mode='full'`)."""
-    return build_course_from_template(
-        template,
-        initial_rating,
-        origin=CourseOrigin.COLD_START,
-        ceiling_mode=CeilingMode.FULL,
-    )
-
-
-def build_elective_course(
-    template: CourseTemplate,
-    initial_rating: int | str,
-    *,
-    ceiling_mode: CeilingMode | str = CeilingMode.EBBINGHAUS,
-) -> Course:
-    """Instantiate an elective/added Course (`origin='added', ceiling_mode='ebbinghaus'`)."""
-    return build_course_from_template(
-        template,
-        initial_rating,
-        origin=CourseOrigin.ADDED,
-        ceiling_mode=ceiling_mode,
+        sources=template.sources,
     )
 
 
@@ -959,14 +865,7 @@ def build_custom_course(
                 raise ValueError(f"Empty concept under module {mod_name!r}")
             leaf_id = make_unique_id(slugify_id(concept, prefix="leaf"), used_leaf_ids)
             used_leaf_ids.add(leaf_id)
-            leaves.append(
-                _build_preset_leaf(
-                    leaf_id,
-                    concept,
-                    initial_rating=rating,
-                    ceiling_mode=resolved_mode,
-                )
-            )
+            leaves.append(make_leaf(leaf_id, concept, rating, resolved_mode))
 
         built_modules.append(
             ModuleNode(
@@ -1082,7 +981,7 @@ def validate_and_build_course_spec(
                 f"Module name {mod_name!r} looks chronological/administrative "
                 "(e.g. Week/Lecture/Assignment). Reorganize by conceptual theme."
             )
-        mod_key = _normalize_lookup(mod_name)
+        mod_key = normalize_key(mod_name)
         if mod_key in seen_module_names:
             raise ValueError(f"Duplicate L3 module name: {mod_name!r}")
         seen_module_names.add(mod_key)
@@ -1110,7 +1009,7 @@ def validate_and_build_course_spec(
                     f"Concept {c_name!r} exceeds {MAX_CONCEPT_NAME_LEN} chars; "
                     "use concise atomic terminology instead of full sentences"
                 )
-            c_key = _normalize_lookup(c_name)
+            c_key = normalize_key(c_name)
             if c_key in seen_concepts:
                 raise ValueError(
                     f"Duplicate concept {c_name!r} across modules "
@@ -1159,30 +1058,3 @@ def validate_and_build_course_spec(
         ceiling_mode=ceiling_mode,
         sources=sources,
     )
-
-
-def build_cold_start_courses(
-    course_ratings: Mapping[str, int | str],
-    *,
-    templates: Sequence[CourseTemplate] | None = None,
-) -> list[Course]:
-    """Batch-build cold-start courses from a `{course_id_or_name: rating}` mapping."""
-    pool = list(templates) if templates is not None else list(ALL_BUILTIN_TEMPLATES)
-    lookup: dict[str, CourseTemplate] = {}
-    for tpl in pool:
-        lookup[_normalize_lookup(tpl.course_id)] = tpl
-        lookup[_normalize_lookup(tpl.name)] = tpl
-        for alias in tpl.aliases:
-            lookup[_normalize_lookup(alias)] = tpl
-
-    courses: list[Course] = []
-    seen_ids: set[str] = set()
-    for key, rating in course_ratings.items():
-        tpl = lookup.get(_normalize_lookup(key))
-        if tpl is None:
-            raise KeyError(f"Unknown course template: {key!r}")
-        if tpl.course_id in seen_ids:
-            continue
-        courses.append(build_cold_start_course(tpl, rating))
-        seen_ids.add(tpl.course_id)
-    return courses

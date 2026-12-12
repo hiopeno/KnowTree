@@ -41,12 +41,13 @@ KnowTree/
 │   └── curriculum/<course_id>.json      # 联网检索归档的结构化课程大纲 Spec
 ├── src/knowtree/
 │   ├── models.py                        # 数据模型、枚举、校验器与 JSON 序列化
+│   ├── utils.py                         # 单一事实来源：日期解析、标点容错归一化、薄弱判定与变更汇总
 │   ├── scoring.py                       # 6 档语义、3 信号转移、单调遗忘曲线上限、逐层等权整数均值聚合
-│   ├── storage.py                       # 原子 JSON/JSONL 读写、flock 并发写锁、L3 防漂移、标点容错与 L4→L5 升格
-│   ├── templates.py                     # 4 门精简默认课程模板与防漂移课程 Spec 校验构建器
+│   ├── storage.py                       # 原子 JSON/JSONL 读写、flock 写锁、真原子批量更新、L3 防漂移与 L4→L5 升格
+│   ├── templates.py                     # 4 门内置默认课程模板与防漂移课程 Spec 校验构建器
 │   ├── review.py                        # 遗忘曲线冷却到期解锁筛选、薄弱节点提取与 Markdown 导出
 │   ├── curriculum_agent.py              # `agy` 调用、stream-json 实时进度流、防漂移 Prompt 与 Spec 校验
-│   ├── onboarding.py                    # Skill 挂载、`.init_state.json` 断点续传状态机与课程初始化编排
+│   ├── onboarding.py                    # 统一初始化与引导引擎（Skill 挂载、内置向导、断点续传与课程编排）
 │   ├── cli.py                           # 11 个核心子命令 CLI（三层渐进式披露）
 │   └── viz.py                           # 零依赖纯静态单页 HTML 看板生成器
 └── tests/
@@ -149,8 +150,8 @@ KnowTree/
 
 ### 3.3 三大认知信号转移规则
 1. **`misconception`（概念误解，必填 `note`）**：
-   - 若目标节点尚未在知识树上暴露过且当前分 `base == 0`（新建节点或未实测 0 分骨架），自动降级为 `unfamiliar` 落于 `10`（`略有印象`），并完整保留误区诊断 `note`；
-   - 已有掌握基础（`base > 0` 或已实测）的节点扣减为 `max(10, base - 20)`；
+   - 若节点当前分 `base == 0`，自动降级为 `unfamiliar` 落于 `10`（`略有印象`），并完整保留误区诊断 `note`（杜绝 `misconception` 出现 `0 → 10` 悖论）；
+   - 已有掌握基础（`base > 0`）的节点统一扣减为 `max(10, base - 20)`（无论预设节点还是新建子点）；
    - **`ebbinghaus` 单调上限**：仅降低 `mastery`，**保留已解锁的历史 `ceiling` / `stage`**（高分回落后通过每日巩固 `+10` 快速恢复至既有上限，继续突破历史新高时再走遗忘曲线冷却）。
 2. **`unfamiliar`（陌生提问）**：`base > 30` 时回落至 `20`，否则设为 `10`；同样保留 `ebbinghaus` 已解锁的历史 `ceiling` / `stage`。
 3. **`applied`（准确运用 / 深度追问，唯一提分信号）**：

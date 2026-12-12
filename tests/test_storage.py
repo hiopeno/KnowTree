@@ -52,10 +52,8 @@ from knowtree.templates import (
     ELECTIVE_TEMPLATES,
     LEARN_CLAUDE_CODE_TEMPLATE,
     LINEAR_ALGEBRA_TEMPLATE,
-    build_cold_start_course,
-    build_cold_start_courses,
+    build_course_from_template,
     build_custom_course,
-    build_elective_course,
     find_template,
     validate_and_build_course_spec,
 )
@@ -81,12 +79,12 @@ def _init_os_store(
 ) -> KnowTreeStore:
     """Create a clean custom OS course store (no preset L4 leaves) for tree-growth tests."""
     store = KnowTreeStore(tmp_path)
-    os_course = Course.create_cold_start(
+    os_course = build_custom_course(
         course_id="cs_os",
         discipline="计算机核心专业课",
         name="操作系统",
         initial_rating=os_rating,
-        module_specs=[
+        modules=[
             ("process_thread", "进程与线程管理"),
             ("cpu_scheduling", "CPU 调度算法"),
             ("concurrency", "并发与同步"),
@@ -95,6 +93,7 @@ def _init_os_store(
             ("file_system", "文件系统与磁盘 I/O"),
             ("linux_kernel_ipc", "系统调用、中断与进程间通信"),
         ],
+        origin=CourseOrigin.COLD_START,
     )
     store.initialize_cold_start(
         user=_make_user(),
@@ -151,8 +150,8 @@ class TestTemplatesAndCurriculumImport:
         self,
         tmp_path: Path,
     ) -> None:
-        la = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, "熟悉")
-        cs336 = build_elective_course(CS336_TEMPLATE, "没有印象")
+        la = build_course_from_template(LINEAR_ALGEBRA_TEMPLATE, "熟悉")
+        cs336 = build_course_from_template(CS336_TEMPLATE, "没有印象")
 
         assert la.origin == CourseOrigin.COLD_START
         assert la.ceiling_mode == CeilingMode.FULL
@@ -371,7 +370,7 @@ class TestTemplatesAndCurriculumImport:
         with pytest.raises(AlreadyInitializedError):
             store.initialize_cold_start(user=_make_user(), courses=[])
 
-        built = build_cold_start_courses({"线性代数": "熟悉"})
+        built = [build_course_from_template(LINEAR_ALGEBRA_TEMPLATE, "熟悉")]
         assert len(built) == 1
         custom = build_custom_course(
             discipline="自定义",
@@ -540,6 +539,34 @@ class TestDynamicPathGrowthAndMatching:
             == []
         )
 
+        # Batch true atomicity: NonLeafTargetError on event #2 leaves event #1 completely unpersisted
+        store.update_node(
+            "操作系统/并发与同步/锁/lost wakeup",
+            Signal.APPLIED,
+            today="2026-12-11",
+        )
+        logs_before_nl = store.read_changelog()
+        with pytest.raises(NonLeafTargetError):
+            store.update_batch(
+                [
+                    {"path": "操作系统/并发与同步/信号量", "signal": "applied"},
+                    {
+                        "path": "操作系统/并发与同步/锁",
+                        "signal": "applied",
+                        "non_leaf_policy": "reject",
+                    },
+                ],
+                today="2026-12-11",
+            )
+        assert len(store.read_changelog()) == len(logs_before_nl)
+        conc_names = [
+            c.name
+            for c in next(
+                m for m in store.load_course("cs_os").modules if m.name == "并发与同步"
+            ).children
+        ]
+        assert "信号量" not in conc_names
+
         # Explicitly passing allow_new_module=True creates the L3 module inheriting initial_rating
         outcome = store.update_node(
             "操作系统/虚拟化与容器/Namespace",
@@ -561,8 +588,8 @@ class TestDynamicPathGrowthAndMatching:
         from knowtree.templates import LEARN_CLAUDE_CODE_TEMPLATE
 
         store = KnowTreeStore(tmp_path)
-        la = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, 60)
-        lcc = build_elective_course(LEARN_CLAUDE_CODE_TEMPLATE, 0)
+        la = build_course_from_template(LINEAR_ALGEBRA_TEMPLATE, 60)
+        lcc = build_course_from_template(LEARN_CLAUDE_CODE_TEMPLATE, 0)
         store.initialize_cold_start(
             user=_make_user(), courses=[la, lcc], today="2026-12-11"
         )
@@ -641,7 +668,7 @@ class TestDynamicPathGrowthAndMatching:
             today="2026-12-11",
         )
         assert r1.resolved_path == "操作系统/并发与同步/锁"
-        assert r1.transition.after == 10
+        assert r1.transition.after == 40
 
         r2 = store.update_node(
             "操作系统/并发与同步/锁/lost wakeup",
@@ -660,9 +687,9 @@ class TestDynamicPathGrowthAndMatching:
         ]
         preserved_leaf = lock_target.node.children[0]
         assert isinstance(preserved_leaf, LeafNode)
-        assert preserved_leaf.mastery == 10
+        assert preserved_leaf.mastery == 40
         assert preserved_leaf.notes == ["误以为自旋锁会让出 CPU"]
-        assert lock_target.node.computed_mastery == 40
+        assert lock_target.node.computed_mastery == 55
 
     def test_unmeasured_preset_l4_promotes_cleanly_without_ghost_basic_concept(
         self,
@@ -672,8 +699,8 @@ class TestDynamicPathGrowthAndMatching:
         measured L4 leaves preserve their historical mastery in `<L4>/基础概念`.
         """
         store = KnowTreeStore(tmp_path)
-        la = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, 60)
-        cs336 = build_elective_course(CS336_TEMPLATE, 0)
+        la = build_course_from_template(LINEAR_ALGEBRA_TEMPLATE, 60)
+        cs336 = build_course_from_template(CS336_TEMPLATE, 0)
         store.initialize_cold_start(user=_make_user(), courses=[la, cs336], today="2026-12-11")
 
         # 1. Untouched preset L4 in CS336 (evidence_count=0, no notes) -> clean promotion
@@ -914,7 +941,7 @@ class TestChangelogSearchAndEdgeCases:
             ],
             today="2026-12-11",
         )
-        assert [o.transition.after for o in outcomes] == [10, 20, 20]
+        assert [o.transition.after for o in outcomes] == [40, 50, 50]
         assert outcomes[2].transition.status == UpdateStatus.SKIPPED
         assert outcomes[2].transition.skip_reason == SkipReason.DAILY_CAP_REACHED
 

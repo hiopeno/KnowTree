@@ -56,9 +56,14 @@ from knowtree.storage import (
 )
 from knowtree.templates import (
     CMU_11768_TEMPLATE,
+    COLD_START_TEMPLATES,
     CS336_TEMPLATE,
+    CourseTemplate,
+    ELECTIVE_TEMPLATES,
     LEARN_CLAUDE_CODE_TEMPLATE,
     LINEAR_ALGEBRA_TEMPLATE,
+    build_course_from_template,
+    build_custom_course,
     find_template,
     validate_and_build_course_spec,
 )
@@ -376,7 +381,7 @@ def _parse_course_arg(raw: str) -> tuple[str, int, CourseOrigin, CeilingMode]:
     return name, rating, origin, ceiling_mode
 
 
-def _prompt_rating(
+def prompt_course_rating(
     course_label: str,
     default_score: int,
     *,
@@ -395,6 +400,219 @@ def _prompt_rating(
             output_fn(
                 "    无效输入：仅接受 0/10/30/60/90 或 没有印象/略有印象/较为了解/熟悉/掌握（不开放 100/精通）。"
             )
+
+
+def build_courses_from_init_config(config_data: Mapping[str, Any]) -> list[Course]:
+    """Build built-in/custom Course instances from a `knowtree init --config` dict."""
+    user_data = config_data.get("user", {})
+    courses: list[Course] = []
+    seen_ids: set[str] = set()
+
+    raw_courses = config_data.get("courses")
+    raw_ratings = config_data.get("course_ratings")
+
+    if raw_courses is not None:
+        if not isinstance(raw_courses, list):
+            raise ValueError("'courses' in init config must be a list")
+        for item in raw_courses:
+            if not isinstance(item, dict):
+                raise ValueError("Each item in 'courses' must be an object")
+            if "rating" not in item and "initial_rating" not in item:
+                raise ValueError(f"Course entry missing 'rating': {item!r}")
+            rating = resolve_initial_rating(
+                item.get("rating", item.get("initial_rating"))
+            )
+            lookup_key = item.get("course_id") or item.get("name") or ""
+            tpl = find_template(str(lookup_key)) if lookup_key else None
+            origin_override = item.get("origin")
+            mode_override = item.get("ceiling_mode")
+
+            if tpl is not None and "modules" not in item:
+                course = build_course_from_template(
+                    tpl,
+                    rating,
+                    origin=origin_override,
+                    ceiling_mode=mode_override,
+                )
+            else:
+                name = str(item.get("name") or (tpl.name if tpl else "")).strip()
+                discipline = str(
+                    item.get("discipline")
+                    or (tpl.discipline if tpl else "自定义课程")
+                ).strip()
+                modules = item.get("modules")
+                if modules is None and tpl is not None:
+                    modules = [
+                        {"id": m.id, "name": m.name, "concepts": list(m.concepts)}
+                        for m in tpl.modules
+                    ]
+                elif modules is None:
+                    modules = []
+                resolved_origin = (
+                    CourseOrigin(origin_override)
+                    if origin_override is not None
+                    else (
+                        tpl.default_origin
+                        if tpl is not None
+                        else CourseOrigin.COLD_START
+                    )
+                )
+                resolved_mode = (
+                    CeilingMode(mode_override)
+                    if mode_override is not None
+                    else (
+                        CeilingMode.FULL
+                        if resolved_origin == CourseOrigin.COLD_START
+                        else CeilingMode.EBBINGHAUS
+                    )
+                )
+                course = build_custom_course(
+                    course_id=item.get("course_id") or (tpl.course_id if tpl else None),
+                    discipline=discipline,
+                    name=name,
+                    initial_rating=rating,
+                    modules=modules,
+                    origin=resolved_origin,
+                    ceiling_mode=resolved_mode,
+                    sources=item.get("sources", tpl.sources if tpl else ()),
+                )
+            if course.course_id not in seen_ids:
+                courses.append(course)
+                seen_ids.add(course.course_id)
+    elif isinstance(raw_ratings, dict):
+        for key, raw_rating in raw_ratings.items():
+            tpl = find_template(str(key))
+            if tpl is None:
+                raise ValueError(f"Unknown built-in course template: {key!r}")
+            course = build_course_from_template(tpl, raw_rating)
+            if course.course_id not in seen_ids:
+                courses.append(course)
+                seen_ids.add(course.course_id)
+    else:
+        default_rating = resolve_initial_rating(config_data.get("default_rating", 0))
+        templates: list[CourseTemplate] = list(COLD_START_TEMPLATES)
+        tpl_ids = {t.course_id for t in templates}
+        for topic in user_data.get("focus_topics", []):
+            matched = find_template(str(topic))
+            if matched is not None and matched.course_id not in tpl_ids:
+                templates.append(matched)
+                tpl_ids.add(matched.course_id)
+        for tpl in templates:
+            courses.append(build_course_from_template(tpl, default_rating))
+
+    return courses
+
+
+def run_builtin_init_wizard(
+    store: KnowTreeStore,
+    *,
+    force: bool,
+    today: str | None,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+) -> tuple[UserProfile, list[Course]]:
+    """Interactive built-in cold-start wizard (shared by `knowtree init`)."""
+    output_fn("=== KnowTree 冷启动初始化向导 ===")
+    output_fn("规则说明：仅对每门课程进行 5 档自评（0/10/30/60/90），绝不逐知识点提问。")
+    output_fn(
+        "冷启动课程默认 ceiling_mode=full（上限置顶 100）；自选新增课程默认 ceiling_mode=ebbinghaus（遗忘曲线渐进上限）。\n"
+    )
+
+    education = input_fn("1. 学历/阶段 [默认: 研究生一年级]: ").strip() or "研究生一年级"
+    major = input_fn("2. 专业 [默认: 计算机科学与技术]: ").strip() or "计算机科学与技术"
+
+    elective_names = "、".join(t.name for t in ELECTIVE_TEMPLATES)
+    raw_topics = input_fn(
+        f"3. 默认自选/主攻课程（逗号分隔，内置默认：{elective_names}）[回车默认加入 {elective_names}，输入 none 跳过]: "
+    ).strip()
+    if raw_topics.lower() == "none":
+        focus_topics: list[str] = []
+    elif not raw_topics:
+        focus_topics = [t.name for t in ELECTIVE_TEMPLATES]
+    else:
+        focus_topics = _split_csv(raw_topics)
+
+    selected: list[CourseTemplate] = list(COLD_START_TEMPLATES)
+    seen_ids = {t.course_id for t in selected}
+    for topic in focus_topics:
+        matched = find_template(topic)
+        if matched is not None and matched.course_id not in seen_ids:
+            selected.append(matched)
+            seen_ids.add(matched.course_id)
+
+    output_fn("\n已选课程清单（仅课程级自评）：")
+    for idx, tpl in enumerate(selected, start=1):
+        concept_cnt = sum(len(m.concepts) for m in tpl.modules)
+        mode_hint = (
+            "冷启动/full"
+            if tpl.default_origin == CourseOrigin.COLD_START
+            else "自选/遗忘曲线"
+        )
+        output_fn(
+            f"  [{idx}] [{tpl.discipline}] {tpl.name}（{mode_hint}，{len(tpl.modules)} 模块 / {concept_cnt} 预设知识点）"
+        )
+
+    raw_remove = input_fn("\n如需移除课程，请输入序号（逗号分隔）[留空保留全部]: ").strip()
+    if raw_remove:
+        remove_indices = {int(tok) for tok in _split_csv(raw_remove) if tok.isdigit()}
+        selected = [
+            tpl for idx, tpl in enumerate(selected, start=1) if idx not in remove_indices
+        ]
+
+    custom_specs: list[tuple[str, str, list[str]]] = []
+    raw_extra = input_fn(
+        "如需追加自定义课程/专题，请输入名称（逗号分隔；更复杂课程推荐用 knowtree-curriculum 子 Skill 导入）[留空跳过]: "
+    ).strip()
+    for extra_name in _split_csv(raw_extra):
+        matched = find_template(extra_name)
+        if matched is not None and all(t.course_id != matched.course_id for t in selected):
+            selected.append(matched)
+        elif matched is None:
+            custom_specs.append(("自定义专题", extra_name, ["核心概念", "方法与实践"]))
+
+    output_fn(
+        "\n请对以下每门课程进行 5 档自评（输入分数或中文标签，不开放 100/精通）：\n"
+        "  0=没有印象 | 10=略有印象 | 30=较为了解 | 60=熟悉 | 90=掌握"
+    )
+
+    courses: list[Course] = []
+    for tpl in selected:
+        is_cold = tpl.default_origin == CourseOrigin.COLD_START
+        mode_tag = "冷启动/full" if is_cold else "自选/遗忘曲线"
+        rating = prompt_course_rating(
+            f"[{tpl.discipline}] {tpl.name} ({mode_tag})",
+            60 if is_cold else 0,
+            input_fn=input_fn,
+            output_fn=output_fn,
+        )
+        courses.append(build_course_from_template(tpl, rating))
+
+    for discipline, cname, mods in custom_specs:
+        rating = prompt_course_rating(
+            f"[{discipline}] {cname} (自选/遗忘曲线)",
+            0,
+            input_fn=input_fn,
+            output_fn=output_fn,
+        )
+        courses.append(
+            build_custom_course(
+                discipline=discipline,
+                name=cname,
+                initial_rating=rating,
+                modules=mods,
+                origin=CourseOrigin.ADDED,
+                ceiling_mode=CeilingMode.EBBINGHAUS,
+            )
+        )
+
+    user = UserProfile(education=education, major=major, focus_topics=focus_topics)
+    store.initialize_cold_start(
+        user=user,
+        courses=courses,
+        force=force,
+        today=today,
+    )
+    return user, courses
 
 
 def _ascii_course_id(name: str) -> str:
@@ -825,7 +1043,7 @@ def collect_init_plan(
         mode_tag = (
             "冷启动/full" if origin == CourseOrigin.COLD_START else "自选/遗忘曲线"
         )
-        rating = _prompt_rating(
+        rating = prompt_course_rating(
             f"《{cname}》({mode_tag})",
             default_score,
             input_fn=input_fn,

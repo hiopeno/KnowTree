@@ -12,9 +12,8 @@ from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
-import re
 import tempfile
-from typing import Any, Iterator, Literal, Sequence
+from typing import Any, Callable, Iterator, Literal, Sequence
 
 try:
     import fcntl
@@ -47,9 +46,8 @@ from knowtree.models import (
 from knowtree.scoring import (
     apply_manual_set,
     apply_signal,
-    create_and_apply_manual_set,
-    create_and_apply_signal,
     initial_ceiling_and_stage,
+    make_leaf,
     recompute_course_mastery,
 )
 from knowtree.templates import (
@@ -58,6 +56,7 @@ from knowtree.templates import (
     slugify_id,
     validate_and_build_course_spec,
 )
+from knowtree.utils import normalize_key, resolve_date_and_timestamp
 
 FALLBACK_LEAF_ID: str = "basic_concepts"
 ENV_KNOWTREE_HOME: str = "KNOWTREE_HOME"
@@ -239,28 +238,6 @@ def append_jsonl_line(path: Path, line: str) -> None:
         os.fsync(handle.fileno())
 
 
-_PUNCT_TRANS = str.maketrans(
-    {
-        "（": "(",
-        "）": ")",
-        "：": ":",
-        "，": ",",
-        "–": "-",
-        "—": "-",
-        "－": "-",
-        "　": " ",
-    }
-)
-_SPACE_AROUND_PUNCT_RE = re.compile(r"\s*([():,])\s*")
-
-
-def normalize_key(text: str) -> str:
-    """Normalize a path segment or identifier for case- and punctuation-tolerant matching."""
-    folded = text.translate(_PUNCT_TRANS).strip().casefold()
-    folded = _SPACE_AROUND_PUNCT_RE.sub(r"\1", folded)
-    return " ".join(folded.split())
-
-
 def parse_path(path: str) -> list[str]:
     """Parse a slash-separated path into trimmed, non-empty segments."""
     if not isinstance(path, str):
@@ -293,39 +270,6 @@ def _generate_node_id(name: str, existing_ids: set[str]) -> str:
         else slugify_id(name, prefix="node")
     )
     return make_unique_id(base, existing_ids)
-
-
-def _now_iso_and_date(
-    today: date | str | None = None,
-    now_iso: str | None = None,
-) -> tuple[date, str, str]:
-    local_now = datetime.now().astimezone()
-    if today is None:
-        if now_iso is not None:
-            resolved_date = datetime.fromisoformat(now_iso).date()
-        else:
-            resolved_date = local_now.date()
-    elif isinstance(today, date) and not isinstance(today, datetime):
-        resolved_date = today
-    elif isinstance(today, str):
-        checked = validate_iso_date(today, "today")
-        assert checked is not None
-        resolved_date = date.fromisoformat(checked)
-    else:
-        raise TypeError(
-            f"today must be date, YYYY-MM-DD str, or None, got {type(today).__name__}"
-        )
-
-    today_str = resolved_date.isoformat()
-    if now_iso is not None:
-        resolved_ts = now_iso
-    else:
-        resolved_ts = datetime.combine(
-            resolved_date,
-            local_now.time(),
-            tzinfo=local_now.tzinfo,
-        ).isoformat(timespec="seconds")
-    return resolved_date, today_str, resolved_ts
 
 
 # ---------------------------------------------------------------------------
@@ -507,7 +451,7 @@ class KnowTreeStore:
             if self.is_initialized() and not force:
                 raise AlreadyInitializedError(self.data_dir)
 
-            _, today_str, ts_str = _now_iso_and_date(today, now_iso)
+            _, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
             scoring_cfg = scoring if scoring is not None else ScoringConfig()
             config = KnowTreeConfig(
                 schema_version=SCHEMA_VERSION,
@@ -675,7 +619,7 @@ class KnowTreeStore:
             recompute_course_mastery(course)
             self.save_course(course)
 
-            _, today_str, ts_str = _now_iso_and_date(today, now_iso)
+            _, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
             if self.config_path.exists():
                 config = self.load_config()
                 config.updated_at = ts_str
@@ -1120,7 +1064,80 @@ class KnowTreeStore:
             current = fallback_child
             names.append(fallback_child.name)
 
-    # -- Core Persistent Writes (`update` & `set`) --------------------------
+    # -- Core Persistent Writes (`update`, `set`, `update_batch`) -----------
+
+    def _mutate_course_in_memory(
+        self,
+        course: Course,
+        *,
+        segments: list[str],
+        non_leaf_policy: NonLeafPolicy,
+        allow_new_module: bool,
+        today_str: str,
+        ts_str: str,
+        source: ChangeSource,
+        apply_fn: Callable[[LeafNode, bool], TransitionResult],
+    ) -> UpdateOutcome:
+        """Apply a single leaf transition to an in-memory `Course` (no disk I/O)."""
+        requested_path = "/".join(segments)
+        (
+            module,
+            parent,
+            existing_leaf,
+            leaf_name,
+            resolved_path,
+            redirected_from,
+        ) = self._resolve_writable_leaf_slot(
+            course,
+            segments,
+            non_leaf_policy,
+            allow_new_module=allow_new_module,
+        )
+
+        created_node = existing_leaf is None
+        if existing_leaf is None:
+            leaf_id = _generate_node_id(leaf_name, {c.id for c in parent.children})
+            leaf = make_leaf(leaf_id, leaf_name, module.prior, course.ceiling_mode)
+            transition = apply_fn(leaf, True)
+            parent.children.append(leaf)
+        else:
+            transition = apply_fn(existing_leaf, False)
+
+        transition.source = source
+        course_mastery_after = recompute_course_mastery(course)
+
+        entry = ChangelogEntry(
+            timestamp=ts_str,
+            date=today_str,
+            course_id=course.course_id,
+            discipline=course.discipline,
+            requested_path=requested_path,
+            resolved_path=resolved_path,
+            redirected_from=redirected_from,
+            signal=transition.signal.value if transition.signal is not None else None,
+            source=source,
+            created_node=created_node,
+            before=transition.before,
+            after=transition.after,
+            delta=transition.delta,
+            ceiling_after=transition.ceiling_after,
+            stage_before=transition.stage_before,
+            stage_after=transition.stage_after,
+            status=transition.status,
+            skip_reason=transition.skip_reason,
+            note=transition.note,
+            course_mastery_after=course_mastery_after,
+        )
+        return UpdateOutcome(
+            course=course,
+            module=module,
+            requested_path=requested_path,
+            resolved_path=resolved_path,
+            redirected_from=redirected_from,
+            transition=transition,
+            changelog_entry=entry,
+            course_mastery_after=course_mastery_after,
+        )
 
     def update_node(
         self,
@@ -1139,95 +1156,33 @@ class KnowTreeStore:
         resolved_policy = NonLeafPolicy(non_leaf_policy)
         resolved_source = ChangeSource(source)
         segments = parse_path(path)
-        requested_path = "/".join(segments)
 
         with self._write_lock():
             course = self.find_course(segments[0])
             scoring_cfg = self._load_scoring_config()
-            today_date, today_str, ts_str = _now_iso_and_date(today, now_iso)
-
-            (
-                module,
-                parent,
-                existing_leaf,
-                leaf_name,
-                resolved_path,
-                redirected_from,
-            ) = self._resolve_writable_leaf_slot(
+            today_date, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
+            outcome = self._mutate_course_in_memory(
                 course,
-                segments,
-                resolved_policy,
+                segments=segments,
+                non_leaf_policy=resolved_policy,
                 allow_new_module=allow_new_module,
-            )
-
-            if existing_leaf is None:
-                leaf_id = _generate_node_id(leaf_name, {c.id for c in parent.children})
-                transition = create_and_apply_signal(
-                    node_id=leaf_id,
-                    name=leaf_name,
-                    prior=module.prior,
-                    signal=resolved_signal,
-                    ceiling_mode=course.ceiling_mode,
-                    today=today_date,
-                    now_iso=ts_str,
-                    note=note,
-                    config=scoring_cfg,
-                )
-                parent.children.append(transition.node)
-            else:
-                transition = apply_signal(
-                    existing_leaf,
+                today_str=today_str,
+                ts_str=ts_str,
+                source=resolved_source,
+                apply_fn=lambda leaf, is_new: apply_signal(
+                    leaf,
                     resolved_signal,
                     course.ceiling_mode,
+                    created_node=is_new,
                     today=today_date,
                     now_iso=ts_str,
                     note=note,
                     config=scoring_cfg,
-                )
-
-            transition.source = resolved_source
-            course_mastery_after = recompute_course_mastery(course)
+                ),
+            )
             self.save_course(course)
-
-            effective_signal_str = (
-                transition.signal.value
-                if transition.signal is not None
-                else resolved_signal.value
-            )
-            entry = ChangelogEntry(
-                timestamp=ts_str,
-                date=today_str,
-                course_id=course.course_id,
-                discipline=course.discipline,
-                requested_path=requested_path,
-                resolved_path=resolved_path,
-                redirected_from=redirected_from,
-                signal=effective_signal_str,
-                source=resolved_source,
-                created_node=transition.created_node,
-                before=transition.before,
-                after=transition.after,
-                delta=transition.delta,
-                ceiling_after=transition.ceiling_after,
-                stage_before=transition.stage_before,
-                stage_after=transition.stage_after,
-                status=transition.status,
-                skip_reason=transition.skip_reason,
-                note=transition.note,
-                course_mastery_after=course_mastery_after,
-            )
-            self.append_changelog(entry)
-
-            return UpdateOutcome(
-                course=course,
-                module=module,
-                requested_path=requested_path,
-                resolved_path=resolved_path,
-                redirected_from=redirected_from,
-                transition=transition,
-                changelog_entry=entry,
-                course_mastery_after=course_mastery_after,
-            )
+            self.append_changelog(outcome.changelog_entry)
+            return outcome
 
     def set_node(
         self,
@@ -1243,86 +1198,31 @@ class KnowTreeStore:
         """Manually override mastery at `path`, obeying non-leaf policy & aggregation."""
         resolved_policy = NonLeafPolicy(non_leaf_policy)
         segments = parse_path(path)
-        requested_path = "/".join(segments)
 
         with self._write_lock():
             course = self.find_course(segments[0])
-            today_date, today_str, ts_str = _now_iso_and_date(today, now_iso)
-
-            (
-                module,
-                parent,
-                existing_leaf,
-                leaf_name,
-                resolved_path,
-                redirected_from,
-            ) = self._resolve_writable_leaf_slot(
+            today_date, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
+            outcome = self._mutate_course_in_memory(
                 course,
-                segments,
-                resolved_policy,
+                segments=segments,
+                non_leaf_policy=resolved_policy,
                 allow_new_module=allow_new_module,
-            )
-
-            if existing_leaf is None:
-                leaf_id = _generate_node_id(leaf_name, {c.id for c in parent.children})
-                transition = create_and_apply_manual_set(
-                    node_id=leaf_id,
-                    name=leaf_name,
-                    prior=module.prior,
-                    value=value,
-                    ceiling_mode=course.ceiling_mode,
-                    today=today_date,
-                    now_iso=ts_str,
-                    note=note,
-                )
-                parent.children.append(transition.node)
-            else:
-                transition = apply_manual_set(
-                    existing_leaf,
-                    value=value,
-                    ceiling_mode=course.ceiling_mode,
-                    today=today_date,
-                    now_iso=ts_str,
-                    note=note,
-                )
-
-            course_mastery_after = recompute_course_mastery(course)
-            self.save_course(course)
-
-            entry = ChangelogEntry(
-                timestamp=ts_str,
-                date=today_str,
-                course_id=course.course_id,
-                discipline=course.discipline,
-                requested_path=requested_path,
-                resolved_path=resolved_path,
-                redirected_from=redirected_from,
-                signal=None,
+                today_str=today_str,
+                ts_str=ts_str,
                 source=ChangeSource.MANUAL,
-                created_node=transition.created_node,
-                before=transition.before,
-                after=transition.after,
-                delta=transition.delta,
-                ceiling_after=transition.ceiling_after,
-                stage_before=transition.stage_before,
-                stage_after=transition.stage_after,
-                status=transition.status,
-                skip_reason=transition.skip_reason,
-                note=transition.note,
-                course_mastery_after=course_mastery_after,
+                apply_fn=lambda leaf, is_new: apply_manual_set(
+                    leaf,
+                    value=value,
+                    ceiling_mode=course.ceiling_mode,
+                    created_node=is_new,
+                    today=today_date,
+                    now_iso=ts_str,
+                    note=note,
+                ),
             )
-            self.append_changelog(entry)
-
-            return UpdateOutcome(
-                course=course,
-                module=module,
-                requested_path=requested_path,
-                resolved_path=resolved_path,
-                redirected_from=redirected_from,
-                transition=transition,
-                changelog_entry=entry,
-                course_mastery_after=course_mastery_after,
-            )
+            self.save_course(course)
+            self.append_changelog(outcome.changelog_entry)
+            return outcome
 
     def update_batch(
         self,
@@ -1333,65 +1233,67 @@ class KnowTreeStore:
         today: date | str | None = None,
         now_iso: str | None = None,
     ) -> list[UpdateOutcome]:
-        """Execute a sequence of update events (`path`, `signal`, optional `note`/`non_leaf_policy`).
+        """Atomically execute a batch of update events in memory before persisting.
 
-        Pre-validates every event's signal, policy, path, course, and L3 module
-        existence before writing to disk so a typo in a later event never leaves
-        earlier events half-applied.
+        Every touched course is loaded once, mutated in memory for all events,
+        and written to disk once ONLY if every event succeeds—zero partial writes.
         """
         outcomes: list[UpdateOutcome] = []
         with self._write_lock():
-            course_cache: dict[str, Course] = {}
-            planned_modules: dict[str, set[str]] = {}
+            scoring_cfg = self._load_scoring_config()
+            loaded_courses: dict[str, Course] = {}
+            course_alias_map: dict[str, str] = {}
+
             for event in events:
-                Signal(event["signal"])
-                NonLeafPolicy(event.get("non_leaf_policy", default_non_leaf_policy))
-                segments = parse_path(event["path"])
-                if len(segments) < 2:
-                    raise InvalidPathError(
-                        "/".join(segments),
-                        "target path must include at least '<course>/<module>'",
-                    )
-                course_key = normalize_key(segments[0])
-                if course_key not in course_cache:
-                    course_cache[course_key] = self.find_course(segments[0])
-                course = course_cache[course_key]
-                mod_seg = segments[1]
-                mod_norm = normalize_key(mod_seg)
+                resolved_signal = Signal(event["signal"])
+                resolved_policy = NonLeafPolicy(
+                    event.get("non_leaf_policy", default_non_leaf_policy)
+                )
                 allow_new = bool(
                     event.get("allow_new_module", default_allow_new_module)
                 )
-                exists_in_course = any(
-                    _matches_node(m.id, m.name, mod_seg) for m in course.modules
-                )
-                exists_in_batch = mod_norm in planned_modules.get(
-                    course.course_id, set()
-                )
-                if not exists_in_course and not exists_in_batch:
-                    if not allow_new:
-                        raise CourseModuleNotFoundError(
-                            course.name,
-                            mod_seg,
-                            [m.name for m in course.modules],
-                        )
-                    planned_modules.setdefault(course.course_id, set()).add(mod_norm)
+                segments = parse_path(event["path"])
+                alias_key = normalize_key(segments[0])
+                if alias_key in course_alias_map:
+                    course = loaded_courses[course_alias_map[alias_key]]
+                else:
+                    course = self.find_course(segments[0])
+                    if course.course_id not in loaded_courses:
+                        loaded_courses[course.course_id] = course
+                    else:
+                        course = loaded_courses[course.course_id]
+                    course_alias_map[alias_key] = course.course_id
 
-            for event in events:
-                outcomes.append(
-                    self.update_node(
-                        path=event["path"],
-                        signal=event["signal"],
-                        note=event.get("note"),
-                        non_leaf_policy=event.get(
-                            "non_leaf_policy", default_non_leaf_policy
-                        ),
-                        allow_new_module=bool(
-                            event.get("allow_new_module", default_allow_new_module)
-                        ),
-                        today=event.get("date", today),
-                        now_iso=now_iso,
-                    )
+                today_date, today_str, ts_str = resolve_date_and_timestamp(
+                    event.get("date", today), now_iso
                 )
+                note = event.get("note")
+                outcome = self._mutate_course_in_memory(
+                    course,
+                    segments=segments,
+                    non_leaf_policy=resolved_policy,
+                    allow_new_module=allow_new,
+                    today_str=today_str,
+                    ts_str=ts_str,
+                    source=ChangeSource.SKILL,
+                    apply_fn=lambda leaf, is_new, _sig=resolved_signal, _course=course, _td=today_date, _ts=ts_str, _note=note: apply_signal(
+                        leaf,
+                        _sig,
+                        _course.ceiling_mode,
+                        created_node=is_new,
+                        today=_td,
+                        now_iso=_ts,
+                        note=_note,
+                        config=scoring_cfg,
+                    ),
+                )
+                outcomes.append(outcome)
+
+            for course in loaded_courses.values():
+                self.save_course(course)
+            for outcome in outcomes:
+                self.append_changelog(outcome.changelog_entry)
+
         return outcomes
 
     # -- Changelog Operations ----------------------------------------------
@@ -1431,7 +1333,7 @@ class KnowTreeStore:
         if days is not None:
             if isinstance(days, bool) or not isinstance(days, int) or days < 1:
                 raise ValueError(f"days must be a positive int, got {days!r}")
-            anchor_date, anchor_str, _ = _now_iso_and_date(today, None)
+            anchor_date, anchor_str, _ = resolve_date_and_timestamp(today, None)
             computed_start = (anchor_date - timedelta(days=days - 1)).isoformat()
             if start_str is None or computed_start > start_str:
                 start_str = computed_start

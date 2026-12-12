@@ -21,7 +21,7 @@ from typing import Any, Sequence
 
 from knowtree.cli import main
 from knowtree.models import (
-    Course,
+    CourseOrigin,
     Signal,
     UserProfile,
 )
@@ -29,8 +29,8 @@ from knowtree.storage import KnowTreeStore
 from knowtree.templates import (
     CS336_TEMPLATE,
     LINEAR_ALGEBRA_TEMPLATE,
-    build_cold_start_course,
-    build_elective_course,
+    build_course_from_template,
+    build_custom_course,
 )
 from knowtree.viz import export_dashboard
 
@@ -171,8 +171,8 @@ class TestRichDashboardFeatures:
         tmp_path: Path,
     ) -> None:
         store = KnowTreeStore(tmp_path / "kt")
-        la_course = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, 60)
-        cs336_course = build_elective_course(CS336_TEMPLATE, 0)
+        la_course = build_course_from_template(LINEAR_ALGEBRA_TEMPLATE, 60)
+        cs336_course = build_course_from_template(CS336_TEMPLATE, 0)
         store.initialize_cold_start(
             user=UserProfile(
                 education="研究生一年级",
@@ -273,11 +273,10 @@ class TestRichDashboardFeatures:
         assert s["total_leaf_count"] == 88  # 40 LA + 48 CS336
         assert s["measured_leaf_count"] == 3
         assert s["today_changes"] == 1
-        assert s["ebbinghaus_ready_count"] == 1
-        assert "weak_stale_count" not in s
-        assert s["misconception_leaf_count"] == 2
+        assert s["unlock_ready_count"] == 1
+        assert s["weak_leaf_count"] == 2
 
-        # Raising SVD to 60 (>= 60) removes it from misconception_leaves even though it has an old note
+        # Raising SVD to 60 (>= 60) removes it from weak_leaves even though it has an old note
         store.set_node(
             "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
             value=60,
@@ -289,8 +288,8 @@ class TestRichDashboardFeatures:
             today="2026-12-12",
             now_iso="2026-12-12T12:05:00+08:00",
         )
-        mis_paths = [m["path"] for m in data_after["review_queue"]["misconception_leaves"]]
-        assert "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）" not in mis_paths
+        weak_paths = [m["path"] for m in data_after["review_queue"]["weak_leaves"]]
+        assert "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）" not in weak_paths
 
         math_disc = next(d for d in embedded["tree"] if d["name"] == "数学基础")
         la_node = math_disc["courses"][0]
@@ -311,10 +310,10 @@ class TestRichDashboardFeatures:
         assert pca_leaf["is_measured"] is False
 
         rq = embedded["review_queue"]
-        assert [i["name"] for i in rq["ebbinghaus_ready"]] == [
+        assert [i["name"] for i in rq["items"]] == [
             "KV Cache 显存管理与 PagedAttention"
         ]
-        assert any(i["name"] == "奇异值分解（SVD）" for i in rq["misconception_leaves"])
+        assert any(i["name"] == "奇异值分解（SVD）" for i in rq["weak_leaves"])
 
 
 # ---------------------------------------------------------------------------
@@ -328,12 +327,13 @@ class TestLargeDatasetExport:
         store = KnowTreeStore(data_dir)
         ratings = [0, 10, 30, 60, 90]
         courses = [
-            Course.create_cold_start(
+            build_custom_course(
                 course_id=f"course_{idx:02d}",
                 discipline=f"学科_{idx % 4}",
                 name=f"课程{idx:02d}",
                 initial_rating=ratings[idx % len(ratings)],
-                module_specs=[(f"m{j}", f"模块{j}") for j in range(6)],
+                modules=[(f"m{j}", f"模块{j}") for j in range(6)],
+                origin=CourseOrigin.COLD_START,
             )
             for idx in range(15)
         ]
