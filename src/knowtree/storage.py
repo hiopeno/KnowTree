@@ -605,6 +605,17 @@ class KnowTreeStore:
             config = self.load_config()
             config.updated_at = ts_str
             self.save_config(config)
+        else:
+            # Auto-bootstrap a minimal valid config.json so `summary` works immediately
+            # when importing or adding courses into a fresh data directory.
+            bootstrap_cfg = KnowTreeConfig(
+                schema_version=SCHEMA_VERSION,
+                user=UserProfile(education="未填写", major="未填写", focus_topics=[]),
+                scoring=ScoringConfig(),
+                created_at=ts_str,
+                updated_at=ts_str,
+            )
+            self.save_config(bootstrap_cfg)
 
         init_ceiling, init_stage = initial_ceiling_and_stage(
             course.initial_rating, course.ceiling_mode

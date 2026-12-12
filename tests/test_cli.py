@@ -200,6 +200,44 @@ class TestEndToEndCLIWorkflow:
         _assert_no_floats(imp_payload)
         assert imp_payload["preset_leaf_count"] == 4
 
+        # Verify `get` course-level JSON echoes `sources`
+        code, out_get_os, err = _run_cli(
+            [
+                "get",
+                "操作系统",
+                "--data-dir",
+                str(data_dir),
+                "--depth",
+                "1",
+                "--json",
+            ]
+        )
+        assert code == 0, err
+        assert json.loads(out_get_os)["sources"] == [
+            "https://pages.cs.wisc.edu/~remzi/OSTEP/"
+        ]
+
+        # Fresh uninitialized dir: import-course auto-bootstraps config.json so summary works immediately
+        fresh_dir = tmp_path / "fresh_import_dir"
+        code, _, err = _run_cli(
+            [
+                "import-course",
+                "--data-dir",
+                str(fresh_dir),
+                "--spec",
+                str(spec_file),
+                "--date",
+                "2026-12-01",
+                "--json",
+            ]
+        )
+        assert code == 0, err
+        code, out_fresh_sum, err = _run_cli(
+            ["summary", "--data-dir", str(fresh_dir), "--json", "--compact"]
+        )
+        assert code == 0, err
+        assert "操作系统:60" in json.loads(out_fresh_sum)["courses"]
+
         # 4) update --batch-json (creates L5 leaf under OS + hits preset leaf in CS336)
         batch = [
             {

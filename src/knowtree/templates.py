@@ -598,8 +598,18 @@ def validate_and_build_course_spec(
     discipline = str(spec.get("discipline", "")).strip()
     if not name:
         raise ValueError("Course spec requires non-empty 'name'")
+    if "/" in name:
+        raise ValueError(f"Course name {name!r} cannot contain '/'")
     if not discipline:
         raise ValueError("Course spec requires non-empty 'discipline'")
+    if "/" in discipline:
+        raise ValueError(f"Discipline {discipline!r} cannot contain '/'")
+
+    raw_course_id = spec.get("course_id")
+    if raw_course_id is not None:
+        cid_str = str(raw_course_id).strip()
+        if "/" in cid_str or "\\" in cid_str or ".." in cid_str:
+            raise ValueError(f"Invalid course_id {cid_str!r}: unsafe path characters")
 
     raw_rating = (
         rating_override
@@ -649,6 +659,8 @@ def validate_and_build_course_spec(
         mod_name = str(mod.get("name", "")).strip()
         if not mod_name:
             raise ValueError(f"modules[{idx}] missing non-empty 'name'")
+        if "/" in mod_name:
+            raise ValueError(f"Module name {mod_name!r} cannot contain '/'")
         if _CHRONOLOGICAL_MODULE_RE.search(mod_name):
             raise ValueError(
                 f"Module name {mod_name!r} looks chronological/administrative "
@@ -709,7 +721,17 @@ def validate_and_build_course_spec(
     raw_sources = spec.get("sources", [])
     if not isinstance(raw_sources, list):
         raise ValueError("'sources' must be a list of URLs or references")
-    sources = [str(s).strip() for s in raw_sources if str(s).strip()]
+    sources: list[str] = []
+    for raw_src in raw_sources:
+        cleaned_src = str(raw_src).strip()
+        if not cleaned_src:
+            continue
+        if "grounding-api-redirect" in cleaned_src:
+            raise ValueError(
+                f"Source URL {cleaned_src!r} is a search redirect link; "
+                "use the canonical original URL instead"
+            )
+        sources.append(cleaned_src)
 
     return build_custom_course(
         course_id=spec.get("course_id"),

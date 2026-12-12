@@ -706,6 +706,7 @@ def _cmd_get(
             "computed_mastery": course.computed_mastery,
             "tier": get_mastery_tier(course.computed_mastery).value,
             "label": get_mastery_label(course.computed_mastery),
+            "sources": list(course.sources),
         }
         if args.depth is not None and args.depth <= 0:
             payload["module_count"] = len(course.modules)

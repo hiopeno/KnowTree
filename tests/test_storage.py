@@ -293,6 +293,42 @@ class TestTemplatesAndCurriculumImport:
         with pytest.raises(ValueError, match="Too many L3 modules"):
             validate_and_build_course_spec(bad_many_mods)
 
+        # Slash `/` rejected in course.name, discipline, module.name, and concept
+        with pytest.raises(ValueError, match="cannot contain '/'"):
+            validate_and_build_course_spec(dict(valid_spec, name="CS/336"))
+        with pytest.raises(ValueError, match="cannot contain '/'"):
+            validate_and_build_course_spec(dict(valid_spec, discipline="AI/Systems"))
+        with pytest.raises(ValueError, match="cannot contain '/'"):
+            validate_and_build_course_spec(
+                dict(
+                    valid_spec,
+                    modules=[{"name": "SFT/RLHF 对齐", "concepts": ["DPO"]}],
+                )
+            )
+        with pytest.raises(ValueError, match="cannot contain '/'"):
+            validate_and_build_course_spec(
+                dict(
+                    valid_spec,
+                    modules=[{"name": "后训练对齐", "concepts": ["RLHF/DPO"]}],
+                )
+            )
+
+        # Search-engine grounding redirect URL rejected in sources
+        with pytest.raises(ValueError, match="redirect"):
+            validate_and_build_course_spec(
+                dict(
+                    valid_spec,
+                    sources=[
+                        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+                    ],
+                )
+            )
+
+        # Fresh uninitialized store auto-bootstraps config.json on import_course_spec
+        assert store.is_initialized() is True
+        bootstrapped_cfg = store.load_config()
+        assert bootstrapped_cfg.schema_version == "1.0"
+
     def test_add_course_defaults_to_a2_and_force_reinit(self, tmp_path: Path) -> None:
         store = _init_os_store(tmp_path)
         added = store.add_course(
