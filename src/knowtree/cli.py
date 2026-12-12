@@ -224,7 +224,7 @@ def _run_interactive_init(
 
     output_fn(
         "\n请对以下每门课程进行 5 档自评（输入分数或中文标签，不开放 100/精通）：\n"
-        "  0=没有印象 | 10=略有印象 | 30=比较熟悉 | 60=熟悉 | 90=非常熟悉"
+        "  0=没有印象 | 10=略有印象 | 30=较为了解 | 60=熟悉 | 90=掌握"
     )
 
     def _ask_course_rating(course_label: str) -> int:
@@ -236,7 +236,7 @@ def _run_interactive_init(
                 return resolve_initial_rating(raw_val)
             except (ValueError, TypeError):
                 output_fn(
-                    "    无效输入：仅接受 0/10/30/60/90 或 没有印象/略有印象/比较熟悉/熟悉/非常熟悉。"
+                    "    无效输入：仅接受 0/10/30/60/90 或 没有印象/略有印象/较为了解/熟悉/掌握。"
                 )
 
     courses: list[Course] = []

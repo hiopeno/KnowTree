@@ -89,6 +89,8 @@ class TestSkillDocumentContract:
             "0 <= x < 30",
             "30 <= x < 60",
             "60 <= x <= 100",
+            "较为了解",
+            "掌握",
             "≤ 20%",
             "knowtree summary",
             "knowtree get",
@@ -106,6 +108,8 @@ class TestSkillDocumentContract:
         ]
         for token in required_tokens:
             assert token in body, f"Missing required instruction token: {token!r}"
+        assert "比较熟悉" not in text
+        assert "非常熟悉" not in text
 
     def test_skill_batch_json_example_executes_cleanly_against_cli(
         self,

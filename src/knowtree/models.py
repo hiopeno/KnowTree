@@ -46,18 +46,18 @@ class MasteryTier(StrEnum):
 MASTERY_TIER_LABELS: dict[MasteryTier, str] = {
     MasteryTier.NONE: "没有印象",
     MasteryTier.VAGUE: "略有印象",
-    MasteryTier.MODERATE: "比较熟悉",
+    MasteryTier.MODERATE: "较为了解",
     MasteryTier.FAMILIAR: "熟悉",
-    MasteryTier.PROFICIENT: "非常熟悉",
+    MasteryTier.PROFICIENT: "掌握",
     MasteryTier.MASTERED: "精通",
 }
 
 INITIAL_RATING_MAP: dict[str, int] = {
     "没有印象": 0,
     "略有印象": 10,
-    "比较熟悉": 30,
+    "较为了解": 30,
     "熟悉": 60,
-    "非常熟悉": 90,
+    "掌握": 90,
 }
 
 INITIAL_RATING_TIER_MAP: dict[MasteryTier, int] = {

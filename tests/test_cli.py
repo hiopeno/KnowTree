@@ -91,8 +91,8 @@ class TestEndToEndCLIWorkflow:
                 },
                 "courses": [
                     {"course_id": "cs_os", "rating": 60},
-                    {"name": "数据结构与算法", "rating": "非常熟悉"},
-                    {"course_id": "math_linear_algebra", "rating": "比较熟悉"},
+                    {"name": "数据结构与算法", "rating": "掌握"},
+                    {"course_id": "math_linear_algebra", "rating": "较为了解"},
                 ],
             },
         )

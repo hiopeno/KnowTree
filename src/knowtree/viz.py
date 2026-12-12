@@ -1051,9 +1051,9 @@ aside.drawer.open { transform: translateX(0); }
   const TIER_META = [
     { key: "NONE", label: "没有印象", range: "0", color: "#94a3b8" },
     { key: "VAGUE", label: "略有印象", range: "1~29", color: "#ef4444" },
-    { key: "MODERATE", label: "比较熟悉", range: "30~59", color: "#f59e0b" },
+    { key: "MODERATE", label: "较为了解", range: "30~59", color: "#f59e0b" },
     { key: "FAMILIAR", label: "熟悉", range: "60~89", color: "#0ea5e9" },
-    { key: "PROFICIENT", label: "非常熟悉", range: "90~99", color: "#10b981" },
+    { key: "PROFICIENT", label: "掌握", range: "90~99", color: "#10b981" },
     { key: "MASTERED", label: "精通", range: "100", color: "#eab308" }
   ];
   const TIER_COLOR = Object.fromEntries(TIER_META.map(t => [t.key, t.color]));

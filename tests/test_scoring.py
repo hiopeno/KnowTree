@@ -60,14 +60,14 @@ class TestSemanticsAndInitialRatings:
             (1, MasteryTier.VAGUE, "略有印象"),
             (10, MasteryTier.VAGUE, "略有印象"),
             (29, MasteryTier.VAGUE, "略有印象"),
-            (30, MasteryTier.MODERATE, "比较熟悉"),
-            (45, MasteryTier.MODERATE, "比较熟悉"),
-            (59, MasteryTier.MODERATE, "比较熟悉"),
+            (30, MasteryTier.MODERATE, "较为了解"),
+            (45, MasteryTier.MODERATE, "较为了解"),
+            (59, MasteryTier.MODERATE, "较为了解"),
             (60, MasteryTier.FAMILIAR, "熟悉"),
             (75, MasteryTier.FAMILIAR, "熟悉"),
             (89, MasteryTier.FAMILIAR, "熟悉"),
-            (90, MasteryTier.PROFICIENT, "非常熟悉"),
-            (99, MasteryTier.PROFICIENT, "非常熟悉"),
+            (90, MasteryTier.PROFICIENT, "掌握"),
+            (99, MasteryTier.PROFICIENT, "掌握"),
             (100, MasteryTier.MASTERED, "精通"),
         ],
     )
@@ -100,9 +100,9 @@ class TestSemanticsAndInitialRatings:
             (90, 90),
             ("没有印象", 0),
             ("略有印象", 10),
-            ("比较熟悉", 30),
+            ("较为了解", 30),
             ("熟悉", 60),
-            ("非常熟悉", 90),
+            ("掌握", 90),
             ("  熟悉  ", 60),
             ("NONE", 0),
             ("vague", 10),
@@ -130,7 +130,7 @@ class TestSemanticsAndInitialRatings:
 
     @pytest.mark.parametrize(
         "forbidden",
-        [100, "100", "精通", "MASTERED", "mastered", MasteryTier.MASTERED, 20, 50, -10],
+        [100, "100", "精通", "MASTERED", "mastered", MasteryTier.MASTERED, "比较熟悉", "非常熟悉", 20, 50, -10],
     )
     def test_initial_rating_rejects_mastered_and_non_tier_values(
         self,

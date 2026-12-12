@@ -11,7 +11,7 @@ description: >-
 
 # KnowTree Companion Learning Protocol
 
-> **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 3 signals** (`misconception` / `unfamiliar` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly—always call the `knowtree` CLI. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 比较熟悉 / `60~89` 熟悉 / `90~99` 非常熟悉 / `100` 精通).
+> **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 3 signals** (`misconception` / `unfamiliar` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly—always call the `knowtree` CLI. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通).
 
 ## Step 1: On-Demand Context Loading (Progressive Disclosure)
 
@@ -46,8 +46,8 @@ Inspect **only the user's prompt** and extract **1–3 core knowledge points** u
 Calibrate explanation depth to each relevant concept's integer mastery `x` (without hijacking the user's main question):
 
 - **`0 <= x < 30`（没有印象 / 略有印象）**：Give **1–2 sentences** of intuitive analogy + core definition for prerequisites (keep background primer **≤ 20%** of the reply). If `notes` contains a past misconception, gently flag the pitfall. End with an optional light hook (e.g., "需要我展开推一下 X 的细节吗？").
-- **`30 <= x < 60`（比较熟悉）**：**Skip basic definitions**; focus directly on key mechanisms, boundary conditions, and common pitfalls in the current problem.
-- **`60 <= x <= 100`（熟悉 / 非常熟悉 / 精通）**：**Omit all introductory explanations**; speak directly in domain terminology about conclusions, internals, and core trade-offs.
+- **`30 <= x < 60`（较为了解）**：**Skip basic definitions**; focus directly on key mechanisms, boundary conditions, and common pitfalls in the current problem.
+- **`60 <= x <= 100`（熟悉 / 掌握 / 精通）**：**Omit all introductory explanations**; speak directly in domain terminology about conclusions, internals, and core trade-offs.
 
 ## Step 4: Zero-Interruption Light Review
 

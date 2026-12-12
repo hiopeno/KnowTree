@@ -279,8 +279,12 @@ class TestRichDashboardFeatures:
             "stage-grid",
             "冷启动置顶 100",
             "A2 遗忘曲线",
+            "较为了解",
+            "掌握",
         ):
             assert marker in html, f"Dashboard HTML missing marker: {marker!r}"
+        assert "比较熟悉" not in html
+        assert "非常熟悉" not in html
 
         # Stats verification
         s = embedded["stats"]
