@@ -915,3 +915,78 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
     assert not (custom_dir / "knowtree-learning").exists()
     assert foreign_target.is_dir()  # Never deletes the foreign symlink's target!
 
+
+def _load_open_dashboard_script() -> ModuleType:
+    path = Path(__file__).resolve().parent.parent / "scripts" / "open_dashboard.py"
+    spec = importlib.util.spec_from_file_location("open_dashboard", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
+    init_mod = _load_init_skills_script()
+    viz_mod = _load_open_dashboard_script()
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    data_dir = tmp_path / "kt_data"
+    out_html = tmp_path / "dashboard.html"
+
+    # 1. Uninitialized data dir returns 1 with helpful hint
+    out: list[str] = []
+    opened: list[Path] = []
+    code = viz_mod.main(
+        ["--data-dir", str(data_dir), "--output", str(out_html)],
+        output_fn=out.append,
+        open_fn=lambda p: (opened.append(p) or True),
+    )
+    assert code == 1
+    assert "尚未初始化" in "\n".join(out)
+    assert not out_html.exists()
+    assert opened == []
+
+    # 2. Initialize via builtin mode, then generate & open dashboard
+    assert (
+        init_mod.main(
+            [
+                "--non-interactive",
+                "--use-builtin",
+                "--skip-skills",
+                "--data-dir",
+                str(data_dir),
+                "--date",
+                "2026-12-12",
+            ],
+            home_dir=fake_home,
+            output_fn=lambda _: None,
+        )
+        == 0
+    )
+
+    out.clear()
+    code = viz_mod.main(
+        ["--data-dir", str(data_dir), "--output", str(out_html), "--date", "2026-12-12"],
+        output_fn=out.append,
+        open_fn=lambda p: (opened.append(p) or True),
+    )
+    assert code == 0, "\n".join(out)
+    assert out_html.is_file()
+    assert opened == [out_html.resolve()]
+    joined = "\n".join(out)
+    assert "4 门课程" in joined
+    assert "已在默认浏览器中打开看板" in joined
+
+    # 3. --no-open refreshes HTML without invoking browser
+    opened.clear()
+    out.clear()
+    code = viz_mod.main(
+        ["--data-dir", str(data_dir), "--output", str(out_html), "--no-open"],
+        output_fn=out.append,
+        open_fn=lambda p: (opened.append(p) or True),
+    )
+    assert code == 0
+    assert opened == []
+
+

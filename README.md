@@ -118,6 +118,7 @@ knowtree import-course --spec course_spec.json       # 校验并导入子 Skill 
 knowtree review --days 5 --format md                 # 生成 GitBook 风格复习清单
 knowtree history --days 7 --json                     # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html          # 导出纯静态单页可视化看板（双击浏览器即开）
+python3 scripts/open_dashboard.py                    # 一键重新生成并自动在浏览器打开可视化知识树看板
 python3 scripts/clean_local_data.py --dry-run        # 预览/清理本地加载的课程、curriculum、知识树与看板
 python3 scripts/remove_skills.py --dry-run           # 预览/移除各 Agent 客户端中已挂载的 KnowTree Skills
 ```
