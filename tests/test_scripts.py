@@ -40,6 +40,7 @@ def _populate_knowtree_dir(base: Path) -> None:
     (base / "courses" / "cs336.json").write_text("{}\n", encoding="utf-8")
     (base / "curriculum" / "cs336_llm_scratch.json").write_text("{}\n", encoding="utf-8")
     (base / "dashboard.html").write_text("<html></html>", encoding="utf-8")
+    (base / ".knowtree.lock").write_text("", encoding="utf-8")
     # Unrelated user file must NEVER be deleted
     (base / "unrelated_note.txt").write_text("keep me", encoding="utf-8")
 

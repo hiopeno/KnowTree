@@ -34,8 +34,8 @@ from knowtree.models import (
     UpdateStatus,
 )
 from knowtree.review import (
-    DEFAULT_STALE_DAYS,
     SUMMARY_WEAK_MAX_MASTERY,
+    WEAK_NOTE_MAX_MASTERY,
     build_review_report,
     iter_course_leaves,
 )
@@ -152,7 +152,10 @@ def _serialize_tree_node(
             "cooldown_ready": cooldown_ready,
             "days_until_eligible": days_until_eligible,
             "is_weak": node.is_measured
-            and (node.mastery <= SUMMARY_WEAK_MAX_MASTERY or bool(node.notes)),
+            and (
+                node.mastery <= SUMMARY_WEAK_MAX_MASTERY
+                or (node.mastery < WEAK_NOTE_MAX_MASTERY and bool(node.notes))
+            ),
             "history": leaf_history_map.get(cur_path, []),
         }
 
@@ -246,7 +249,6 @@ def _build_daily_and_timeline(
 def build_dashboard_data(
     store: KnowTreeStore,
     *,
-    stale_days: int = DEFAULT_STALE_DAYS,
     today: date | str | None = None,
     now_iso: str | None = None,
 ) -> dict[str, Any]:
@@ -275,10 +277,9 @@ def build_dashboard_data(
         if entry.source != ChangeSource.INIT:
             leaf_history_map[entry.resolved_path].append(entry.to_dict())
 
-    # Review candidates (weak stale + forgetting-curve cooldown ready)
+    # Review candidates (forgetting-curve cooldown ready)
     review_report = build_review_report(
         courses,
-        stale_days=stale_days,
         today=anchor_date,
         config=scoring_config,
     )
@@ -340,7 +341,9 @@ def build_dashboard_data(
                     continue
                 tier = get_mastery_tier(rec.leaf.mastery)
                 tier_distribution[tier.value] += 1
-                if rec.leaf.mastery <= SUMMARY_WEAK_MAX_MASTERY or rec.leaf.notes:
+                if rec.leaf.mastery <= SUMMARY_WEAK_MAX_MASTERY or (
+                    rec.leaf.mastery < WEAK_NOTE_MAX_MASTERY and bool(rec.leaf.notes)
+                ):
                     misconception_leaves.append(
                         {
                             "course_id": course.course_id,
@@ -416,7 +419,6 @@ def build_dashboard_data(
             "schema_version": schema_version,
             "generated_at": generated_at,
             "as_of_date": anchor_str,
-            "stale_days": stale_days,
             "user": user_dict,
             "scoring": scoring_config.to_dict(),
             "ebbinghaus_cooldown_days": list(scoring_config.ebbinghaus_cooldown_days),
@@ -431,7 +433,6 @@ def build_dashboard_data(
             "today_changes": today_changes,
             "review_due_count": len(review_report.items),
             "ebbinghaus_ready_count": len(review_report.ebbinghaus_ready),
-            "weak_stale_count": len(review_report.weak_stale),
             "misconception_leaf_count": len(misconception_leaves),
             "tier_distribution": tier_distribution,
         },
@@ -1162,7 +1163,7 @@ aside.drawer.open { transform: translateX(0); }
       { label: "已实测 / 总知识点", val: (s.measured_leaf_count || 0) + " / " + (s.total_leaf_count || 0), sub: "已对话实测叶子与预设大纲总计" },
       { label: "全局平均掌握度", val: String(s.average_mastery || 0), sub: "0 ~ 100 纯整数课程均值" },
       { label: "今日变更数", val: String(s.today_changes || 0), sub: "日期 " + ((DATA.meta && DATA.meta.as_of_date) || "-") },
-      { label: "待复习 / 到期解锁", val: String(s.review_due_count || 0), sub: "遗忘曲线到期 " + (s.ebbinghaus_ready_count || 0) + " · 薄弱逾期 " + (s.weak_stale_count || 0) }
+      { label: "遗忘曲线到期解锁", val: String(s.ebbinghaus_ready_count || 0), sub: "到期可突破 +10 · 薄弱/误区 " + (s.misconception_leaf_count || 0) }
     ];
     document.getElementById("kpi-grid").innerHTML = cards.map(c =>
       '<div class="kpi-card"><div class="kpi-label">' + esc(c.label) +
@@ -1191,7 +1192,6 @@ aside.drawer.open { transform: translateX(0); }
     const rq = DATA.review_queue || {};
     const revPaths = new Set();
     for (const it of (rq.ebbinghaus_ready || [])) revPaths.add(it.path);
-    for (const it of (rq.weak_stale || [])) revPaths.add(it.path);
     for (const it of (rq.misconception_leaves || [])) revPaths.add(it.path);
     document.getElementById("tab-count-review").textContent = String(revPaths.size);
   }
@@ -1387,6 +1387,9 @@ aside.drawer.open { transform: translateX(0); }
       let statusLine = "";
       if (leaf.mastery >= 100) {
         statusLine = "已达成 100 精通！";
+      } else if (leaf.mastery < leaf.ceiling) {
+        statusLine = "当前低于已解锁上限 " + leaf.ceiling + "：每日巩固可 +10 快速恢复（到达上限后再走遗忘曲线冷却）" +
+          (leaf.next_eligible_date ? "，下次可巩固日期：" + leaf.next_eligible_date : "。");
       } else if (leaf.cooldown_ready) {
         statusLine = "冷却已到期：今日巩固即可解锁下一档 " + Math.min(100, leaf.mastery + 10) + "！";
       } else if (leaf.last_applied_date == null) {
@@ -1584,18 +1587,9 @@ aside.drawer.open { transform: translateX(0); }
   function renderReviewQueue() {
     const rq = DATA.review_queue || {};
     const ebbReady = rq.ebbinghaus_ready || [];
-    const weakStale = rq.weak_stale || [];
     const misLeaves = rq.misconception_leaves || [];
 
-    // Deduplicated weak/misconception pool
-    const weakMap = new Map();
-    for (const w of weakStale) weakMap.set(w.path, w);
-    for (const m of misLeaves) {
-      if (!weakMap.has(m.path)) {
-        weakMap.set(m.path, Object.assign({ reason: "misconception_weak" }, m));
-      }
-    }
-    const weakPool = Array.from(weakMap.values());
+    const weakPool = misLeaves.map(m => Object.assign({ reason: "misconception_weak" }, m));
 
     // Deduplicated ALL pool
     const allMap = new Map();
@@ -1626,9 +1620,6 @@ aside.drawer.open { transform: translateX(0); }
       const badges = [];
       if (item.unlock_target_mastery != null) {
         badges.push('<span class="ready-badge">遗忘曲线到期 → 可解锁 ' + esc(item.unlock_target_mastery) + "</span>");
-      }
-      if (item.days_since_seen != null && item.days_since_seen >= (DATA.meta.stale_days || 5)) {
-        badges.push('<span class="mode-tag">已 ' + esc(item.days_since_seen) + " 天未见</span>");
       }
       const noteTxt = item.notes && item.notes.length
         ? '<div class="leaf-note-preview">备注：' + esc(item.notes[item.notes.length - 1]) + "</div>"
@@ -1731,14 +1722,12 @@ def export_dashboard(
     store: KnowTreeStore,
     output_path: Path | str = "dashboard.html",
     *,
-    stale_days: int = DEFAULT_STALE_DAYS,
     today: date | str | None = None,
     now_iso: str | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Build dashboard data from `store` and atomically write a standalone HTML file."""
     data = build_dashboard_data(
         store,
-        stale_days=stale_days,
         today=today,
         now_iso=now_iso,
     )

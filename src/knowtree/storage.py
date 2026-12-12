@@ -6,13 +6,20 @@ Non-Leaf Protection Policy) of PROJECT_DEV_PLAN.md.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
-from typing import Any, Literal, Sequence
+from typing import Any, Iterator, Literal, Sequence
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 from knowtree.models import (
     CeilingMode,
@@ -20,6 +27,7 @@ from knowtree.models import (
     ChangelogEntry,
     Course,
     CourseOrigin,
+    ERR_MODULE_NOT_FOUND,
     ERR_NON_LEAF_TARGET,
     FALLBACK_LEAF_NAME,
     GroupNode,
@@ -130,6 +138,33 @@ class PathNotFoundError(KnowTreeError):
         )
 
 
+class CourseModuleNotFoundError(KnowTreeError):
+    """Raised when a write targets a non-existent L3 module without `--allow-new-module`."""
+
+    def __init__(
+        self,
+        course_name: str,
+        requested_module: str,
+        available_modules: Sequence[str],
+    ) -> None:
+        mod_list = list(available_modules)
+        preview = ", ".join(mod_list) if mod_list else "(暂无模块)"
+        super().__init__(
+            f"{ERR_MODULE_NOT_FOUND}: module {requested_module!r} not found in course "
+            f"{course_name!r}. Available L3 modules: [{preview}]. "
+            f"Check `knowtree get {course_name!r} --json` or pass --allow-new-module to create it.",
+            code=ERR_MODULE_NOT_FOUND,
+            details={
+                "course": course_name,
+                "requested_module": requested_module,
+                "available_modules": mod_list,
+            },
+        )
+        self.course_name = course_name
+        self.requested_module = requested_module
+        self.available_modules = mod_list
+
+
 class NonLeafTargetError(KnowTreeError):
     """Raised when `--non-leaf-policy reject` blocks a write to a non-leaf node."""
 
@@ -204,9 +239,26 @@ def append_jsonl_line(path: Path, line: str) -> None:
         os.fsync(handle.fileno())
 
 
+_PUNCT_TRANS = str.maketrans(
+    {
+        "（": "(",
+        "）": ")",
+        "：": ":",
+        "，": ",",
+        "–": "-",
+        "—": "-",
+        "－": "-",
+        "　": " ",
+    }
+)
+_SPACE_AROUND_PUNCT_RE = re.compile(r"\s*([():,])\s*")
+
+
 def normalize_key(text: str) -> str:
-    """Normalize a path segment or identifier for case-insensitive matching."""
-    return " ".join(text.strip().casefold().split())
+    """Normalize a path segment or identifier for case- and punctuation-tolerant matching."""
+    folded = text.translate(_PUNCT_TRANS).strip().casefold()
+    folded = _SPACE_AROUND_PUNCT_RE.sub(r"\1", folded)
+    return " ".join(folded.split())
 
 
 def parse_path(path: str) -> list[str]:
@@ -379,6 +431,32 @@ class KnowTreeStore:
 
     def __init__(self, data_dir: Path | str | None = None) -> None:
         self.data_dir: Path = resolve_data_dir(data_dir)
+        self._lock_depth: int = 0
+
+    @property
+    def lock_path(self) -> Path:
+        return self.data_dir / ".knowtree.lock"
+
+    @contextmanager
+    def _write_lock(self) -> Iterator[None]:
+        """Acquire a reentrant cross-process exclusive file lock for read-modify-write safety."""
+        if self._lock_depth > 0 or fcntl is None:
+            self._lock_depth += 1
+            try:
+                yield
+            finally:
+                self._lock_depth -= 1
+            return
+
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        with self.lock_path.open("a+", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            self._lock_depth += 1
+            try:
+                yield
+            finally:
+                self._lock_depth -= 1
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
     @property
     def config_path(self) -> Path:
@@ -424,63 +502,60 @@ class KnowTreeStore:
         today: date | str | None = None,
         now_iso: str | None = None,
     ) -> KnowTreeConfig:
-        """Persist initial config.json and cold-start courses atomically.
+        """Persist initial config.json and courses atomically."""
+        with self._write_lock():
+            if self.is_initialized() and not force:
+                raise AlreadyInitializedError(self.data_dir)
 
-        Cold-start courses retain `origin="cold_start"` and `ceiling_mode="full"`
-        with course-level ratings uniformly assigned to every preset L3 module.
-        """
-        if self.is_initialized() and not force:
-            raise AlreadyInitializedError(self.data_dir)
-
-        _, today_str, ts_str = _now_iso_and_date(today, now_iso)
-        scoring_cfg = scoring if scoring is not None else ScoringConfig()
-        config = KnowTreeConfig(
-            schema_version=SCHEMA_VERSION,
-            user=user,
-            scoring=scoring_cfg,
-            created_at=ts_str,
-            updated_at=ts_str,
-        )
-
-        self.courses_dir.mkdir(parents=True, exist_ok=True)
-        if force:
-            for existing in self.courses_dir.glob("*.json"):
-                existing.unlink()
-            if self.changelog_path.exists():
-                self.changelog_path.unlink()
-
-        self.save_config(config)
-        for course in courses:
-            recompute_course_mastery(course)
-            self.save_course(course)
-            init_ceiling, init_stage = initial_ceiling_and_stage(
-                course.initial_rating, course.ceiling_mode
+            _, today_str, ts_str = _now_iso_and_date(today, now_iso)
+            scoring_cfg = scoring if scoring is not None else ScoringConfig()
+            config = KnowTreeConfig(
+                schema_version=SCHEMA_VERSION,
+                user=user,
+                scoring=scoring_cfg,
+                created_at=ts_str,
+                updated_at=ts_str,
             )
-            self.append_changelog(
-                ChangelogEntry(
-                    timestamp=ts_str,
-                    date=today_str,
-                    course_id=course.course_id,
-                    discipline=course.discipline,
-                    requested_path=course.name,
-                    resolved_path=course.name,
-                    redirected_from=None,
-                    signal=None,
-                    source=ChangeSource.INIT,
-                    created_node=True,
-                    before=0,
-                    after=course.initial_rating,
-                    delta=course.initial_rating,
-                    ceiling_after=init_ceiling,
-                    stage_before=init_stage,
-                    stage_after=init_stage,
-                    status=UpdateStatus.APPLIED,
-                    skip_reason=None,
-                    note="冷启动初始化",
-                    course_mastery_after=course.computed_mastery,
+
+            self.courses_dir.mkdir(parents=True, exist_ok=True)
+            if force:
+                for existing in self.courses_dir.glob("*.json"):
+                    existing.unlink()
+                if self.changelog_path.exists():
+                    self.changelog_path.unlink()
+
+            self.save_config(config)
+            for course in courses:
+                recompute_course_mastery(course)
+                self.save_course(course)
+                init_ceiling, init_stage = initial_ceiling_and_stage(
+                    course.initial_rating, course.ceiling_mode
                 )
-            )
-        return config
+                self.append_changelog(
+                    ChangelogEntry(
+                        timestamp=ts_str,
+                        date=today_str,
+                        course_id=course.course_id,
+                        discipline=course.discipline,
+                        requested_path=course.name,
+                        resolved_path=course.name,
+                        redirected_from=None,
+                        signal=None,
+                        source=ChangeSource.INIT,
+                        created_node=True,
+                        before=0,
+                        after=course.initial_rating,
+                        delta=course.initial_rating,
+                        ceiling_after=init_ceiling,
+                        stage_before=init_stage,
+                        stage_after=init_stage,
+                        status=UpdateStatus.APPLIED,
+                        skip_reason=None,
+                        note="冷启动初始化",
+                        course_mastery_after=course.computed_mastery,
+                    )
+                )
+            return config
 
     # -- Course CRUD --------------------------------------------------------
 
@@ -593,58 +668,58 @@ class KnowTreeStore:
         now_iso: str | None,
         note: str,
     ) -> Course:
-        if self.course_path(course.course_id).exists() and not force:
-            raise CourseAlreadyExistsError(course.course_id)
+        with self._write_lock():
+            if self.course_path(course.course_id).exists() and not force:
+                raise CourseAlreadyExistsError(course.course_id)
 
-        scoring_cfg = self._load_scoring_config()
-        recompute_course_mastery(course)
-        self.save_course(course)
+            recompute_course_mastery(course)
+            self.save_course(course)
 
-        _, today_str, ts_str = _now_iso_and_date(today, now_iso)
-        if self.config_path.exists():
-            config = self.load_config()
-            config.updated_at = ts_str
-            self.save_config(config)
-        else:
-            # Auto-bootstrap a minimal valid config.json so `summary` works immediately
-            # when importing or adding courses into a fresh data directory.
-            bootstrap_cfg = KnowTreeConfig(
-                schema_version=SCHEMA_VERSION,
-                user=UserProfile(education="未填写", major="未填写", focus_topics=[]),
-                scoring=ScoringConfig(),
-                created_at=ts_str,
-                updated_at=ts_str,
+            _, today_str, ts_str = _now_iso_and_date(today, now_iso)
+            if self.config_path.exists():
+                config = self.load_config()
+                config.updated_at = ts_str
+                self.save_config(config)
+            else:
+                # Auto-bootstrap a minimal valid config.json so `summary` works immediately
+                # when importing or adding courses into a fresh data directory.
+                bootstrap_cfg = KnowTreeConfig(
+                    schema_version=SCHEMA_VERSION,
+                    user=UserProfile(education="未填写", major="未填写", focus_topics=[]),
+                    scoring=ScoringConfig(),
+                    created_at=ts_str,
+                    updated_at=ts_str,
+                )
+                self.save_config(bootstrap_cfg)
+
+            init_ceiling, init_stage = initial_ceiling_and_stage(
+                course.initial_rating, course.ceiling_mode
             )
-            self.save_config(bootstrap_cfg)
-
-        init_ceiling, init_stage = initial_ceiling_and_stage(
-            course.initial_rating, course.ceiling_mode
-        )
-        self.append_changelog(
-            ChangelogEntry(
-                timestamp=ts_str,
-                date=today_str,
-                course_id=course.course_id,
-                discipline=course.discipline,
-                requested_path=course.name,
-                resolved_path=course.name,
-                redirected_from=None,
-                signal=None,
-                source=ChangeSource.INIT,
-                created_node=True,
-                before=0,
-                after=course.initial_rating,
-                delta=course.initial_rating,
-                ceiling_after=init_ceiling,
-                stage_before=init_stage,
-                stage_after=init_stage,
-                status=UpdateStatus.APPLIED,
-                skip_reason=None,
-                note=note,
-                course_mastery_after=course.computed_mastery,
+            self.append_changelog(
+                ChangelogEntry(
+                    timestamp=ts_str,
+                    date=today_str,
+                    course_id=course.course_id,
+                    discipline=course.discipline,
+                    requested_path=course.name,
+                    resolved_path=course.name,
+                    redirected_from=None,
+                    signal=None,
+                    source=ChangeSource.INIT,
+                    created_node=True,
+                    before=0,
+                    after=course.initial_rating,
+                    delta=course.initial_rating,
+                    ceiling_after=init_ceiling,
+                    stage_before=init_stage,
+                    stage_after=init_stage,
+                    status=UpdateStatus.APPLIED,
+                    skip_reason=None,
+                    note=note,
+                    course_mastery_after=course.computed_mastery,
+                )
             )
-        )
-        return course
+            return course
 
     # -- Read-only Path Resolution & Search --------------------------------
 
@@ -838,6 +913,8 @@ class KnowTreeStore:
         course: Course,
         segments: list[str],
         policy: NonLeafPolicy,
+        *,
+        allow_new_module: bool = False,
     ) -> tuple[
         ModuleNode,
         ModuleNode | GroupNode,
@@ -863,6 +940,12 @@ class KnowTreeStore:
             (m for m in course.modules if _matches_node(m.id, m.name, mod_seg)),
             None,
         )
+        if module is None and not allow_new_module:
+            raise CourseModuleNotFoundError(
+                course.name,
+                mod_seg,
+                [m.name for m in course.modules],
+            )
 
         # Case 1: Path stops at L3 module (always a non-leaf node)
         if len(segments) == 2:
@@ -1046,6 +1129,7 @@ class KnowTreeStore:
         *,
         note: str | None = None,
         non_leaf_policy: NonLeafPolicy | str = NonLeafPolicy.FALLBACK,
+        allow_new_module: bool = False,
         today: date | str | None = None,
         now_iso: str | None = None,
         source: ChangeSource | str = ChangeSource.SKILL,
@@ -1057,82 +1141,93 @@ class KnowTreeStore:
         segments = parse_path(path)
         requested_path = "/".join(segments)
 
-        course = self.find_course(segments[0])
-        scoring_cfg = self._load_scoring_config()
-        today_date, today_str, ts_str = _now_iso_and_date(today, now_iso)
+        with self._write_lock():
+            course = self.find_course(segments[0])
+            scoring_cfg = self._load_scoring_config()
+            today_date, today_str, ts_str = _now_iso_and_date(today, now_iso)
 
-        (
-            module,
-            parent,
-            existing_leaf,
-            leaf_name,
-            resolved_path,
-            redirected_from,
-        ) = self._resolve_writable_leaf_slot(course, segments, resolved_policy)
-
-        if existing_leaf is None:
-            leaf_id = _generate_node_id(leaf_name, {c.id for c in parent.children})
-            transition = create_and_apply_signal(
-                node_id=leaf_id,
-                name=leaf_name,
-                prior=module.prior,
-                signal=resolved_signal,
-                ceiling_mode=course.ceiling_mode,
-                today=today_date,
-                now_iso=ts_str,
-                note=note,
-                config=scoring_cfg,
-            )
-            parent.children.append(transition.node)
-        else:
-            transition = apply_signal(
+            (
+                module,
+                parent,
                 existing_leaf,
-                resolved_signal,
-                course.ceiling_mode,
-                today=today_date,
-                now_iso=ts_str,
-                note=note,
-                config=scoring_cfg,
+                leaf_name,
+                resolved_path,
+                redirected_from,
+            ) = self._resolve_writable_leaf_slot(
+                course,
+                segments,
+                resolved_policy,
+                allow_new_module=allow_new_module,
             )
 
-        transition.source = resolved_source
-        course_mastery_after = recompute_course_mastery(course)
-        self.save_course(course)
+            if existing_leaf is None:
+                leaf_id = _generate_node_id(leaf_name, {c.id for c in parent.children})
+                transition = create_and_apply_signal(
+                    node_id=leaf_id,
+                    name=leaf_name,
+                    prior=module.prior,
+                    signal=resolved_signal,
+                    ceiling_mode=course.ceiling_mode,
+                    today=today_date,
+                    now_iso=ts_str,
+                    note=note,
+                    config=scoring_cfg,
+                )
+                parent.children.append(transition.node)
+            else:
+                transition = apply_signal(
+                    existing_leaf,
+                    resolved_signal,
+                    course.ceiling_mode,
+                    today=today_date,
+                    now_iso=ts_str,
+                    note=note,
+                    config=scoring_cfg,
+                )
 
-        entry = ChangelogEntry(
-            timestamp=ts_str,
-            date=today_str,
-            course_id=course.course_id,
-            discipline=course.discipline,
-            requested_path=requested_path,
-            resolved_path=resolved_path,
-            redirected_from=redirected_from,
-            signal=resolved_signal.value,
-            source=resolved_source,
-            created_node=transition.created_node,
-            before=transition.before,
-            after=transition.after,
-            delta=transition.delta,
-            ceiling_after=transition.ceiling_after,
-            stage_before=transition.stage_before,
-            stage_after=transition.stage_after,
-            status=transition.status,
-            skip_reason=transition.skip_reason,
-            note=transition.note,
-            course_mastery_after=course_mastery_after,
-        )
-        self.append_changelog(entry)
+            transition.source = resolved_source
+            course_mastery_after = recompute_course_mastery(course)
+            self.save_course(course)
 
-        return UpdateOutcome(
-            course=course,
-            module=module,
-            requested_path=requested_path,
-            resolved_path=resolved_path,
-            redirected_from=redirected_from,
-            transition=transition,
-            changelog_entry=entry,
-            course_mastery_after=course_mastery_after,
-        )
+            effective_signal_str = (
+                transition.signal.value
+                if transition.signal is not None
+                else resolved_signal.value
+            )
+            entry = ChangelogEntry(
+                timestamp=ts_str,
+                date=today_str,
+                course_id=course.course_id,
+                discipline=course.discipline,
+                requested_path=requested_path,
+                resolved_path=resolved_path,
+                redirected_from=redirected_from,
+                signal=effective_signal_str,
+                source=resolved_source,
+                created_node=transition.created_node,
+                before=transition.before,
+                after=transition.after,
+                delta=transition.delta,
+                ceiling_after=transition.ceiling_after,
+                stage_before=transition.stage_before,
+                stage_after=transition.stage_after,
+                status=transition.status,
+                skip_reason=transition.skip_reason,
+                note=transition.note,
+                course_mastery_after=course_mastery_after,
+            )
+            self.append_changelog(entry)
+
+            return UpdateOutcome(
+                course=course,
+                module=module,
+                requested_path=requested_path,
+                resolved_path=resolved_path,
+                redirected_from=redirected_from,
+                transition=transition,
+                changelog_entry=entry,
+                course_mastery_after=course_mastery_after,
+            )
 
     def set_node(
         self,
@@ -1141,6 +1236,7 @@ class KnowTreeStore:
         *,
         note: str | None = None,
         non_leaf_policy: NonLeafPolicy | str = NonLeafPolicy.FALLBACK,
+        allow_new_module: bool = False,
         today: date | str | None = None,
         now_iso: str | None = None,
     ) -> UpdateOutcome:
@@ -1149,103 +1245,153 @@ class KnowTreeStore:
         segments = parse_path(path)
         requested_path = "/".join(segments)
 
-        course = self.find_course(segments[0])
-        scoring_cfg = self._load_scoring_config()
-        today_date, today_str, ts_str = _now_iso_and_date(today, now_iso)
+        with self._write_lock():
+            course = self.find_course(segments[0])
+            today_date, today_str, ts_str = _now_iso_and_date(today, now_iso)
 
-        (
-            module,
-            parent,
-            existing_leaf,
-            leaf_name,
-            resolved_path,
-            redirected_from,
-        ) = self._resolve_writable_leaf_slot(course, segments, resolved_policy)
-
-        if existing_leaf is None:
-            leaf_id = _generate_node_id(leaf_name, {c.id for c in parent.children})
-            transition = create_and_apply_manual_set(
-                node_id=leaf_id,
-                name=leaf_name,
-                prior=module.prior,
-                value=value,
-                ceiling_mode=course.ceiling_mode,
-                today=today_date,
-                now_iso=ts_str,
-                note=note,
-            )
-            parent.children.append(transition.node)
-        else:
-            transition = apply_manual_set(
+            (
+                module,
+                parent,
                 existing_leaf,
-                value=value,
-                ceiling_mode=course.ceiling_mode,
-                today=today_date,
-                now_iso=ts_str,
-                note=note,
+                leaf_name,
+                resolved_path,
+                redirected_from,
+            ) = self._resolve_writable_leaf_slot(
+                course,
+                segments,
+                resolved_policy,
+                allow_new_module=allow_new_module,
             )
 
-        course_mastery_after = recompute_course_mastery(course)
-        self.save_course(course)
+            if existing_leaf is None:
+                leaf_id = _generate_node_id(leaf_name, {c.id for c in parent.children})
+                transition = create_and_apply_manual_set(
+                    node_id=leaf_id,
+                    name=leaf_name,
+                    prior=module.prior,
+                    value=value,
+                    ceiling_mode=course.ceiling_mode,
+                    today=today_date,
+                    now_iso=ts_str,
+                    note=note,
+                )
+                parent.children.append(transition.node)
+            else:
+                transition = apply_manual_set(
+                    existing_leaf,
+                    value=value,
+                    ceiling_mode=course.ceiling_mode,
+                    today=today_date,
+                    now_iso=ts_str,
+                    note=note,
+                )
 
-        entry = ChangelogEntry(
-            timestamp=ts_str,
-            date=today_str,
-            course_id=course.course_id,
-            discipline=course.discipline,
-            requested_path=requested_path,
-            resolved_path=resolved_path,
-            redirected_from=redirected_from,
-            signal=None,
-            source=ChangeSource.MANUAL,
-            created_node=transition.created_node,
-            before=transition.before,
-            after=transition.after,
-            delta=transition.delta,
-            ceiling_after=transition.ceiling_after,
-            stage_before=transition.stage_before,
-            stage_after=transition.stage_after,
-            status=transition.status,
-            skip_reason=transition.skip_reason,
-            note=transition.note,
-            course_mastery_after=course_mastery_after,
-        )
-        self.append_changelog(entry)
+            course_mastery_after = recompute_course_mastery(course)
+            self.save_course(course)
 
-        return UpdateOutcome(
-            course=course,
-            module=module,
-            requested_path=requested_path,
-            resolved_path=resolved_path,
-            redirected_from=redirected_from,
-            transition=transition,
-            changelog_entry=entry,
-            course_mastery_after=course_mastery_after,
-        )
+            entry = ChangelogEntry(
+                timestamp=ts_str,
+                date=today_str,
+                course_id=course.course_id,
+                discipline=course.discipline,
+                requested_path=requested_path,
+                resolved_path=resolved_path,
+                redirected_from=redirected_from,
+                signal=None,
+                source=ChangeSource.MANUAL,
+                created_node=transition.created_node,
+                before=transition.before,
+                after=transition.after,
+                delta=transition.delta,
+                ceiling_after=transition.ceiling_after,
+                stage_before=transition.stage_before,
+                stage_after=transition.stage_after,
+                status=transition.status,
+                skip_reason=transition.skip_reason,
+                note=transition.note,
+                course_mastery_after=course_mastery_after,
+            )
+            self.append_changelog(entry)
+
+            return UpdateOutcome(
+                course=course,
+                module=module,
+                requested_path=requested_path,
+                resolved_path=resolved_path,
+                redirected_from=redirected_from,
+                transition=transition,
+                changelog_entry=entry,
+                course_mastery_after=course_mastery_after,
+            )
 
     def update_batch(
         self,
         events: Sequence[dict[str, Any]],
         *,
         default_non_leaf_policy: NonLeafPolicy | str = NonLeafPolicy.FALLBACK,
+        default_allow_new_module: bool = False,
         today: date | str | None = None,
         now_iso: str | None = None,
     ) -> list[UpdateOutcome]:
-        """Execute a sequence of update events (`path`, `signal`, optional `note`/`non_leaf_policy`)."""
+        """Execute a sequence of update events (`path`, `signal`, optional `note`/`non_leaf_policy`).
+
+        Pre-validates every event's signal, policy, path, course, and L3 module
+        existence before writing to disk so a typo in a later event never leaves
+        earlier events half-applied.
+        """
         outcomes: list[UpdateOutcome] = []
-        for event in events:
-            outcomes.append(
-                self.update_node(
-                    path=event["path"],
-                    signal=event["signal"],
-                    note=event.get("note"),
-                    non_leaf_policy=event.get(
-                        "non_leaf_policy", default_non_leaf_policy
-                    ),
-                    today=event.get("date", today),
-                    now_iso=now_iso,
+        with self._write_lock():
+            course_cache: dict[str, Course] = {}
+            planned_modules: dict[str, set[str]] = {}
+            for event in events:
+                Signal(event["signal"])
+                NonLeafPolicy(event.get("non_leaf_policy", default_non_leaf_policy))
+                segments = parse_path(event["path"])
+                if len(segments) < 2:
+                    raise InvalidPathError(
+                        "/".join(segments),
+                        "target path must include at least '<course>/<module>'",
+                    )
+                course_key = normalize_key(segments[0])
+                if course_key not in course_cache:
+                    course_cache[course_key] = self.find_course(segments[0])
+                course = course_cache[course_key]
+                mod_seg = segments[1]
+                mod_norm = normalize_key(mod_seg)
+                allow_new = bool(
+                    event.get("allow_new_module", default_allow_new_module)
                 )
-            )
+                exists_in_course = any(
+                    _matches_node(m.id, m.name, mod_seg) for m in course.modules
+                )
+                exists_in_batch = mod_norm in planned_modules.get(
+                    course.course_id, set()
+                )
+                if not exists_in_course and not exists_in_batch:
+                    if not allow_new:
+                        raise CourseModuleNotFoundError(
+                            course.name,
+                            mod_seg,
+                            [m.name for m in course.modules],
+                        )
+                    planned_modules.setdefault(course.course_id, set()).add(mod_norm)
+
+            for event in events:
+                outcomes.append(
+                    self.update_node(
+                        path=event["path"],
+                        signal=event["signal"],
+                        note=event.get("note"),
+                        non_leaf_policy=event.get(
+                            "non_leaf_policy", default_non_leaf_policy
+                        ),
+                        allow_new_module=bool(
+                            event.get("allow_new_module", default_allow_new_module)
+                        ),
+                        today=event.get("date", today),
+                        now_iso=now_iso,
+                    )
+                )
         return outcomes
 
     # -- Changelog Operations ----------------------------------------------

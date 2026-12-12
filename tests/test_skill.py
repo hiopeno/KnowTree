@@ -96,6 +96,9 @@ class TestSkillDocumentContract:
             "knowtree get",
             "knowtree search",
             "knowtree update --batch-json",
+            "ERR_MODULE_NOT_FOUND",
+            "--allow-new-module",
+            "--full",
             "knowtree set",
             "knowtree add-course",
             "knowtree-curriculum",
@@ -285,8 +288,8 @@ class TestFiveDialogueSmokeScenarios:
         )
         assert code == 0, err
         sum_courses = json.loads(out_sum)["courses"]
-        assert "线性代数:60" in sum_courses
-        assert "CS336*:0" in sum_courses
+        assert "线性代数:60(0/40)" in sum_courses
+        assert "CS336*:0(0/48)" in sum_courses
 
         # Scenario (1): User exposes a clear misconception on a preset leaf
         code, out_s1, err = _run_cli(

@@ -33,7 +33,6 @@ from knowtree.models import (
     UserProfile,
 )
 from knowtree.review import (
-    DEFAULT_STALE_DAYS,
     build_review_report,
     build_store_review_report,
     format_review_markdown,
@@ -412,39 +411,32 @@ def _build_summary_payload(
     weak_nodes = select_recent_weak_nodes(courses, limit=5)
     review_report = build_review_report(
         courses,
-        stale_days=DEFAULT_STALE_DAYS,
         today=today,
         config=config.scoring,
     )
     review_due: list[dict[str, Any]] = []
     for item in review_report.items[:3]:
-        entry: dict[str, Any] = {
-            "path": item.path,
-            "mastery": item.mastery,
-            "reason": item.reason,
-        }
-        if item.unlock_target_mastery is not None:
-            entry["unlock_to"] = item.unlock_target_mastery
-        review_due.append(entry)
+        review_due.append(
+            {
+                "path": item.path,
+                "mastery": item.mastery,
+                "reason": item.reason,
+                "unlock_to": item.unlock_target_mastery,
+            }
+        )
 
     if compact:
         compact_courses: list[str] = []
         for course in courses:
-            touched = [
-                f"{m.name}:{m.computed_mastery}"
-                for m in course.modules
-                if any(lf.is_measured for lf in collect_leaves(m.children))
-                or m.computed_mastery != course.initial_rating
+            all_leaves = [
+                lf for m in course.modules for lf in collect_leaves(m.children)
             ]
+            measured_cnt = sum(1 for lf in all_leaves if lf.is_measured)
+            total_cnt = len(all_leaves)
             mode_tag = "*" if course.ceiling_mode == CeilingMode.EBBINGHAUS else ""
-            if touched:
-                compact_courses.append(
-                    f"{course.name}{mode_tag}:{course.computed_mastery}({','.join(touched)})"
-                )
-            else:
-                compact_courses.append(
-                    f"{course.name}{mode_tag}:{course.computed_mastery}"
-                )
+            compact_courses.append(
+                f"{course.name}{mode_tag}:{course.computed_mastery}({measured_cnt}/{total_cnt})"
+            )
         return {
             "user": {
                 "edu": config.user.education,
@@ -459,21 +451,17 @@ def _build_summary_payload(
 
     course_summaries: list[dict[str, Any]] = []
     for course in courses:
-        touched_mods = {
-            m.name: m.computed_mastery
-            for m in course.modules
-            if any(lf.is_measured for lf in collect_leaves(m.children))
-            or m.computed_mastery != course.initial_rating
-        }
+        all_leaves = [lf for m in course.modules for lf in collect_leaves(m.children)]
+        measured_cnt = sum(1 for lf in all_leaves if lf.is_measured)
         item_dict: dict[str, Any] = {
             "id": course.course_id,
             "name": course.name,
             "mastery": course.computed_mastery,
             "mode": course.ceiling_mode.value,
             "module_count": len(course.modules),
+            "measured_leaf_count": measured_cnt,
+            "total_leaf_count": len(all_leaves),
         }
-        if touched_mods:
-            item_dict["modules"] = touched_mods
         course_summaries.append(item_dict)
 
     return {
@@ -510,12 +498,11 @@ def _cmd_summary(
     else:
         course_parts: list[str] = []
         for c in payload["courses"]:
-            mod_info = ""
-            if c.get("modules"):
-                mod_str = ",".join(f"{k}:{v}" for k, v in c["modules"].items())
-                mod_info = f"[{mod_str}]"
             mode_suffix = "(遗忘曲线)" if c["mode"] == "ebbinghaus" else ""
-            course_parts.append(f"{c['name']}{mode_suffix}:{c['mastery']}{mod_info}")
+            course_parts.append(
+                f"{c['name']}{mode_suffix}:{c['mastery']}"
+                f"({c['measured_leaf_count']}/{c['total_leaf_count']}叶,{c['module_count']}模块)"
+            )
         lines.append("课程概览：" + "｜".join(course_parts))
 
     if payload["weak_nodes"]:
@@ -662,9 +649,14 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
             lines.extend(_render_get_text(mod, indent + 1))
     elif kind == "module":
         tag = "实测" if data["has_measured_leaves"] else "先验"
+        count_hint = (
+            f" · 共 {data['children_count']} 项，实测 {data['measured_leaf_count']}/{data['total_leaf_count']}"
+            if "children_count" in data
+            else ""
+        )
         lines.append(
             f"{prefix}[模块] {data['name']} — {data['computed_mastery']} "
-            f"({data['label']}, prior={data['prior']}, {tag})"
+            f"({data['label']}, prior={data['prior']}, {tag}{count_hint})"
         )
         for child in data.get("children", []):
             lines.extend(_render_get_text(child, indent + 1))
@@ -719,10 +711,15 @@ def _cmd_get(
             "label": get_mastery_label(course.computed_mastery),
             "sources": list(course.sources),
         }
-        if args.depth is not None and args.depth <= 0:
+        effective_depth = (
+            None
+            if args.full
+            else (args.depth if args.depth is not None else 1)
+        )
+        if effective_depth is not None and effective_depth <= 0:
             payload["module_count"] = len(course.modules)
         else:
-            next_depth = None if args.depth is None else args.depth - 1
+            next_depth = None if effective_depth is None else effective_depth - 1
             payload["modules"] = [
                 _serialize_module(
                     m,
@@ -872,6 +869,7 @@ def _cmd_update(
         outcomes = store.update_batch(
             events,
             default_non_leaf_policy=NonLeafPolicy(args.non_leaf_policy),
+            default_allow_new_module=args.allow_new_module,
             today=args.date,
         )
     else:
@@ -881,6 +879,7 @@ def _cmd_update(
                 signal=Signal(args.signal),
                 note=args.note,
                 non_leaf_policy=NonLeafPolicy(args.non_leaf_policy),
+                allow_new_module=args.allow_new_module,
                 today=args.date,
             )
         ]
@@ -909,6 +908,7 @@ def _cmd_set(
         value=args.value,
         note=args.note,
         non_leaf_policy=NonLeafPolicy(args.non_leaf_policy),
+        allow_new_module=args.allow_new_module,
         today=args.date,
     )
     payload = {
@@ -1034,7 +1034,6 @@ def _cmd_review(
 ) -> int:
     report = build_store_review_report(
         store,
-        stale_days=args.days,
         today=args.date,
         course_filter=args.course,
     )
@@ -1183,7 +1182,6 @@ def _cmd_export_viz(
     out_path, data = export_dashboard(
         store,
         output_path=args.output,
-        stale_days=args.days,
         today=args.date,
     )
     payload = {
@@ -1260,7 +1258,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Inspect a course, module, group, or leaf subtree on demand",
     )
     p_get.add_argument("path", help="Course name/id or slash-separated node path")
-    p_get.add_argument("--depth", type=_parse_int_strict, default=None, help="Max subtree depth")
+    p_get.add_argument(
+        "--depth",
+        type=_parse_int_strict,
+        default=None,
+        help="Max subtree depth (course queries default to 1 for L3 module TOC)",
+    )
+    p_get.add_argument(
+        "--full",
+        action="store_true",
+        help="Expand full course subtree instead of default L3 module TOC",
+    )
     p_get.add_argument("--date", help="Reference date (YYYY-MM-DD) for cooldown check")
     p_get.add_argument("--json", action="store_true", help="Emit JSON output")
 
@@ -1300,6 +1308,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=NonLeafPolicy.FALLBACK.value,
         help="Behavior when target is an existing non-leaf node (default: fallback)",
     )
+    p_update.add_argument(
+        "--allow-new-module",
+        dest="allow_new_module",
+        action="store_true",
+        help="Allow creating a new L3 module if it does not already exist in the course",
+    )
     p_update.add_argument("--date", default=None, help="Override event date (YYYY-MM-DD)")
     p_update.add_argument("--json", action="store_true", help="Emit JSON output")
 
@@ -1323,6 +1337,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=[p.value for p in NonLeafPolicy],
         default=NonLeafPolicy.FALLBACK.value,
         help="Behavior when target is an existing non-leaf node (default: fallback)",
+    )
+    p_set.add_argument(
+        "--allow-new-module",
+        dest="allow_new_module",
+        action="store_true",
+        help="Allow creating a new L3 module if it does not already exist in the course",
     )
     p_set.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
     p_set.add_argument("--json", action="store_true", help="Emit JSON output")
@@ -1394,13 +1414,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_review = subparsers.add_parser(
         "review",
         parents=[shared],
-        help="List weak stale nodes and forgetting-curve cooldown-ready nodes for daily review",
-    )
-    p_review.add_argument(
-        "--days",
-        type=_parse_int_strict,
-        default=DEFAULT_STALE_DAYS,
-        help="Days unseen threshold for weak nodes (default: 5)",
+        help="List forgetting-curve cooldown-ready nodes eligible to unlock the next +10 stage",
     )
     p_review.add_argument(
         "--format",
@@ -1434,12 +1448,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--output",
         default="dashboard.html",
         help="Output HTML path (default: dashboard.html)",
-    )
-    p_viz.add_argument(
-        "--days",
-        type=_parse_int_strict,
-        default=DEFAULT_STALE_DAYS,
-        help="Days unseen threshold for weak review queue (default: 5)",
     )
     p_viz.add_argument("--date", default=None, help="Snapshot reference date (YYYY-MM-DD)")
     p_viz.add_argument("--json", action="store_true", help="Emit JSON output")

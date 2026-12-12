@@ -199,15 +199,25 @@ def _apply_transition(
     skip_reason: SkipReason | None = None
     next_eligible_date: str | None = None
 
-    if signal == Signal.MISCONCEPTION:
+    # Auto-downgrade `misconception` -> `unfamiliar` on 0-mastery nodes so a
+    # negative `misconception` signal can never create a paradoxical 0 -> 10
+    # score increase; the diagnostic misconception `note` is still preserved.
+    effective_signal = signal
+    if signal == Signal.MISCONCEPTION and base == 0:
+        effective_signal = Signal.UNFAMILIAR
+
+    if effective_signal == Signal.MISCONCEPTION:
         if is_new:
             new_score = MIN_ACTIVE_SCORE
         else:
             new_score = max(MIN_ACTIVE_SCORE, base - MISCONCEPTION_PENALTY)
 
+        # Monotonic unlocked ceiling: dropping mastery never revokes previously
+        # unlocked forgetting-curve ceiling/stage (allows daily +10 recovery up to
+        # the unlocked ceiling while still gating new highs behind cooldown).
         if ceiling_mode == CeilingMode.EBBINGHAUS:
-            new_ceiling = new_score
-            new_stage = max(MIN_STAGE, min(MAX_STAGE, new_score // STAGE_STEP))
+            new_ceiling = ceiling_before
+            new_stage = stage_before
             if new_last_applied != today_str:
                 new_last_applied = None
         else:
@@ -216,15 +226,15 @@ def _apply_transition(
 
         node.notes = _append_note(node.notes, cleaned_note)
 
-    elif signal == Signal.UNFAMILIAR:
+    elif effective_signal == Signal.UNFAMILIAR:
         if base > UNFAMILIAR_THRESHOLD:
             new_score = UNFAMILIAR_HIGH_RESET
         else:
             new_score = UNFAMILIAR_LOW_RESET
 
         if ceiling_mode == CeilingMode.EBBINGHAUS:
-            new_ceiling = new_score
-            new_stage = max(MIN_STAGE, min(MAX_STAGE, new_score // STAGE_STEP))
+            new_ceiling = ceiling_before
+            new_stage = stage_before
             if new_last_applied != today_str:
                 new_last_applied = None
         else:
@@ -233,7 +243,7 @@ def _apply_transition(
 
         node.notes = _append_note(node.notes, cleaned_note)
 
-    elif signal == Signal.APPLIED:
+    elif effective_signal == Signal.APPLIED:
         # Rule 3.3: already mastered (100)
         if base >= MAX_MASTERY:
             new_score = MAX_MASTERY
@@ -294,7 +304,7 @@ def _apply_transition(
 
     return TransitionResult(
         node=node,
-        signal=signal,
+        signal=effective_signal,
         source=ChangeSource.SKILL,
         created_node=is_new,
         before=base,
@@ -569,46 +579,48 @@ def collect_leaves(nodes: Sequence[KnowledgeNode]) -> list[LeafNode]:
 
 
 def recompute_group_mastery(group: GroupNode) -> int:
-    """Recompute L4+ GroupNode.computed_mastery as mean of all descendant leaves."""
-    for child in group.children:
-        if isinstance(child, GroupNode):
-            recompute_group_mastery(child)
-    leaves = collect_leaves(group.children)
-    if not leaves:
+    """Recompute L4+ GroupNode.computed_mastery as equal-weight mean of direct children."""
+    if not group.children:
         group.computed_mastery = 0
         return 0
-    total = sum(leaf.mastery for leaf in leaves)
-    group.computed_mastery = round_half_up_div(total, len(leaves))
+    child_scores: list[int] = []
+    for child in group.children:
+        if isinstance(child, GroupNode):
+            child_scores.append(recompute_group_mastery(child))
+        else:
+            child_scores.append(child.mastery)
+    group.computed_mastery = round_half_up_div(sum(child_scores), len(child_scores))
     return group.computed_mastery
 
 
 def compute_module_mastery(
     prior: int,
-    leaf_scores: Sequence[int],
+    child_scores: Sequence[int],
 ) -> int:
-    """Compute L3 module mastery as integer arithmetic mean of leaves (Section 3.4).
+    """Compute L3 module mastery as equal-weight integer arithmetic mean of direct children.
 
-    Returns `prior` when the module has no leaves, otherwise `round(sum(s_i) / n)`.
+    Returns `prior` when the module has no children, otherwise `round(sum(s_i) / n)`.
     """
     checked_prior = validate_mastery(prior, "prior")
-    if not leaf_scores:
+    if not child_scores:
         return checked_prior
-    total_leaves = 0
-    for score in leaf_scores:
-        total_leaves += validate_mastery(score, "leaf_score")
-    return round_half_up_div(total_leaves, len(leaf_scores))
+    total = 0
+    for score in child_scores:
+        total += validate_mastery(score, "child_score")
+    return round_half_up_div(total, len(child_scores))
 
 
 def recompute_module_mastery(module: ModuleNode) -> int:
-    """Recompute all L4+ groups inside `module` and update `module.computed_mastery`."""
+    """Recompute all L4+ groups inside `module` and update `module.computed_mastery`
+    using equal-weight layer-by-layer aggregation over direct children.
+    """
+    child_scores: list[int] = []
     for child in module.children:
         if isinstance(child, GroupNode):
-            recompute_group_mastery(child)
-    leaves = collect_leaves(module.children)
-    module.computed_mastery = compute_module_mastery(
-        module.prior,
-        [leaf.mastery for leaf in leaves],
-    )
+            child_scores.append(recompute_group_mastery(child))
+        else:
+            child_scores.append(child.mastery)
+    module.computed_mastery = compute_module_mastery(module.prior, child_scores)
     return module.computed_mastery
 
 

@@ -6,7 +6,7 @@
 2. 仓库本地测试数据目录（`<repo>/data/`）与根目录导出的 `<repo>/dashboard.html`
 
 安全特性：
-- 仅清理 KnowTree 已知产物（`courses/`、`curriculum/`、`changelog.jsonl`、`config.json`、`dashboard.html`、`.init_state.json`），绝不会误删用户主目录或其他无关文件；
+- 仅清理 KnowTree 已知产物（`courses/`、`curriculum/`、`changelog.jsonl`、`config.json`、`dashboard.html`、`.init_state.json`、`.knowtree.lock`），绝不会误删用户主目录或其他无关文件；
 - 支持 `--dry-run` 预演查看将清理的路径；
 - 默认需要交互确认，传入 `-y/--yes` 可直接执行；
 - 支持 `--workspace-only`、`--home-only`、`--data-dir <path>` 与 `--keep-config`。
@@ -36,6 +36,7 @@ KNOWN_DATA_FILES: tuple[str, ...] = (
     "changelog.jsonl",
     "dashboard.html",
     ".init_state.json",
+    ".knowtree.lock",
 )
 KNOWN_DATA_DIRS: tuple[str, ...] = (
     "courses",

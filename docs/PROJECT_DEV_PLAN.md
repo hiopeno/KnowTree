@@ -33,19 +33,21 @@ KnowTree/
 │   ├── knowtree-learning/SKILL.md       # 日常伴随式学习协议 Skill
 │   └── knowtree-curriculum/SKILL.md     # 联网检索课程目录（忠于官方目录优先）子 Skill
 ├── scripts/
-│   ├── init_skills.py                   # 一体化初始化（挂载 Skill + 画像 + Neon High 建树 + 断点续传）
+│   ├── init_skills.py                   # 一体化初始化薄包装入口（调用 onboarding / curriculum_agent）
 │   ├── remove_skills.py                 # 独立安全卸载各客户端 KnowTree Skills
-│   ├── clean_local_data.py              # 本地课程、curriculum、知识树与看板清理脚本
+│   ├── clean_local_data.py              # 本地课程、curriculum、知识树、锁文件与看板清理脚本
 │   └── open_dashboard.py                # 一键生成并打开可视化知识树看板
 ├── data/                                # 本地运行产物（已 gitignore）
 │   └── curriculum/<course_id>.json      # 联网检索归档的结构化课程大纲 Spec
 ├── src/knowtree/
 │   ├── models.py                        # 数据模型、枚举、校验器与 JSON 序列化
-│   ├── scoring.py                       # 6 档语义、3 信号转移、遗忘曲线上限、纯整数均值聚合
-│   ├── storage.py                       # 原子 JSON/JSONL 读写、路径寻址、L4→L5 升格与非叶子保护
+│   ├── scoring.py                       # 6 档语义、3 信号转移、单调遗忘曲线上限、逐层等权整数均值聚合
+│   ├── storage.py                       # 原子 JSON/JSONL 读写、flock 并发写锁、L3 防漂移、标点容错与 L4→L5 升格
 │   ├── templates.py                     # 4 门精简默认课程模板与防漂移课程 Spec 校验构建器
-│   ├── review.py                        # 遗忘曲线到期解锁与薄弱逾期复习筛选、Markdown 导出
-│   ├── cli.py                           # 11 个核心子命令 CLI
+│   ├── review.py                        # 遗忘曲线冷却到期解锁筛选、薄弱节点提取与 Markdown 导出
+│   ├── curriculum_agent.py              # `agy` 调用、stream-json 实时进度流、防漂移 Prompt 与 Spec 校验
+│   ├── onboarding.py                    # Skill 挂载、`.init_state.json` 断点续传状态机与课程初始化编排
+│   ├── cli.py                           # 11 个核心子命令 CLI（三层渐进式披露）
 │   └── viz.py                           # 零依赖纯静态单页 HTML 看板生成器
 └── tests/
     ├── test_scoring.py
@@ -56,7 +58,8 @@ KnowTree/
     └── test_scripts.py
 
 ~/.knowtree/                             # 默认本地学习数据目录（支持 $KNOWTREE_HOME / --data-dir 覆盖）
-├── config.json                          # 用户画像、单日防刷上限、遗忘曲线冷却表
+├── config.json                          # 用户画像与遗忘曲线冷却表
+├── .knowtree.lock                       # 跨进程并发写入文件锁（fcntl.flock）
 ├── courses/<course_id>.json             # 每门课程独立知识树文件
 └── changelog.jsonl                      # 追加式变更日志
 ```
@@ -71,7 +74,6 @@ KnowTree/
     "focus_topics": ["CS336", "Learn Claude Code", "CMU 11-768"]
   },
   "scoring": {
-    "daily_applied_cap": 1,
     "ebbinghaus_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90]
   },
   "created_at": "2026-12-12T10:00:00+08:00",
@@ -146,18 +148,21 @@ KnowTree/
 - **新学/前沿自选课**（`origin="added"`）：默认 `ceiling_mode = "ebbinghaus"`（遗忘曲线渐进上限），第一天开放上限 `max(10, initial_rating)`，随后按 9 阶艾宾浩斯冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`（对应累计第 `1, 2, 4, 7, 15, 30, 60, 90, 180` 天）每次巩固解锁 `+10` 直至 `100`（严禁跨天跳级）。
 
 ### 3.3 三大认知信号转移规则
-1. **`misconception`（概念误解，必填 `note`）**：新节点设 `10`，已有节点 `max(10, base - 20)`；`ebbinghaus` 模式下 `ceiling` 与 `stage` 同步回落。
-2. **`unfamiliar`（陌生提问）**：`base > 30` 时回落至 `20`，否则设为 `10`；`ebbinghaus` 模式下 `ceiling` 与 `stage` 同步回落。
+1. **`misconception`（概念误解，必填 `note`）**：
+   - 若目标节点尚未在知识树上暴露过且当前分 `base == 0`（新建节点或未实测 0 分骨架），自动降级为 `unfamiliar` 落于 `10`（`略有印象`），并完整保留误区诊断 `note`；
+   - 已有掌握基础（`base > 0` 或已实测）的节点扣减为 `max(10, base - 20)`；
+   - **`ebbinghaus` 单调上限**：仅降低 `mastery`，**保留已解锁的历史 `ceiling` / `stage`**（高分回落后通过每日巩固 `+10` 快速恢复至既有上限，继续突破历史新高时再走遗忘曲线冷却）。
+2. **`unfamiliar`（陌生提问）**：`base > 30` 时回落至 `20`，否则设为 `10`；同样保留 `ebbinghaus` 已解锁的历史 `ceiling` / `stage`。
 3. **`applied`（准确运用 / 深度追问，唯一提分信号）**：
    - `base == 100` → 跳过（`already_mastered`）；
-   - `last_applied_date == today` → 跳过（`daily_cap_reached`，单日每节点最多 `+10`）；
+   - `last_applied_date == today` → 跳过（`daily_cap_reached`，固定规则：单日每节点最多 `+10`）；
    - `ceiling_mode == "full"` 或 `base < ceiling` → `min(ceiling, base + 10)`；
    - `ceiling_mode == "ebbinghaus"` 且 `base == ceiling < 100`：若 `last_applied_date` 为空则锚定冷却起点（`cooldown_anchored`）；否则检查 `(today - last_applied_date).days >= ebbinghaus_cooldown_days[stage - 1]`，达标则 `stage + 1, ceiling + 10, mastery + 10`，未达标返回 `cooldown_active` 与 `next_eligible_date`。
 
-### 3.4 层级纯整数算术均值聚合（四舍五入）
-- **L4+ 分组节点**：所有后代叶子分数的纯整数四舍五入算术均值。
-- **L3 模块节点**：模块下所有叶子分数的纯整数四舍五入算术均值（无叶子时回退 `prior`）。
-- **L2 课程 / L1 学科**：各自下属子节点 `computed_mastery` 的纯整数四舍五入算术均值。
+### 3.4 逐层等权纯整数算术均值聚合（四舍五入）
+- **L4+ 分组节点**：**直接子节点**分数（`LeafNode.mastery` 或 `GroupNode.computed_mastery`）的纯整数四舍五入算术均值。
+- **L3 模块节点**：**直接子节点**分数的纯整数四舍五入算术均值（无子节点时回退 `prior`），彻底杜绝深层 L5 细分稀释/拉高同级 L4 权重。
+- **L2 课程 / L1 学科**：各自直接子节点 `computed_mastery` 的纯整数四舍五入算术均值。
 
 ---
 
@@ -166,16 +171,16 @@ KnowTree/
 | 命令 | 职责 | 关键参数 |
 | :--- | :--- | :--- |
 | `knowtree init` | 内置默认模板交互式 / `--config` 非交互初始化 | `--non-interactive`, `--config`, `--force`, `--date`, `--json` |
-| `knowtree summary` | 常驻超精简知识概览（含薄弱点与待复习提示） | `--json`, `--compact`, `--date` |
-| `knowtree get <path>` | 按需子树查询（含叶子状态、冷却日期、`notes`、`sources`） | `--json`, `--depth N`, `--date` |
+| `knowtree summary` | L0 常驻课程级超精简概览（含薄弱点 `mastery <= 20` 或 `< 60` 且有误区备注，以及遗忘曲线到期提示） | `--json`, `--compact`, `--date` |
+| `knowtree get <path>` | L1/L2 按需查询：课程级默认 `depth=1` 返回 L3 模块目录（加 `--full` 展开全树）；模块/节点级完整展开 | `--json`, `--depth N`, `--full`, `--date` |
 | `knowtree search <kw>` | 跨课程模糊搜索（匹配名称、ID、误区 `notes`） | `--limit N`, `--json` |
-| `knowtree update` | 确定性单条/批量更新（支持 L4→L5 子节点动态创建） | `--path`, `--signal`, `--note`, `--batch-json`, `--non-leaf-policy <fallback\|reject>`, `--date`, `--json` |
-| `knowtree set` | 用户人工纠偏覆盖（接受 `0~100` 中 `10` 的倍数） | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--date`, `--json` |
+| `knowtree update` | 确定性单条/批量更新（L3 防漂移：未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表；支持 L4→L5 子节点动态创建） | `--path`, `--signal`, `--note`, `--batch-json`, `--non-leaf-policy <fallback\|reject>`, `--allow-new-module`, `--date`, `--json` |
+| `knowtree set` | 用户人工纠偏覆盖（接受 `0~100` 中 `10` 的倍数） | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree add-course` | 新增自定义课程或一键加入内置默认课程 | `--name`, `--rating`, `--discipline`, `--modules`, `--ceiling-mode <ebbinghaus\|full>`, `--json` |
 | `knowtree import-course` | 严格校验并原子导入课程大纲 Spec JSON | `--spec <file\|->`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
-| `knowtree review` | 筛选遗忘曲线冷却到期解锁 + 薄弱逾期节点，导出 Markdown/JSON | `--days 5`, `--format md\|json`, `--course`, `--date` |
+| `knowtree review` | 专职筛选遗忘曲线冷却到期、今日巩固可突破下一档 `+10` 上限的实测节点，导出 Markdown/JSON | `--format md\|json`, `--course`, `--date` |
 | `knowtree history` | 查看近 N 天变更流与日趋势统计 | `--days 7`, `--course`, `--json` |
-| `knowtree export-viz` | 导出零依赖纯静态单页 HTML 可视化看板 | `--output dashboard.html`, `--days`, `--date` |
+| `knowtree export-viz` | 导出零依赖纯静态单页 HTML 可视化看板 | `--output dashboard.html`, `--date` |
 
 ---
 

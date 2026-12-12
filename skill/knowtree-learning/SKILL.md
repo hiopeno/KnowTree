@@ -13,14 +13,18 @@ description: >-
 
 > **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 3 signals** (`misconception` / `unfamiliar` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly—always call the `knowtree` CLI. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通).
 
-## Step 1: On-Demand Context Loading (Progressive Disclosure)
+## Step 1: 3-Tier On-Demand Context Loading (Progressive Disclosure)
 
-1. At conversation start (or first domain Q&A turn), fetch the compact overview:
+1. **L0 — Always-on overview** at conversation start (or first domain Q&A turn):
    ```bash
    knowtree summary --json --compact
    ```
-   *(If `ERR_CONFIG_NOT_FOUND`, ask the user to run `knowtree init` first—course-level 5-tier rating only.)*
-2. When the user's prompt targets a specific course or module, fetch that branch first so you align directly to existing preset L4 leaf paths instead of inventing synonym duplicates:
+   *(Returns O(course) entries like `CS336*:12(3/48)`. If `ERR_CONFIG_NOT_FOUND`, ask the user to run `knowtree init` first—course-level 5-tier rating only.)*
+2. **L1 — Course L3 module TOC** when a prompt targets a course (returns module directory only, without dumping L4 leaves; pass `--full` only when you need the whole tree):
+   ```bash
+   knowtree get "CS336" --json
+   ```
+3. **L2 — Target module leaves or fuzzy search** to align directly to existing preset L4 paths instead of inventing synonym duplicates:
    ```bash
    knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json
    knowtree search "FlashAttention" --json
@@ -30,14 +34,15 @@ description: >-
 
 Inspect **only the user's prompt** and extract **1–3 core knowledge points** using canonical path `<课程>/<模块>/<现有L4>` or `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>`:
 
-**Fine-Grained Sub-Concept Growth (L4 Anchor → L5 Child)**:
+**Fine-Grained Sub-Concept Growth (L4 Anchor → L5 Child) & L3 Anti-Drift**:
 - **Reuse existing L4**: When the dialogue concerns the L4 concept as a whole, update that L4 path directly.
-- **Insert fine-grained L5 child**: When the user asks about, applies, or misunderstands a **specific sub-mechanism, derivation, edge case, or engineering detail** beneath a coarse L4 anchor, first check `knowtree get` to avoid synonym duplicates, then insert it as `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>` (the CLI auto-promotes untouched L4 skeletons cleanly, and preserves historical mastery in `<L4>/基础概念` if that L4 was already measured).
-- **Anti-bloat guardrails**: Prefer **L5** depth (max **L6** for deep topics); use reusable standard terminology (`≤ 48` chars, never `/`); never create nodes for one-off variable names, line numbers, or code snippets.
+- **Insert fine-grained L5 child**: When the user asks about, applies, or misunderstands a **specific sub-mechanism, derivation, edge case, or engineering detail** beneath a coarse L4 anchor, check `knowtree get` first, then write `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>` (untouched L4 skeletons promote cleanly; measured L4 history is preserved in `<L4>/基础概念`).
+- **L3 anti-drift**: `update` / `set` rejects misspelled or non-existent L3 module names with `ERR_MODULE_NOT_FOUND` and returns `available_modules` so you pick the exact official module (pass `--allow-new-module` only when intentionally expanding a course with a brand-new L3 module).
+- **Anti-bloat guardrails**: Prefer **L5** depth (max **L6**); use reusable standard terminology (`≤ 48` chars, never `/`); never create nodes for one-off variable names, line numbers, or code snippets.
 
 | Signal | Trigger Condition | `note` Requirement |
 | :--- | :--- | :--- |
-| `misconception` | User states a wrong mechanism, premise, or causal relation | **Required**: 1 short sentence describing the misconception |
+| `misconception` | User states a wrong mechanism, premise, or causal relation *(auto-downgrades to `unfamiliar` on unexposed 0-score nodes while keeping `note`)* | **Required**: 1 short sentence describing the misconception |
 | `unfamiliar` | User asks directly or states they do not understand a concept | Optional short gap description |
 | `applied` | User correctly applies a concept to analyze a problem or asks a mechanism-accurate deep follow-up | Optional short context |
 
@@ -54,9 +59,9 @@ Calibrate explanation depth to each relevant concept's integer mastery `x` (with
 - **`30 <= x < 60`（较为了解）**：**Skip basic definitions**; focus directly on key mechanisms, boundary conditions, and common pitfalls in the current problem.
 - **`60 <= x <= 100`（熟悉 / 掌握 / 精通）**：**Omit all introductory explanations**; speak directly in domain terminology about conclusions, internals, and core trade-offs.
 
-## Step 4: Zero-Interruption Light Review
+## Step 4: Zero-Interruption Light Review (Forgetting-Curve Unlock)
 
-Only when the queried branch contains a due node (`10 <= x <= 30` unseen `>= 5` days, **or** `ceiling_mode == "ebbinghaus"` with `cooldown_ready: true`) **and** it is closely related to the current topic, append **at most 1 concise verification question** at the end. If the user answers correctly next turn, log `applied`. Never interrupt rushed or tool-focused turns.
+Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` forgetting-curve node with `cooldown_ready: true` (eligible to unlock the next `+10` ceiling today) **and** it is closely related to the current topic, append **at most 1 concise verification question** at the end. If the user answers correctly next turn, log `applied`. Never interrupt rushed or tool-focused turns.
 
 ## Step 5: Deterministic Commit, Echo & Manual Override
 
@@ -84,13 +89,13 @@ Only when the queried branch contains a due node (`10 <= x <= 30` unseen `>= 5` 
 When the user explicitly asks what to review, what changed today, or requests a daily recap, run:
 
 ```bash
-knowtree review --days 5 --format md      # Markdown weak + forgetting-curve unlock checklist
-knowtree history --days 7                 # Recent 7-day learning delta & timeline
+knowtree review --format md      # Markdown forgetting-curve unlock checklist
+knowtree history --days 7        # Recent 7-day learning delta & timeline
 ```
 
 ## Smoke-Test Self-Check (Expected Behavior)
 
-- **Misconception** → `update` with `misconception` + 1-sentence `note`; echo score drop.
+- **Misconception** → `update` with `misconception` + 1-sentence `note`; echo score drop (or auto-downgraded `0 → 10` on unexposed nodes).
 - **Zero-background question** → `update` with `unfamiliar`; keep primer ≤ 20% of reply.
 - **Accurate application / deep follow-up** → `update` with `applied`; echo `+10` (or honor skip reason).
 - **Pasted stack trace / log / paper excerpt** → **zero** `knowtree update` calls; answer problem directly.

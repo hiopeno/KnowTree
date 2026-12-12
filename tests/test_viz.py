@@ -231,7 +231,6 @@ class TestRichDashboardFeatures:
         out_path, data = export_dashboard(
             store,
             tmp_path / "dashboard.html",
-            stale_days=5,
             today="2026-12-12",
             now_iso="2026-12-12T12:00:00+08:00",
         )
@@ -275,7 +274,23 @@ class TestRichDashboardFeatures:
         assert s["measured_leaf_count"] == 3
         assert s["today_changes"] == 1
         assert s["ebbinghaus_ready_count"] == 1
-        assert s["weak_stale_count"] == 2
+        assert "weak_stale_count" not in s
+        assert s["misconception_leaf_count"] == 2
+
+        # Raising SVD to 60 (>= 60) removes it from misconception_leaves even though it has an old note
+        store.set_node(
+            "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+            value=60,
+            today="2026-12-12",
+        )
+        _, data_after = export_dashboard(
+            store,
+            tmp_path / "dashboard_after.html",
+            today="2026-12-12",
+            now_iso="2026-12-12T12:05:00+08:00",
+        )
+        mis_paths = [m["path"] for m in data_after["review_queue"]["misconception_leaves"]]
+        assert "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）" not in mis_paths
 
         math_disc = next(d for d in embedded["tree"] if d["name"] == "数学基础")
         la_node = math_disc["courses"][0]

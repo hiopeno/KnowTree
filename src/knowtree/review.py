@@ -2,11 +2,12 @@
 
 Implements:
 - `knowtree review` candidate selection:
-  1. Weak stale leaves: 10 <= mastery <= 30 and unseen for >= `stale_days` days.
-  2. Forgetting-curve cooldown-ready leaves: `ceiling_mode == "ebbinghaus"` leaves whose
-     cooldown has elapsed so consolidating today immediately unlocks the next +10 stage.
-- `knowtree summary` weak/misconception & due-review extraction.
-- Markdown daily review checklist formatting.
+  Tracks forgetting-curve (`ceiling_mode == "ebbinghaus"`) leaves whose cooldown
+  has elapsed so consolidating today immediately unlocks the next `+10` ceiling
+  stage (`10 -> 100`).
+- `knowtree summary` weak/misconception extraction (`mastery <= 20`, or
+  `mastery < 60` with recorded misconception notes).
+- Markdown daily unlock checklist formatting.
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ from datetime import date, datetime
 from typing import Any, Literal, Sequence
 
 from knowtree.models import (
-    CeilingMode,
     Course,
     GroupNode,
     KnowledgeNode,
@@ -32,10 +32,8 @@ from knowtree.scoring import (
 )
 from knowtree.storage import KnowTreeStore
 
-WEAK_MIN_MASTERY: int = 10
-WEAK_MAX_MASTERY: int = 30
 SUMMARY_WEAK_MAX_MASTERY: int = 20
-DEFAULT_STALE_DAYS: int = 5
+WEAK_NOTE_MAX_MASTERY: int = 60
 
 
 @dataclass(frozen=True)
@@ -49,7 +47,7 @@ class LeafRecord:
 
 @dataclass(frozen=True)
 class ReviewItem:
-    """A single review or unlock candidate returned by `build_review_report`."""
+    """A forgetting-curve unlock candidate returned by `build_review_report`."""
 
     course_id: str
     discipline: str
@@ -63,12 +61,12 @@ class ReviewItem:
     ceiling: int
     stage: int
     ceiling_mode: str
-    reason: Literal["ebbinghaus_cooldown_ready", "weak_stale", "both"]
+    reason: Literal["ebbinghaus_cooldown_ready"]
     days_since_seen: int | None
     last_seen_at: str | None
     last_applied_date: str | None
     next_eligible_date: str | None
-    unlock_target_mastery: int | None
+    unlock_target_mastery: int
     notes: list[str]
 
     def to_dict(self) -> dict[str, Any]:
@@ -97,25 +95,20 @@ class ReviewItem:
 
 @dataclass(frozen=True)
 class ReviewReport:
-    """Structured review report containing both categories and deduplicated queue."""
+    """Structured review report listing forgetting-curve cooldown-ready nodes."""
 
     as_of_date: str
-    stale_days: int
     ebbinghaus_ready: list[ReviewItem]
-    weak_stale: list[ReviewItem]
     items: list[ReviewItem]
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "date": self.as_of_date,
-            "stale_days": self.stale_days,
             "counts": {
                 "total": len(self.items),
                 "ebbinghaus_ready": len(self.ebbinghaus_ready),
-                "weak_stale": len(self.weak_stale),
             },
             "ebbinghaus_ready": [item.to_dict() for item in self.ebbinghaus_ready],
-            "weak_stale": [item.to_dict() for item in self.weak_stale],
             "items": [item.to_dict() for item in self.items],
         }
 
@@ -171,80 +164,57 @@ def _days_since_seen(leaf: LeafNode, today: date) -> int | None:
 def build_review_report(
     courses: Sequence[Course],
     *,
-    stale_days: int = DEFAULT_STALE_DAYS,
     today: date | str | None = None,
     config: ScoringConfig | None = None,
 ) -> ReviewReport:
-    """Build a deterministic review report across `courses`."""
-    if isinstance(stale_days, bool) or not isinstance(stale_days, int) or stale_days < 0:
-        raise ValueError(f"stale_days must be a non-negative int, got {stale_days!r}")
+    """Build a deterministic forgetting-curve unlock review report across `courses`."""
     anchor = _resolve_today(today)
-
     ebbinghaus_ready: list[ReviewItem] = []
-    weak_stale: list[ReviewItem] = []
-    combined: list[ReviewItem] = []
 
     for course in courses:
         for rec in iter_course_leaves(course):
             leaf = rec.leaf
-            # Preset syllabus leaves not yet touched in dialogue must not flood review
+            # Unmeasured syllabus leaves do not enter the forgetting-curve unlock queue
             if not leaf.is_measured:
                 continue
-            unseen_days = _days_since_seen(leaf, anchor)
-
-            is_ready = is_ebbinghaus_cooldown_ready(
+            if not is_ebbinghaus_cooldown_ready(
                 leaf,
                 course.ceiling_mode,
                 anchor,
                 config=config,
-            )
-            is_weak = (
-                WEAK_MIN_MASTERY <= leaf.mastery <= WEAK_MAX_MASTERY
-                and (unseen_days is None or unseen_days >= stale_days)
-            )
-
-            if not is_ready and not is_weak:
+            ):
                 continue
 
+            unseen_days = _days_since_seen(leaf, anchor)
             next_eligible = get_next_eligible_date(
                 leaf, course.ceiling_mode, config=config
             )
-            unlock_target = (
-                min(MAX_MASTERY, leaf.mastery + 10) if is_ready else None
+            unlock_target = min(MAX_MASTERY, leaf.ceiling + 10)
+            ebbinghaus_ready.append(
+                ReviewItem(
+                    course_id=course.course_id,
+                    discipline=course.discipline,
+                    course_name=course.name,
+                    path=rec.path,
+                    node_id=leaf.id,
+                    name=leaf.name,
+                    mastery=leaf.mastery,
+                    tier=get_mastery_tier(leaf.mastery).value,
+                    label=get_mastery_label(leaf.mastery),
+                    ceiling=leaf.ceiling,
+                    stage=leaf.stage,
+                    ceiling_mode=course.ceiling_mode.value,
+                    reason="ebbinghaus_cooldown_ready",
+                    days_since_seen=unseen_days,
+                    last_seen_at=leaf.last_seen_at,
+                    last_applied_date=leaf.last_applied_date,
+                    next_eligible_date=next_eligible,
+                    unlock_target_mastery=unlock_target,
+                    notes=list(leaf.notes),
+                )
             )
-            reason: Literal["ebbinghaus_cooldown_ready", "weak_stale", "both"] = (
-                "both"
-                if (is_ready and is_weak)
-                else ("ebbinghaus_cooldown_ready" if is_ready else "weak_stale")
-            )
-            item = ReviewItem(
-                course_id=course.course_id,
-                discipline=course.discipline,
-                course_name=course.name,
-                path=rec.path,
-                node_id=leaf.id,
-                name=leaf.name,
-                mastery=leaf.mastery,
-                tier=get_mastery_tier(leaf.mastery).value,
-                label=get_mastery_label(leaf.mastery),
-                ceiling=leaf.ceiling,
-                stage=leaf.stage,
-                ceiling_mode=course.ceiling_mode.value,
-                reason=reason,
-                days_since_seen=unseen_days,
-                last_seen_at=leaf.last_seen_at,
-                last_applied_date=leaf.last_applied_date,
-                next_eligible_date=next_eligible,
-                unlock_target_mastery=unlock_target,
-                notes=list(leaf.notes),
-            )
-            combined.append(item)
-            if is_ready:
-                ebbinghaus_ready.append(item)
-            if is_weak:
-                weak_stale.append(item)
 
-    # Sort deterministically: most overdue / lowest mastery first
+    # Sort deterministically: earliest eligible date first, then lowest mastery, then path
     ebbinghaus_ready.sort(
         key=lambda x: (
             x.next_eligible_date or "",
@@ -252,29 +222,11 @@ def build_review_report(
             x.path,
         )
     )
-    weak_stale.sort(
-        key=lambda x: (
-            x.mastery,
-            -(x.days_since_seen if x.days_since_seen is not None else 10**6),
-            x.path,
-        )
-    )
-    reason_rank = {"both": 0, "ebbinghaus_cooldown_ready": 1, "weak_stale": 2}
-    combined.sort(
-        key=lambda x: (
-            reason_rank[x.reason],
-            x.mastery,
-            -(x.days_since_seen if x.days_since_seen is not None else 10**6),
-            x.path,
-        )
-    )
 
     return ReviewReport(
         as_of_date=anchor.isoformat(),
-        stale_days=stale_days,
         ebbinghaus_ready=ebbinghaus_ready,
-        weak_stale=weak_stale,
-        items=combined,
+        items=list(ebbinghaus_ready),
     )
 
 
@@ -283,13 +235,20 @@ def select_recent_weak_nodes(
     *,
     limit: int = 5,
 ) -> list[dict[str, Any]]:
-    """Select up to `limit` recent weak/misconception leaves (`mastery <= 20` or with `notes`)."""
+    """Select up to `limit` recent weak/misconception leaves.
+
+    Includes measured leaves with `mastery <= 20`, or `mastery < 60` with
+    recorded diagnostic notes (so `>= 60` leaves with resolved old notes are
+    never flagged as weak).
+    """
     candidates: list[LeafRecord] = []
     for course in courses:
         for rec in iter_course_leaves(course):
             if not rec.leaf.is_measured:
                 continue
-            if rec.leaf.mastery <= SUMMARY_WEAK_MAX_MASTERY or rec.leaf.notes:
+            if rec.leaf.mastery <= SUMMARY_WEAK_MAX_MASTERY or (
+                rec.leaf.mastery < WEAK_NOTE_MAX_MASTERY and bool(rec.leaf.notes)
+            ):
                 candidates.append(rec)
 
     # Stable two-pass sort: newest last_seen_at desc, then lowest mastery asc, then path asc
@@ -311,7 +270,6 @@ def select_recent_weak_nodes(
 def build_store_review_report(
     store: KnowTreeStore,
     *,
-    stale_days: int = DEFAULT_STALE_DAYS,
     today: date | str | None = None,
     course_filter: str | None = None,
 ) -> ReviewReport:
@@ -323,58 +281,32 @@ def build_store_review_report(
         courses = store.list_courses()
     return build_review_report(
         courses,
-        stale_days=stale_days,
         today=today,
         config=config,
     )
 
 
 def format_review_markdown(report: ReviewReport) -> str:
-    """Render a Markdown daily review checklist."""
+    """Render a Markdown forgetting-curve unlock checklist."""
     lines: list[str] = [
-        f"# KnowTree 每日复习与复盘清单（{report.as_of_date}）",
+        f"# KnowTree 遗忘曲线复习与解锁清单（{report.as_of_date}）",
         "",
-        f"> 筛选条件：遗忘曲线冷却到期可解锁下一档 `+10`，或掌握度 `10 ~ 30` 且超过 `{report.stale_days}` 天未见。",
-        f"> 总计待处理：**{len(report.items)}** 项（遗忘曲线到期解锁 **{len(report.ebbinghaus_ready)}** 项｜待巩固薄弱点 **{len(report.weak_stale)}** 项）",
+        "> 筛选条件：`ebbinghaus` 遗忘曲线课程中，已触达当前掌握度上限且冷却期已满，今日巩固即可突破下一档 `+10` 上限的实测节点。",
+        f"> 今日可突破上限：**{len(report.ebbinghaus_ready)}** 项",
         "",
     ]
 
-    if not report.items:
-        lines.append("今日暂无到期解锁或长期未见的薄弱节点，继续保持！")
+    if not report.ebbinghaus_ready:
+        lines.append("今日暂无冷却到期的遗忘曲线节点，继续按节奏巩固即可！")
         return "\n".join(lines) + "\n"
 
-    lines.append("## 遗忘曲线冷却到期（今日巩固可解锁下一档 +10）")
+    lines.append("## 遗忘曲线冷却到期（今日巩固可突破下一档 +10 上限）")
     lines.append("")
-    if not report.ebbinghaus_ready:
-        lines.append("- 暂无到期可解锁的遗忘曲线节点。")
-    else:
-        for item in report.ebbinghaus_ready:
-            note_suffix = f" — 备注：{item.notes[-1]}" if item.notes else ""
-            lines.append(
-                f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，stage `{item.stage}` → "
-                f"今日巩固可解锁 `{item.unlock_target_mastery}`，上次巩固 `{item.last_applied_date}`）{note_suffix}"
-            )
-
-    lines.append("")
-    lines.append(f"## 待巩固薄弱点（10 ~ 30 且 >= {report.stale_days} 天未见）")
-    lines.append("")
-    if not report.weak_stale:
-        lines.append("- 暂无符合条件的薄弱节点。")
-    else:
-        for item in report.weak_stale:
-            days_text = (
-                f"已 `{item.days_since_seen}` 天未见"
-                if item.days_since_seen is not None
-                else "尚未记录最近复习日期"
-            )
-            mode_tag = (
-                "遗忘曲线"
-                if item.ceiling_mode == CeilingMode.EBBINGHAUS.value
-                else "冷启动置顶"
-            )
-            note_suffix = f" — 误区/备注：{item.notes[-1]}" if item.notes else ""
-            lines.append(
-                f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，{mode_tag}，{days_text}）{note_suffix}"
-            )
+    for item in report.ebbinghaus_ready:
+        note_suffix = f" — 备注：{item.notes[-1]}" if item.notes else ""
+        lines.append(
+            f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，stage `{item.stage}` → "
+            f"今日巩固可解锁 `{item.unlock_target_mastery}`，上次巩固 `{item.last_applied_date}`）{note_suffix}"
+        )
 
     return "\n".join(lines) + "\n"

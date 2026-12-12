@@ -506,14 +506,45 @@ class TestDynamicPathGrowthAndMatching:
         assert l4_lock2.computed_mastery == 45
         assert conc2.computed_mastery == 45
 
-    def test_missing_l3_module_auto_created_inheriting_course_initial_rating(
+    def test_missing_l3_module_rejected_by_default_and_allowed_with_flag(
         self,
         tmp_path: Path,
     ) -> None:
+        from knowtree.models import ERR_MODULE_NOT_FOUND
+        from knowtree.storage import CourseModuleNotFoundError
+
         store = _init_os_store(tmp_path, os_rating=30)
+        with pytest.raises(CourseModuleNotFoundError) as exc_info:
+            store.update_node(
+                "操作系统/虚拟化与容器/Namespace",
+                Signal.APPLIED,
+                today="2026-12-11",
+            )
+        assert exc_info.value.code == ERR_MODULE_NOT_FOUND
+        assert "并发与同步" in exc_info.value.details["available_modules"]
+        assert exc_info.value.details["requested_module"] == "虚拟化与容器"
+
+        # Batch pre-validation: a bad L3 in event #2 must NOT leave event #1 half-applied on disk
+        logs_before = store.read_changelog()
+        with pytest.raises(CourseModuleNotFoundError):
+            store.update_batch(
+                [
+                    {"path": "操作系统/并发与同步/信号量", "signal": "applied"},
+                    {"path": "操作系统/不存在的模块/幽灵概念", "signal": "applied"},
+                ],
+                today="2026-12-11",
+            )
+        assert len(store.read_changelog()) == len(logs_before)
+        assert (
+            next(m for m in store.load_course("cs_os").modules if m.name == "并发与同步").children
+            == []
+        )
+
+        # Explicitly passing allow_new_module=True creates the L3 module inheriting initial_rating
         outcome = store.update_node(
             "操作系统/虚拟化与容器/Namespace",
             Signal.APPLIED,
+            allow_new_module=True,
             today="2026-12-11",
         )
         assert outcome.transition.before == 30
@@ -522,6 +553,51 @@ class TestDynamicPathGrowthAndMatching:
         new_mod = next(m for m in reloaded.modules if m.name == "虚拟化与容器")
         assert new_mod.prior == 30
         assert new_mod.computed_mastery == 40
+
+    def test_fullwidth_halfwidth_punctuation_matching_and_write_lock(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        from knowtree.templates import LEARN_CLAUDE_CODE_TEMPLATE
+
+        store = KnowTreeStore(tmp_path)
+        la = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, 60)
+        lcc = build_elective_course(LEARN_CLAUDE_CODE_TEMPLATE, 0)
+        store.initialize_cold_start(
+            user=_make_user(), courses=[la, lcc], today="2026-12-11"
+        )
+
+        # ASCII parens `(SVD)` match Chinese fullwidth `（SVD）` without creating a duplicate leaf
+        res = store.update_node(
+            "线性代数/奇异值分解与矩阵分解/奇异值分解(SVD)",
+            Signal.APPLIED,
+            today="2026-12-11",
+        )
+        assert res.transition.created_node is False
+        assert res.resolved_path == "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）"
+        assert res.transition.after == 70
+
+        # ASCII colon + space (`: `) matches Chinese fullwidth colon (`：`), and en-dash matches `-`
+        store.add_course(
+            discipline="大模型与系统前沿",
+            name="CMU 11-768",
+            initial_rating=0,
+            modules=["s01 Agent Loop：智能体核心循环"],
+            today="2026-12-11",
+        )
+        res_colon = store.update_node(
+            "CMU 11–768/s01 Agent Loop: 智能体核心循环/新机制",
+            Signal.APPLIED,
+            today="2026-12-11",
+        )
+        assert res_colon.resolved_path == "CMU 11-768/s01 Agent Loop：智能体核心循环/新机制"
+        assert res_colon.transition.after == 10
+
+        # File lock was created and supports reentrant acquisition
+        assert (tmp_path / ".knowtree.lock").exists()
+        with store._write_lock():
+            with store._write_lock():
+                assert store.is_initialized() is True
 
     def test_chinese_id_whitespace_and_case_insensitive_matching(
         self,

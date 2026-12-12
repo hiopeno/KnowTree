@@ -4,10 +4,10 @@ AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯�
 
 ## 核心能力
 
-- **确定性纯整数评分状态机（`models.py` / `scoring.py`）**：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、3 类认知信号（`misconception` / `unfamiliar` / `applied`）、单日每节点 `+10` 防刷，以及冷启动置顶（`full`）与遗忘曲线渐进上限（`ebbinghaus`，冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`）双模式。
-- **原子存储与 L4→L5 动态生长（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、规范 `/` 路径寻址、未实测 L4 骨架干净升格为分组节点、已实测 L4 历史掌握度无损保留至 `<L4>/基础概念`，以及忠实官方目录优先的防漂移大纲校验导入。
-- **完整 11 命令 CLI 与复习引擎（`cli.py` / `review.py`）**：覆盖 `init` / `summary` / `get` / `search` / `update` / `set` / `add-course` / `import-course` / `review` / `history` / `export-viz`。
-- **双 Agent Skill 协议（`skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`）。
+- **确定性纯整数评分状态机（`models.py` / `scoring.py`）**：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、3 类认知信号（`misconception` / `unfamiliar` / `applied`，未暴露 `0` 分节点误解自动降级为 `unfamiliar` 并保留误区 `note`）、单日每节点 `+10` 防刷、冷启动置顶（`full`）与遗忘曲线单调渐进上限（`ebbinghaus`，冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`，负向回落不抹除已解锁上限）双模式，以及逐层等权纯整数均值聚合。
+- **原子存储、防漂移与并发锁（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、跨进程 `flock` 写锁、中英文标点容错路径匹配、L3 官方模块防漂移保护（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 显式放行）、未实测 L4 骨架干净升格与已实测 `<L4>/基础概念` 无损保留，以及忠实官方目录优先的大纲校验导入。
+- **三层渐进式披露 CLI 与遗忘曲线解锁追踪（`cli.py` / `review.py`）**：覆盖 `init` / `summary`（L0 课程级精简概览）/ `get`（课程级默认返回 L3 目录，`--full` 展开全树）/ `search` / `update` / `set` / `add-course` / `import-course` / `review`（专职追踪遗忘曲线到期可突破 `+10` 上限的节点）/ `history` / `export-viz`。
+- **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出与 `.init_state.json` 断点续传。
 - **零依赖静态可视化看板与运维脚本（`viz.py` / `scripts/`）**：一键导出并打开本地单页交互看板，配套一体化初始化（支持断点续传）、清理与 Skill 卸载脚本。
 
 > **内置精简默认课程**：冷启动默认包含 **`线性代数`**（7 模块 / 40 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，8 模块 / 48 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 69 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 22 模块 / 88 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/curriculum/` 并经 `knowtree import-course` 导入。
@@ -97,14 +97,15 @@ ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
 
 ```bash
 knowtree init                                                          # 交互式内置模板初始化向导（仅课程级 5 档自评）
-knowtree summary --json --compact                                      # 常驻超精简知识概览
-knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json            # 按需子树查询
+knowtree summary --json --compact                                      # L0 常驻课程级超精简概览
+knowtree get "CS336" --json                                            # L1 课程 L3 模块目录（加 --full 展开全树）
+knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json            # L2 按需展开目标模块子树
 knowtree search "FlashAttention" --json                                # 跨课程模糊检索
-knowtree update --path "..." --signal applied --json                   # 确定性更新与回显（支持 L4→L5 子知识点动态插入）
+knowtree update --path "..." --signal applied --json                   # 确定性更新与回显（L3 防漂移，--allow-new-module 显式扩模块）
 knowtree set --path "..." --value 60 --json                            # 人工纠偏
 knowtree add-course --name "CS336" --rating 0                          # 一键加入内置自选课（默认 ebbinghaus 遗忘曲线模式）
 knowtree import-course --spec data/curriculum/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲
-knowtree review --days 5 --format md                                   # 生成 Markdown 复习清单（遗忘曲线到期 + 薄弱逾期）
+knowtree review --format md                                            # 生成 Markdown 遗忘曲线到期解锁清单
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html                            # 导出纯静态单页可视化看板
 python3 scripts/open_dashboard.py                                      # 一键重新生成并自动在浏览器打开可视化知识树看板

@@ -147,8 +147,6 @@ class TestEndToEndCLIWorkflow:
                 "review",
                 "--data-dir",
                 str(data_dir),
-                "--days",
-                "5",
                 "--date",
                 "2026-12-10",
                 "--format",
@@ -200,22 +198,37 @@ class TestEndToEndCLIWorkflow:
         _assert_no_floats(imp_payload)
         assert imp_payload["preset_leaf_count"] == 4
 
-        # Verify `get` course-level JSON echoes `sources`
+        # Verify `get` course-level JSON defaults to depth=1 (L3 module TOC) & echoes `sources`
         code, out_get_os, err = _run_cli(
             [
                 "get",
                 "操作系统",
                 "--data-dir",
                 str(data_dir),
-                "--depth",
-                "1",
                 "--json",
             ]
         )
         assert code == 0, err
-        assert json.loads(out_get_os)["sources"] == [
+        get_os_payload = json.loads(out_get_os)
+        assert get_os_payload["sources"] == [
             "https://pages.cs.wisc.edu/~remzi/OSTEP/"
         ]
+        assert "children_count" in get_os_payload["modules"][0]
+        assert "children" not in get_os_payload["modules"][0]
+
+        # `--full` expands the entire course tree including L4 leaves
+        code, out_get_os_full, err = _run_cli(
+            [
+                "get",
+                "操作系统",
+                "--data-dir",
+                str(data_dir),
+                "--full",
+                "--json",
+            ]
+        )
+        assert code == 0, err
+        assert "children" in json.loads(out_get_os_full)["modules"][0]
 
         # Fresh uninitialized dir: import-course auto-bootstraps config.json so summary works immediately
         fresh_dir = tmp_path / "fresh_import_dir"
@@ -236,7 +249,7 @@ class TestEndToEndCLIWorkflow:
             ["summary", "--data-dir", str(fresh_dir), "--json", "--compact"]
         )
         assert code == 0, err
-        assert "操作系统:60" in json.loads(out_fresh_sum)["courses"]
+        assert "操作系统:60(0/4)" in json.loads(out_fresh_sum)["courses"]
 
         # 4) update --batch-json (creates L5 leaf under OS + hits preset leaf in CS336)
         batch = [
@@ -363,14 +376,12 @@ class TestEndToEndCLIWorkflow:
         assert code == 0, err
         assert json.loads(out)["count"] == 1
 
-        # 8) review on Dec 8 -> ONLY the 3 measured nodes appear (47 unmeasured CS336 leaves excluded!)
+        # 8) review on Dec 8 -> tracks ONLY forgetting-curve cooldown-ready nodes!
         code, out_rev, err = _run_cli(
             [
                 "review",
                 "--data-dir",
                 str(data_dir),
-                "--days",
-                "5",
                 "--date",
                 "2026-12-08",
                 "--format",
@@ -383,15 +394,13 @@ class TestEndToEndCLIWorkflow:
         assert [i["name"] for i in rev_json["ebbinghaus_ready"]] == [
             "KV Cache 显存管理与 PagedAttention"
         ]
-        assert {i["name"] for i in rev_json["weak_stale"]} == {"lost wakeup", "基础概念"}
+        assert "weak_stale" not in rev_json
 
         code, out_md, err = _run_cli(
             [
                 "review",
                 "--data-dir",
                 str(data_dir),
-                "--days",
-                "5",
                 "--date",
                 "2026-12-08",
                 "--format",
@@ -587,6 +596,38 @@ class TestSummaryCompactnessAndA2NonSkip:
             == 0
         )
 
+        # Update 6 leaves in course_00 (misconception -> weak_nodes) and 4 in an ebbinghaus course (for review_due)
+        _run_cli(
+            [
+                "add-course",
+                "--data-dir",
+                str(data_dir),
+                "--name",
+                "前沿测试课",
+                "--discipline",
+                "前沿",
+                "--rating",
+                "0",
+                "--modules",
+                "核心模块",
+                "--date",
+                "2026-12-01",
+            ]
+        )
+        for i in range(4):
+            _run_cli(
+                [
+                    "update",
+                    "--data-dir",
+                    str(data_dir),
+                    "--path",
+                    f"前沿测试课/核心模块/到期概念_{i}",
+                    "--signal",
+                    "applied",
+                    "--date",
+                    "2026-12-01",
+                ]
+            )
         for i in range(6):
             _run_cli(
                 [
@@ -610,10 +651,10 @@ class TestSummaryCompactnessAndA2NonSkip:
         assert code == 0, err
         parsed = json.loads(out_json)
         _assert_no_floats(parsed)
-        assert len(parsed["courses"]) == 15
+        assert len(parsed["courses"]) == 16
         assert len(parsed["weak_nodes"]) == 5
         assert len(parsed["review_due"]) == 3
-        assert len(out_json) < 2200
+        assert len(out_json) < 2800
 
         code, out_compact, err = _run_cli(
             [
@@ -627,7 +668,65 @@ class TestSummaryCompactnessAndA2NonSkip:
             ]
         )
         assert code == 0, err
-        assert len(out_compact) < 1100
+        assert len(out_compact) < 1200
+
+        # Raising a leaf with an old misconception note to 60 excludes it from summary.weak_nodes
+        _run_cli(
+            [
+                "set",
+                "--data-dir",
+                str(data_dir),
+                "--path",
+                "课程00/模块A0/概念_0",
+                "--value",
+                "60",
+                "--date",
+                "2026-12-10",
+            ]
+        )
+        code_w, out_w, err_w = _run_cli(
+            ["summary", "--data-dir", str(data_dir), "--date", "2026-12-10", "--json"]
+        )
+        assert code_w == 0, err_w
+        weak_paths = [w["path"] for w in json.loads(out_w)["weak_nodes"]]
+        assert "课程00/模块A0/概念_0" not in weak_paths
+
+        # Misspelled L3 module rejected via CLI with ERR_MODULE_NOT_FOUND, allowed with --allow-new-module
+        code_bad, _, err_bad = _run_cli(
+            [
+                "update",
+                "--data-dir",
+                str(data_dir),
+                "--path",
+                "前沿测试课/拼错的模块/新点",
+                "--signal",
+                "applied",
+                "--date",
+                "2026-12-10",
+                "--json",
+            ]
+        )
+        assert code_bad == 1
+        err_payload = json.loads(err_bad)["error"]
+        assert err_payload["code"] == "ERR_MODULE_NOT_FOUND"
+        assert "核心模块" in err_payload["details"]["available_modules"]
+
+        code_ok, _, err_ok = _run_cli(
+            [
+                "update",
+                "--data-dir",
+                str(data_dir),
+                "--path",
+                "前沿测试课/显式扩展模块/新点",
+                "--signal",
+                "applied",
+                "--allow-new-module",
+                "--date",
+                "2026-12-10",
+                "--json",
+            ]
+        )
+        assert code_ok == 0, err_ok
 
     def test_cli_a2_jump_365_days_never_skips_stage(self, tmp_path: Path) -> None:
         data_dir = tmp_path / "kt_a2"
@@ -748,8 +847,8 @@ class TestInstalledBinaryAndTextRenderers:
         )
         assert proc_sum.returncode == 0, proc_sum.stderr
         courses_list = json.loads(proc_sum.stdout)["courses"]
-        assert "线性代数:60" in courses_list
-        assert "CS336*:0" in courses_list
+        assert "线性代数:60(0/40)" in courses_list
+        assert "CS336*:0(0/48)" in courses_list
 
     def test_plain_text_outputs_batch_file_and_course_filters(self, tmp_path: Path) -> None:
         data_dir = tmp_path / "kt_text"
@@ -817,7 +916,7 @@ class TestInstalledBinaryAndTextRenderers:
             (["get", "线性代数", "--data-dir", str(data_dir)], "[课程] 线性代数"),
             (["search", "奇异值分解", "--data-dir", str(data_dir)], "奇异值分解"),
             (["history", "--data-dir", str(data_dir), "--course", "线性代数", "--days", "15", "--today", "2026-12-10"], "奇异值分解"),
-            (["review", "--data-dir", str(data_dir), "--course", "线性代数", "--days", "5", "--date", "2026-12-10"], "奇异值分解"),
+            (["review", "--data-dir", str(data_dir), "--course", "CS336", "--date", "2026-12-10"], "字节级 BPE"),
         ]:
             c, o, e = _run_cli(cmd)
             assert c == 0, e

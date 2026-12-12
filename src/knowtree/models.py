@@ -21,7 +21,6 @@ MIN_STAGE: int = 1
 MAX_STAGE: int = 10
 STAGE_STEP: int = 10
 
-DEFAULT_DAILY_APPLIED_CAP: int = 1
 EBBINGHAUS_COOLDOWN_DAYS: tuple[int, ...] = (1, 1, 2, 3, 8, 15, 30, 30, 90)
 MAX_NOTES_PER_NODE: int = 5
 
@@ -29,6 +28,7 @@ INITIAL_RATING_VALUES: tuple[int, ...] = (0, 10, 30, 60, 90)
 
 FALLBACK_LEAF_NAME: str = "基础概念"
 ERR_NON_LEAF_TARGET: str = "ERR_NON_LEAF_TARGET"
+ERR_MODULE_NOT_FOUND: str = "ERR_MODULE_NOT_FOUND"
 
 
 class MasteryTier(StrEnum):
@@ -228,15 +228,11 @@ class UserProfile:
 class ScoringConfig:
     """Scoring parameters in config.json (Section 2.2)."""
 
-    daily_applied_cap: int = DEFAULT_DAILY_APPLIED_CAP
     ebbinghaus_cooldown_days: list[int] = field(
         default_factory=lambda: list(EBBINGHAUS_COOLDOWN_DAYS)
     )
 
     def __post_init__(self) -> None:
-        cap = _require_strict_int(self.daily_applied_cap, "daily_applied_cap")
-        if cap < 1:
-            raise ValueError(f"daily_applied_cap must be >= 1, got {cap}")
         cooldowns = list(self.ebbinghaus_cooldown_days)
         if len(cooldowns) != len(EBBINGHAUS_COOLDOWN_DAYS):
             raise ValueError(
@@ -255,14 +251,12 @@ class ScoringConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "daily_applied_cap": self.daily_applied_cap,
             "ebbinghaus_cooldown_days": list(self.ebbinghaus_cooldown_days),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ScoringConfig:
         return cls(
-            daily_applied_cap=data.get("daily_applied_cap", DEFAULT_DAILY_APPLIED_CAP),
             ebbinghaus_cooldown_days=list(
                 data.get("ebbinghaus_cooldown_days", EBBINGHAUS_COOLDOWN_DAYS)
             ),
