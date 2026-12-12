@@ -925,25 +925,38 @@ class KnowTreeStore:
                 parent = found_child
                 path_names.append(found_child.name)
             else:
-                # Lossless promotion: existing LeafNode becomes a GroupNode and its
-                # previous mastery/history is preserved in child `<node>/基础概念`.
-                preserved = LeafNode(
-                    id=FALLBACK_LEAF_ID,
-                    name=FALLBACK_LEAF_NAME,
-                    mastery=found_child.mastery,
-                    ceiling=found_child.ceiling,
-                    stage=found_child.stage,
-                    last_applied_date=found_child.last_applied_date,
-                    last_seen_at=found_child.last_seen_at,
-                    evidence_count=found_child.evidence_count,
-                    notes=list(found_child.notes),
-                    related_ids=list(found_child.related_ids),
+                # Existing LeafNode becomes a GroupNode.
+                # The `<node>/基础概念` child exists specifically to preserve a user's
+                # recorded historical mastery (evidence, notes, or timestamps).
+                # Untouched preset L4 skeletons (`evidence_count == 0`, no notes,
+                # never seen/applied) promote cleanly without a redundant ghost child.
+                has_recorded_history = (
+                    found_child.evidence_count > 0
+                    or bool(found_child.notes)
+                    or found_child.last_seen_at is not None
+                    or found_child.last_applied_date is not None
                 )
+                promoted_children: list[KnowledgeNode] = []
+                if has_recorded_history:
+                    promoted_children.append(
+                        LeafNode(
+                            id=FALLBACK_LEAF_ID,
+                            name=FALLBACK_LEAF_NAME,
+                            mastery=found_child.mastery,
+                            ceiling=found_child.ceiling,
+                            stage=found_child.stage,
+                            last_applied_date=found_child.last_applied_date,
+                            last_seen_at=found_child.last_seen_at,
+                            evidence_count=found_child.evidence_count,
+                            notes=list(found_child.notes),
+                            related_ids=list(found_child.related_ids),
+                        )
+                    )
                 promoted = GroupNode(
                     id=found_child.id,
                     name=found_child.name,
                     computed_mastery=found_child.mastery,
-                    children=[preserved],
+                    children=promoted_children,
                 )
                 assert found_idx is not None
                 parent.children[found_idx] = promoted

@@ -605,6 +605,90 @@ class TestDynamicPathGrowthAndMatching:
         assert preserved_leaf.notes == ["误以为自旋锁会让出 CPU"]
         assert lock_target.node.computed_mastery == 40
 
+    def test_unmeasured_preset_l4_promotes_cleanly_without_ghost_basic_concept(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Untouched preset L4 leaves promote to GroupNode cleanly (no ghost 基础概念);
+        measured L4 leaves preserve their historical mastery in `<L4>/基础概念`.
+        """
+        store = KnowTreeStore(tmp_path)
+        la = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, 60)
+        cs336 = build_elective_course(CS336_TEMPLATE, 0)
+        store.initialize_cold_start(user=_make_user(), courses=[la, cs336], today="2026-12-11")
+
+        # 1. Untouched preset L4 in CS336 (evidence_count=0, no notes) -> clean promotion
+        fa_l4_path = "CS336/GPU 硬件、内存层次与 Triton 算子/FlashAttention 在线 Softmax 与 IO 感知分块"
+        res1 = store.update_node(
+            f"{fa_l4_path}/在线 Softmax 数值重标定",
+            Signal.APPLIED,
+            today="2026-12-11",
+        )
+        assert res1.transition.created_node is True
+        assert res1.transition.after == 10
+
+        fa_group = store.resolve_path(fa_l4_path).node
+        assert isinstance(fa_group, GroupNode)
+        # NO ghost `基础概念` child created for an untouched preset L4
+        assert [c.name for c in fa_group.children] == ["在线 Softmax 数值重标定"]
+        assert fa_group.computed_mastery == 10
+
+        # Adding a second fine-grained L5 child aggregates cleanly (unfamiliar 0 -> 10, day-2 applied on first -> 20)
+        res2 = store.update_node(
+            f"{fa_l4_path}/反向传播激活重计算",
+            Signal.UNFAMILIAR,
+            note="忘记反向阶段重算 S/P 矩阵",
+            today="2026-12-11",
+        )
+        assert res2.transition.after == 10
+        store.update_node(
+            f"{fa_l4_path}/在线 Softmax 数值重标定",
+            Signal.APPLIED,
+            today="2026-12-12",
+        )
+        fa_group_after = store.resolve_path(fa_l4_path).node
+        assert isinstance(fa_group_after, GroupNode)
+        assert [c.name for c in fa_group_after.children] == [
+            "在线 Softmax 数值重标定",
+            "反向传播激活重计算",
+        ]
+        # Pure integer half-up mean of [20, 10] = 15
+        assert fa_group_after.computed_mastery == 15
+
+        # Targeting the promoted group directly with fallback still creates `基础概念` on demand
+        res_fb = store.update_node(fa_l4_path, Signal.APPLIED, today="2026-12-11")
+        assert res_fb.resolved_path == f"{fa_l4_path}/{FALLBACK_LEAF_NAME}"
+        fa_group_fb = store.resolve_path(fa_l4_path).node
+        assert isinstance(fa_group_fb, GroupNode)
+        assert [c.name for c in fa_group_fb.children] == [
+            "在线 Softmax 数值重标定",
+            "反向传播激活重计算",
+            FALLBACK_LEAF_NAME,
+        ]
+
+        # 2. Measured L4 in Linear Algebra (manual set with history) -> preserves history in `基础概念`
+        svd_l4_path = "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）"
+        store.set_node(svd_l4_path, value=90, note="熟悉几何意义", today="2026-12-11")
+        store.update_node(
+            f"{svd_l4_path}/截断 SVD 低秩近似误差界",
+            Signal.UNFAMILIAR,
+            note="忘记 Frobenius 范数下的误差表达式",
+            today="2026-12-12",
+        )
+        svd_group = store.resolve_path(svd_l4_path).node
+        assert isinstance(svd_group, GroupNode)
+        assert [c.name for c in svd_group.children] == [
+            FALLBACK_LEAF_NAME,
+            "截断 SVD 低秩近似误差界",
+        ]
+        preserved = svd_group.children[0]
+        assert isinstance(preserved, LeafNode)
+        assert preserved.mastery == 90
+        assert preserved.evidence_count == 1
+        assert preserved.is_measured is True
+        # Pure integer half-up mean of [90, 20] = 55
+        assert svd_group.computed_mastery == 55
+
 
 # ---------------------------------------------------------------------------
 # 4. Non-Leaf Protection Policy (`fallback` vs `reject`)

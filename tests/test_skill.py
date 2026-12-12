@@ -84,6 +84,8 @@ class TestSkillDocumentContract:
             "unfamiliar",
             "applied",
             "Noise Firewall",
+            "Fine-Grained Sub-Concept Growth",
+            "<L4>/基础概念",
             "0 <= x < 30",
             "30 <= x < 60",
             "60 <= x <= 100",

@@ -26,9 +26,14 @@ description: >-
    knowtree search "FlashAttention" --json
    ```
 
-## Step 2: Signal Classification (3-in-1) & Noise Firewall
+## Step 2: Signal Classification (3-in-1), L4→L5 Sub-Concept Growth & Noise Firewall
 
-Inspect **only the user's prompt** and extract **1–3 core knowledge points** using canonical path `<课程>/<模块>/<具体知识点>` (auto-creates intermediate L4+ groups as needed):
+Inspect **only the user's prompt** and extract **1–3 core knowledge points** using canonical path `<课程>/<模块>/<现有L4>` or `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>`:
+
+**Fine-Grained Sub-Concept Growth (L4 Anchor → L5 Child)**:
+- **Reuse existing L4**: When the dialogue concerns the L4 concept as a whole, update that L4 path directly.
+- **Insert fine-grained L5 child**: When the user asks about, applies, or misunderstands a **specific sub-mechanism, derivation, edge case, or engineering detail** beneath a coarse L4 anchor, first check `knowtree get` to avoid synonym duplicates, then insert it as `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>` (the CLI auto-promotes untouched L4 skeletons cleanly, and preserves historical mastery in `<L4>/基础概念` if that L4 was already measured).
+- **Anti-bloat guardrails**: Prefer **L5** depth (max **L6** for deep topics); use reusable standard terminology (`≤ 48` chars, never `/`); never create nodes for one-off variable names, line numbers, or code snippets.
 
 | Signal | Trigger Condition | `note` Requirement |
 | :--- | :--- | :--- |
