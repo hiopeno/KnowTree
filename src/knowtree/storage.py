@@ -532,14 +532,14 @@ class KnowTreeStore:
         initial_rating: int | str,
         modules: Sequence[str | tuple[str, str] | dict[str, Any]],
         course_id: str | None = None,
-        ceiling_mode: CeilingMode | str = CeilingMode.A2,
+        ceiling_mode: CeilingMode | str = CeilingMode.EBBINGHAUS,
         origin: CourseOrigin | str = CourseOrigin.ADDED,
         sources: Sequence[str] = (),
         force: bool = False,
         today: date | str | None = None,
         now_iso: str | None = None,
     ) -> Course:
-        """Add a new course/topic (defaults to `origin='added', ceiling_mode='a2'`)."""
+        """Add a new course (defaults to `origin='added', ceiling_mode='ebbinghaus'`)."""
         course = build_custom_course(
             discipline=discipline,
             name=name,
@@ -949,7 +949,6 @@ class KnowTreeStore:
                             last_seen_at=found_child.last_seen_at,
                             evidence_count=found_child.evidence_count,
                             notes=list(found_child.notes),
-                            related_ids=list(found_child.related_ids),
                         )
                     )
                 promoted = GroupNode(

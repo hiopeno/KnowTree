@@ -38,10 +38,9 @@
   # 离线快速模式（使用内置预设模板，不调用大模型）
   python3 scripts/init_skills.py --non-interactive --use-builtin --la-rating 60 --cs336-rating 0
 
-  # 预演 / 查看完整状态（含未完成断点进度） / 卸载 Skills
+  # 预演 / 查看完整状态（含未完成断点进度）
   python3 scripts/init_skills.py --non-interactive --dry-run
   python3 scripts/init_skills.py --status
-  python3 scripts/init_skills.py --uninstall
 """
 
 from __future__ import annotations
@@ -232,43 +231,6 @@ def install_skill(
     return "linked", dest
 
 
-def uninstall_skill(
-    skill_src: Path,
-    target_dir: Path,
-    *,
-    force: bool = False,
-    dry_run: bool = False,
-) -> tuple[str, Path]:
-    dest = target_dir / skill_src.name
-    src_resolved = skill_src.resolve()
-
-    if not dest.exists() and not dest.is_symlink():
-        return "not_found", dest
-
-    if dest.is_symlink():
-        points_to_us = False
-        try:
-            points_to_us = dest.resolve() == src_resolved
-        except OSError:
-            points_to_us = False
-        if not points_to_us and not force:
-            return "skipped_other", dest
-        if dry_run:
-            return "would_remove", dest
-        dest.unlink()
-        return "removed", dest
-
-    if not force and not (dest / "SKILL.md").is_file():
-        return "skipped_other", dest
-    if dry_run:
-        return "would_remove", dest
-    if dest.is_dir():
-        shutil.rmtree(dest)
-    else:
-        dest.unlink()
-    return "removed", dest
-
-
 # ---------------------------------------------------------------------------
 # Antigravity CLI (agy) + Gemini 4 Neon (High) 课程大纲构建器
 # ---------------------------------------------------------------------------
@@ -349,7 +311,7 @@ def build_curriculum_prompt(
     stage_desc = (
         "已学基础课（冷启动置顶模式：origin='cold_start', ceiling_mode='full'）"
         if course_entry["origin"] == CourseOrigin.COLD_START.value
-        else "正在/准备新学的课程（A2 遗忘曲线模式：origin='added', ceiling_mode='a2'）"
+        else "正在/准备新学的课程（遗忘曲线渐进上限模式：origin='added', ceiling_mode='ebbinghaus'）"
     )
 
     lines = [
@@ -1099,17 +1061,17 @@ def _parse_course_arg(raw: str) -> tuple[str, int, CourseOrigin, CeilingMode]:
         mode_token = parts[2].lower()
         if mode_token in {"cold_start", "cold", "full", "foundation"}:
             origin = CourseOrigin.COLD_START
-        elif mode_token in {"added", "new", "a2", "elective"}:
+        elif mode_token in {"added", "new", "ebbinghaus", "elective"}:
             origin = CourseOrigin.ADDED
         else:
             raise ValueError(
-                f"无效的课程模式 {parts[2]!r}，可选：cold_start（或 full）/ added（或 a2）"
+                f"无效的课程模式 {parts[2]!r}，可选：cold_start（或 full）/ added（或 ebbinghaus）"
             )
     else:
         origin = default_origin
 
     ceiling_mode = (
-        CeilingMode.FULL if origin == CourseOrigin.COLD_START else CeilingMode.A2
+        CeilingMode.FULL if origin == CourseOrigin.COLD_START else CeilingMode.EBBINGHAUS
     )
     return name, rating, origin, ceiling_mode
 
@@ -1264,7 +1226,7 @@ def _build_plan_from_config_file(
                     "ceiling_mode",
                     CeilingMode.FULL.value
                     if origin == CourseOrigin.COLD_START
-                    else CeilingMode.A2.value,
+                    else CeilingMode.EBBINGHAUS.value,
                 )
             )
             source_kind = "builtin" if (use_builtin and tpl is not None) else "agent"
@@ -1379,7 +1341,7 @@ def collect_init_plan(
                 course_id=CS336_TEMPLATE.course_id,
                 rating=cs_rating,
                 origin=CourseOrigin.ADDED,
-                ceiling_mode=CeilingMode.A2,
+                ceiling_mode=CeilingMode.EBBINGHAUS,
                 source_kind="builtin" if use_builtin else "agent",
                 curriculum_dir=curriculum_dir,
                 template_id=CS336_TEMPLATE.course_id,
@@ -1396,7 +1358,7 @@ def collect_init_plan(
                 course_id=LEARN_CLAUDE_CODE_TEMPLATE.course_id,
                 rating=lcc_rating,
                 origin=CourseOrigin.ADDED,
-                ceiling_mode=CeilingMode.A2,
+                ceiling_mode=CeilingMode.EBBINGHAUS,
                 source_kind="builtin" if use_builtin else "agent",
                 curriculum_dir=curriculum_dir,
                 template_id=LEARN_CLAUDE_CODE_TEMPLATE.course_id,
@@ -1413,7 +1375,7 @@ def collect_init_plan(
                 course_id=CMU_11768_TEMPLATE.course_id,
                 rating=cmu_rating,
                 origin=CourseOrigin.ADDED,
-                ceiling_mode=CeilingMode.A2,
+                ceiling_mode=CeilingMode.EBBINGHAUS,
                 source_kind="builtin" if use_builtin else "agent",
                 curriculum_dir=curriculum_dir,
                 template_id=CMU_11768_TEMPLATE.course_id,
@@ -1481,7 +1443,7 @@ def collect_init_plan(
     focus_topics: list[str] = []
     if not args.no_cs336:
         cs_ans = input_fn(
-            "4. 是否加载自选前沿课《CS336》（新学课程 / a2 遗忘曲线模式）？[Y/n]: "
+            "4. 是否加载自选前沿课《CS336》（新学课程 / 遗忘曲线渐进上限模式）？[Y/n]: "
         ).strip().lower()
         if cs_ans not in {"n", "no"}:
             pending_selections.append(
@@ -1489,7 +1451,7 @@ def collect_init_plan(
                     CS336_TEMPLATE.name,
                     CS336_TEMPLATE.course_id,
                     CourseOrigin.ADDED,
-                    CeilingMode.A2,
+                    CeilingMode.EBBINGHAUS,
                     0,
                     "builtin" if use_builtin else "agent",
                 )
@@ -1498,7 +1460,7 @@ def collect_init_plan(
 
     if not args.no_lcc:
         lcc_ans = input_fn(
-            "5. 是否加载自选前沿课《Learn Claude Code》（新学课程 / a2 遗忘曲线模式）？[Y/n]: "
+            "5. 是否加载自选前沿课《Learn Claude Code》（新学课程 / 遗忘曲线渐进上限模式）？[Y/n]: "
         ).strip().lower()
         if lcc_ans not in {"n", "no"}:
             pending_selections.append(
@@ -1506,7 +1468,7 @@ def collect_init_plan(
                     LEARN_CLAUDE_CODE_TEMPLATE.name,
                     LEARN_CLAUDE_CODE_TEMPLATE.course_id,
                     CourseOrigin.ADDED,
-                    CeilingMode.A2,
+                    CeilingMode.EBBINGHAUS,
                     0,
                     "builtin" if use_builtin else "agent",
                 )
@@ -1515,7 +1477,7 @@ def collect_init_plan(
 
     if not args.no_cmu11768:
         cmu_ans = input_fn(
-            "6. 是否加载自选前沿课《CMU 11-768》（AI Agents，新学课程 / a2 遗忘曲线模式）？[Y/n]: "
+            "6. 是否加载自选前沿课《CMU 11-768》（AI Agents，新学课程 / 遗忘曲线渐进上限模式）？[Y/n]: "
         ).strip().lower()
         if cmu_ans not in {"n", "no"}:
             pending_selections.append(
@@ -1523,7 +1485,7 @@ def collect_init_plan(
                     CMU_11768_TEMPLATE.name,
                     CMU_11768_TEMPLATE.course_id,
                     CourseOrigin.ADDED,
-                    CeilingMode.A2,
+                    CeilingMode.EBBINGHAUS,
                     0,
                     "builtin" if use_builtin else "agent",
                 )
@@ -1539,12 +1501,12 @@ def collect_init_plan(
                 output_fn(f"    跳过含非法字符 '/' 的课程名：{cname}")
                 continue
             stage_ans = input_fn(
-                f"   - 《{cname}》是以前学过的基础课（full）还是正在/准备新学的课（a2）？[默认: 新学 a2，输入 full 切换]: "
+                f"   - 《{cname}》是以前学过的基础课（full）还是正在/准备新学的课（遗忘曲线）？[默认: 新学 ebbinghaus，输入 full 切换]: "
             ).strip().lower()
             if stage_ans in {"full", "cold", "cold_start", "基础", "已学"}:
                 c_origin, c_mode, c_def = CourseOrigin.COLD_START, CeilingMode.FULL, 30
             else:
-                c_origin, c_mode, c_def = CourseOrigin.ADDED, CeilingMode.A2, 0
+                c_origin, c_mode, c_def = CourseOrigin.ADDED, CeilingMode.EBBINGHAUS, 0
             pending_selections.append((cname, None, c_origin, c_mode, c_def, "agent"))
 
     for raw_c in args.courses or []:
@@ -1580,7 +1542,7 @@ def collect_init_plan(
             "  0=没有印象 | 10=略有印象 | 30=较为了解 | 60=熟悉 | 90=掌握"
         )
     for cname, cid, origin, cmode, default_score, src_kind in pending_selections:
-        mode_tag = "冷启动/full" if origin == CourseOrigin.COLD_START else "自选/a2"
+        mode_tag = "冷启动/full" if origin == CourseOrigin.COLD_START else "自选/遗忘曲线"
         rating = _prompt_rating(
             f"《{cname}》({mode_tag})",
             default_score,
@@ -2008,7 +1970,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 通用操作模式
     parser.add_argument("--dry-run", action="store_true", help="仅预览操作，不修改任何文件或软链接")
-    parser.add_argument("--uninstall", action="store_true", help="从目标目录卸载 KnowTree Skills（不删除学习数据）")
     parser.add_argument("--status", action="store_true", help="查看 Skills 挂载状态、CLI 路径、断点与知识树状态")
     return parser
 
@@ -2093,31 +2054,9 @@ def main(
         "skipped_conflict": "存在冲突（跳过，传入 --force 覆盖）",
         "would_link": "[dry-run] 将创建软链接",
         "would_copy": "[dry-run] 将复制目录",
-        "removed": "已卸载",
-        "not_found": "未挂载（跳过）",
-        "skipped_other": "非本仓库链接（跳过，传入 --force 强制卸载）",
-        "would_remove": "[dry-run] 将卸载",
     }
 
     has_conflict = False
-
-    # -- 卸载模式（仅卸载 Skills，绝不删用户学习数据） --
-    if args.uninstall:
-        try:
-            target_dirs = resolve_target_dirs(args.target, args.dirs, home_dir=home_dir)
-        except ValueError as exc:
-            output_fn(f"参数错误：{exc}")
-            return 1
-        for tdir in target_dirs:
-            output_fn(f"目标目录：{tdir}")
-            for skill_src in skills:
-                st, dest = uninstall_skill(
-                    skill_src, tdir, force=args.force, dry_run=args.dry_run
-                )
-                if st == "skipped_other":
-                    has_conflict = True
-                output_fn(f"  - {skill_src.name}: {status_labels[st]} ({dest})")
-        return 1 if has_conflict else 0
 
     # -- 仅挂载 Skills 模式 --
     if args.skip_data:

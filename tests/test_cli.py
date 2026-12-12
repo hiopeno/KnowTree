@@ -138,7 +138,7 @@ class TestEndToEndCLIWorkflow:
         _assert_no_floats(add_payload)
         assert add_payload["course"]["course_id"] == "cs336_llm_scratch"
         assert add_payload["course"]["origin"] == CourseOrigin.ADDED.value
-        assert add_payload["course"]["ceiling_mode"] == CeilingMode.A2.value
+        assert add_payload["course"]["ceiling_mode"] == CeilingMode.EBBINGHAUS.value
         assert len(add_payload["course"]["modules"]) == 8
 
         # IMPORTANT: 48 unmeasured CS336 leaves at score 10 MUST NOT flood `review` after 7 days!
@@ -380,7 +380,7 @@ class TestEndToEndCLIWorkflow:
         assert code == 0, err
         rev_json = json.loads(out_rev)
         _assert_no_floats(rev_json)
-        assert [i["name"] for i in rev_json["a2_ready"]] == [
+        assert [i["name"] for i in rev_json["ebbinghaus_ready"]] == [
             "KV Cache 显存管理与 PagedAttention"
         ]
         assert {i["name"] for i in rev_json["weak_stale"]} == {"lost wakeup", "基础概念"}
@@ -511,11 +511,11 @@ class TestInteractiveInitAndGuardrails:
         assert courses["线性代数"].ceiling_mode == CeilingMode.FULL
         assert courses["线性代数"].initial_rating == 60
         assert courses["CS336"].origin == CourseOrigin.ADDED
-        assert courses["CS336"].ceiling_mode == CeilingMode.A2
+        assert courses["CS336"].ceiling_mode == CeilingMode.EBBINGHAUS
         assert courses["CS336"].initial_rating == 0
-        assert courses["Learn Claude Code"].ceiling_mode == CeilingMode.A2
+        assert courses["Learn Claude Code"].ceiling_mode == CeilingMode.EBBINGHAUS
         assert courses["Learn Claude Code"].initial_rating == 10
-        assert courses["CMU 11-768"].ceiling_mode == CeilingMode.A2
+        assert courses["CMU 11-768"].ceiling_mode == CeilingMode.EBBINGHAUS
         assert courses["CMU 11-768"].initial_rating == 0
 
     def test_import_course_rejects_chronological_spec_via_cli(self, tmp_path: Path) -> None:

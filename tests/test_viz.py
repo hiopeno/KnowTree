@@ -259,13 +259,14 @@ class TestRichDashboardFeatures:
             "unmeasured",
             "stage-grid",
             "冷启动置顶 100",
-            "A2 遗忘曲线",
+            "遗忘曲线",
             "较为了解",
             "掌握",
         ):
             assert marker in html, f"Dashboard HTML missing marker: {marker!r}"
         assert "比较熟悉" not in html
         assert "非常熟悉" not in html
+        assert "A2 遗忘曲线" not in html
 
         s = embedded["stats"]
         assert s["discipline_count"] == 2
@@ -273,7 +274,7 @@ class TestRichDashboardFeatures:
         assert s["total_leaf_count"] == 88  # 40 LA + 48 CS336
         assert s["measured_leaf_count"] == 3
         assert s["today_changes"] == 1
-        assert s["a2_ready_count"] == 1
+        assert s["ebbinghaus_ready_count"] == 1
         assert s["weak_stale_count"] == 2
 
         math_disc = next(d for d in embedded["tree"] if d["name"] == "数学基础")
@@ -295,7 +296,7 @@ class TestRichDashboardFeatures:
         assert pca_leaf["is_measured"] is False
 
         rq = embedded["review_queue"]
-        assert [i["name"] for i in rq["a2_ready"]] == [
+        assert [i["name"] for i in rq["ebbinghaus_ready"]] == [
             "KV Cache 显存管理与 PagedAttention"
         ]
         assert any(i["name"] == "奇异值分解（SVD）" for i in rq["misconception_leaves"])

@@ -56,7 +56,7 @@ Calibrate explanation depth to each relevant concept's integer mastery `x` (with
 
 ## Step 4: Zero-Interruption Light Review
 
-Only when the queried branch contains a due node (`10 <= x <= 30` unseen `>= 5` days, **or** `ceiling_mode == "a2"` with `cooldown_ready: true`) **and** it is closely related to the current topic, append **at most 1 concise verification question** at the end. If the user answers correctly next turn, log `applied`. Never interrupt rushed or tool-focused turns.
+Only when the queried branch contains a due node (`10 <= x <= 30` unseen `>= 5` days, **or** `ceiling_mode == "ebbinghaus"` with `cooldown_ready: true`) **and** it is closely related to the current topic, append **at most 1 concise verification question** at the end. If the user answers correctly next turn, log `applied`. Never interrupt rushed or tool-focused turns.
 
 ## Step 5: Deterministic Commit, Echo & Manual Override
 
@@ -77,14 +77,14 @@ Only when the queried branch contains a due node (`10 <= x <= 30` unseen `>= 5` 
    ```bash
    knowtree set --path "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）" --value 60 --note "用户手动纠偏" --json
    ```
-4. **New Courses/Topics**: If the user wants to add a brand-new subject not in `summary`, delegate to the **`knowtree-curriculum`** sub-skill (web-researched syllabus → user preview → `knowtree import-course --spec <file> --json`), or run `knowtree add-course --name "<课程>" --rating <0|10|30|60|90> [--discipline "<学科>" --modules "<模块1,模块2>"] --json` (defaults to `a2` forgetting-curve mode).
+4. **New Courses/Topics**: If the user wants to add a brand-new subject not in `summary`, delegate to the **`knowtree-curriculum`** sub-skill (web-researched syllabus → user preview → `knowtree import-course --spec <file> --json`), or run `knowtree add-course --name "<课程>" --rating <0|10|30|60|90> [--discipline "<学科>" --modules "<模块1,模块2>"] --json` (defaults to `ebbinghaus` forgetting-curve mode).
 
 ## On-Demand Review & History Commands
 
 When the user explicitly asks what to review, what changed today, or requests a daily recap, run:
 
 ```bash
-knowtree review --days 5 --format md      # GitBook-ready weak + A2 unlock checklist
+knowtree review --days 5 --format md      # Markdown weak + forgetting-curve unlock checklist
 knowtree history --days 7                 # Recent 7-day learning delta & timeline
 ```
 

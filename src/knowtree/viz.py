@@ -6,10 +6,10 @@ Implements Chapter 6 and Phase 5 of PROJECT_DEV_PLAN.md:
 - View 2: Interactive collapsible L1 -> L2 -> L3 -> L4+ heatmap tree with
           6-tier colors, solid ("已实测") vs dashed ("估算") distinction,
           live search/filtering, and slide-over Leaf Detail Drawer (including
-          full-mode badge or A2 10->100 unlock progress bar + cooldown countdown,
+          full-mode badge or forgetting-curve 10->100 unlock progress bar + cooldown countdown,
           historical notes, and per-leaf change trajectory)
 - View 3: Daily evolution SVG trend chart & day-grouped changelog timeline
-- View 4: Pending consolidation & A2 unlock queue with one-click filter pills
+- View 4: Pending consolidation & forgetting-curve unlock queue with one-click filter pills
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from knowtree.scoring import (
     get_mastery_label,
     get_mastery_tier,
     get_next_eligible_date,
-    is_a2_cooldown_ready,
+    is_ebbinghaus_cooldown_ready,
     round_half_up_div,
 )
 from knowtree.storage import KnowTreeStore, atomic_write_text
@@ -121,7 +121,7 @@ def _serialize_tree_node(
         next_eligible = get_next_eligible_date(
             node, course.ceiling_mode, config=scoring_config
         )
-        cooldown_ready = is_a2_cooldown_ready(
+        cooldown_ready = is_ebbinghaus_cooldown_ready(
             node, course.ceiling_mode, anchor_date, config=scoring_config
         )
         days_until_eligible: int | None = None
@@ -148,7 +148,6 @@ def _serialize_tree_node(
             "evidence_count": node.evidence_count,
             "is_measured": node.is_measured,
             "notes": list(node.notes),
-            "related_ids": list(node.related_ids),
             "next_eligible_date": next_eligible,
             "cooldown_ready": cooldown_ready,
             "days_until_eligible": days_until_eligible,
@@ -276,7 +275,7 @@ def build_dashboard_data(
         if entry.source != ChangeSource.INIT:
             leaf_history_map[entry.resolved_path].append(entry.to_dict())
 
-    # Review candidates (weak stale + A2 cooldown ready)
+    # Review candidates (weak stale + forgetting-curve cooldown ready)
     review_report = build_review_report(
         courses,
         stale_days=stale_days,
@@ -420,7 +419,7 @@ def build_dashboard_data(
             "stale_days": stale_days,
             "user": user_dict,
             "scoring": scoring_config.to_dict(),
-            "a2_cooldown_days": list(scoring_config.a2_cooldown_days),
+            "ebbinghaus_cooldown_days": list(scoring_config.ebbinghaus_cooldown_days),
             "tier_labels": {t.value: MASTERY_TIER_LABELS[t] for t in MasteryTier},
         },
         "stats": {
@@ -431,7 +430,7 @@ def build_dashboard_data(
             "average_mastery": average_mastery,
             "today_changes": today_changes,
             "review_due_count": len(review_report.items),
-            "a2_ready_count": len(review_report.a2_ready),
+            "ebbinghaus_ready_count": len(review_report.ebbinghaus_ready),
             "weak_stale_count": len(review_report.weak_stale),
             "misconception_leaf_count": len(misconception_leaves),
             "tier_distribution": tier_distribution,
@@ -751,7 +750,7 @@ header.topbar {
   background: var(--surface-alt);
   color: var(--text-muted);
 }
-.mode-tag.mode-a2 { background: #ede9fe; color: #6d28d9; }
+.mode-tag.mode-ebbinghaus { background: #ede9fe; color: #6d28d9; }
 .mode-tag.mode-full { background: #e0f2fe; color: #0369a1; }
 
 .module-box {
@@ -1047,7 +1046,7 @@ aside.drawer.open { transform: translateX(0); }
 
   <section class="panel" id="panel-review">
     <div class="card-section">
-      <h2>待巩固薄弱点与 A2 到期解锁清单</h2>
+      <h2>待巩固薄弱点与遗忘曲线到期解锁清单</h2>
       <div class="filter-chips" id="review-filter-chips"></div>
       <div class="review-list" id="review-root"></div>
     </div>
@@ -1163,7 +1162,7 @@ aside.drawer.open { transform: translateX(0); }
       { label: "已实测 / 总知识点", val: (s.measured_leaf_count || 0) + " / " + (s.total_leaf_count || 0), sub: "已对话实测叶子与预设大纲总计" },
       { label: "全局平均掌握度", val: String(s.average_mastery || 0), sub: "0 ~ 100 纯整数课程均值" },
       { label: "今日变更数", val: String(s.today_changes || 0), sub: "日期 " + ((DATA.meta && DATA.meta.as_of_date) || "-") },
-      { label: "待复习 / 到期解锁", val: String(s.review_due_count || 0), sub: "A2 到期 " + (s.a2_ready_count || 0) + " · 薄弱逾期 " + (s.weak_stale_count || 0) }
+      { label: "待复习 / 到期解锁", val: String(s.review_due_count || 0), sub: "遗忘曲线到期 " + (s.ebbinghaus_ready_count || 0) + " · 薄弱逾期 " + (s.weak_stale_count || 0) }
     ];
     document.getElementById("kpi-grid").innerHTML = cards.map(c =>
       '<div class="kpi-card"><div class="kpi-label">' + esc(c.label) +
@@ -1191,7 +1190,7 @@ aside.drawer.open { transform: translateX(0); }
     document.getElementById("tab-count-trend").textContent = String(totalLogEntries);
     const rq = DATA.review_queue || {};
     const revPaths = new Set();
-    for (const it of (rq.a2_ready || [])) revPaths.add(it.path);
+    for (const it of (rq.ebbinghaus_ready || [])) revPaths.add(it.path);
     for (const it of (rq.weak_stale || [])) revPaths.add(it.path);
     for (const it of (rq.misconception_leaves || [])) revPaths.add(it.path);
     document.getElementById("tab-count-review").textContent = String(revPaths.size);
@@ -1317,8 +1316,8 @@ aside.drawer.open { transform: translateX(0); }
 
         if (!modBlocks.length) continue;
         const courseCollapsed = treeState.forceExpand === false ? " collapsed" : "";
-        const modeTag = course.ceiling_mode === "a2"
-          ? '<span class="mode-tag mode-a2">A2 遗忘曲线</span>'
+        const modeTag = course.ceiling_mode === "ebbinghaus"
+          ? '<span class="mode-tag mode-ebbinghaus">遗忘曲线</span>'
           : '<span class="mode-tag mode-full">冷启动置顶 100</span>';
         courseBlocks.push(
           '<div class="course-box' + courseCollapsed + '">' +
@@ -1398,7 +1397,7 @@ aside.drawer.open { transform: translateX(0); }
       }
       ceilingHtml =
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
-        '<span class="mode-tag mode-a2">A2 遗忘曲线 10 → 100</span>' +
+        '<span class="mode-tag mode-ebbinghaus">遗忘曲线 10 → 100</span>' +
         '<span style="font-size:13px;color:var(--text-muted)">当前上限 ' + esc(leaf.ceiling) +
         "（stage " + esc(leaf.stage) + "/10）</span></div>" +
         '<div class="stage-grid">' + cells.join("") + "</div>" +
@@ -1579,12 +1578,12 @@ aside.drawer.open { transform: translateX(0); }
       : '<div class="empty-state">当前筛选条件下暂无变更记录。</div>';
   }
 
-  // ---- View 4: Pending Consolidation & A2 Unlock Queue ----
+  // ---- View 4: Pending Consolidation & Forgetting-Curve Unlock Queue ----
   let reviewFilter = "ALL";
 
   function renderReviewQueue() {
     const rq = DATA.review_queue || {};
-    const a2Ready = rq.a2_ready || [];
+    const ebbReady = rq.ebbinghaus_ready || [];
     const weakStale = rq.weak_stale || [];
     const misLeaves = rq.misconception_leaves || [];
 
@@ -1600,7 +1599,7 @@ aside.drawer.open { transform: translateX(0); }
 
     // Deduplicated ALL pool
     const allMap = new Map();
-    for (const item of a2Ready) allMap.set(item.path, item);
+    for (const item of ebbReady) allMap.set(item.path, item);
     for (const item of weakPool) {
       if (!allMap.has(item.path)) allMap.set(item.path, item);
     }
@@ -1608,7 +1607,7 @@ aside.drawer.open { transform: translateX(0); }
 
     const chips = [
       { key: "ALL", label: "全部待关注 (" + allPool.length + ")" },
-      { key: "A2_READY", label: "A2 冷却到期可解锁 +10 (" + a2Ready.length + ")" },
+      { key: "EBBINGHAUS_READY", label: "遗忘曲线到期可解锁 +10 (" + ebbReady.length + ")" },
       { key: "WEAK", label: "历史误区与薄弱点 (" + weakPool.length + ")" }
     ];
     document.getElementById("review-filter-chips").innerHTML = chips.map(c =>
@@ -1616,7 +1615,7 @@ aside.drawer.open { transform: translateX(0); }
       '" data-rev-filter="' + c.key + '">' + esc(c.label) + "</button>"
     ).join("");
 
-    const list = reviewFilter === "A2_READY" ? a2Ready : (reviewFilter === "WEAK" ? weakPool : allPool);
+    const list = reviewFilter === "EBBINGHAUS_READY" ? ebbReady : (reviewFilter === "WEAK" ? weakPool : allPool);
     const root = document.getElementById("review-root");
     if (!list.length) {
       root.innerHTML = '<div class="empty-state">当前分类下暂无待复习或可解锁节点 🎉</div>';
@@ -1626,7 +1625,7 @@ aside.drawer.open { transform: translateX(0); }
     root.innerHTML = list.map(item => {
       const badges = [];
       if (item.unlock_target_mastery != null) {
-        badges.push('<span class="ready-badge">A2 到期 → 可解锁 ' + esc(item.unlock_target_mastery) + "</span>");
+        badges.push('<span class="ready-badge">遗忘曲线到期 → 可解锁 ' + esc(item.unlock_target_mastery) + "</span>");
       }
       if (item.days_since_seen != null && item.days_since_seen >= (DATA.meta.stale_days || 5)) {
         badges.push('<span class="mode-tag">已 ' + esc(item.days_since_seen) + " 天未见</span>");

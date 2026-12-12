@@ -1,12 +1,12 @@
 """Review selection, summary extraction, and Markdown recap export for KnowTree.
 
 Implements:
-- `knowtree review` candidate selection (Section 4 & Phase 3):
+- `knowtree review` candidate selection:
   1. Weak stale leaves: 10 <= mastery <= 30 and unseen for >= `stale_days` days.
-  2. A2 cooldown-ready leaves: `ceiling_mode == "a2"` leaves whose cooldown has
-     elapsed so consolidating today immediately unlocks the next +10 stage.
+  2. Forgetting-curve cooldown-ready leaves: `ceiling_mode == "ebbinghaus"` leaves whose
+     cooldown has elapsed so consolidating today immediately unlocks the next +10 stage.
 - `knowtree summary` weak/misconception & due-review extraction.
-- GitBook-friendly Markdown daily review checklist formatting.
+- Markdown daily review checklist formatting.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from knowtree.scoring import (
     get_mastery_label,
     get_mastery_tier,
     get_next_eligible_date,
-    is_a2_cooldown_ready,
+    is_ebbinghaus_cooldown_ready,
 )
 from knowtree.storage import KnowTreeStore
 
@@ -63,7 +63,7 @@ class ReviewItem:
     ceiling: int
     stage: int
     ceiling_mode: str
-    reason: Literal["a2_cooldown_ready", "weak_stale", "both"]
+    reason: Literal["ebbinghaus_cooldown_ready", "weak_stale", "both"]
     days_since_seen: int | None
     last_seen_at: str | None
     last_applied_date: str | None
@@ -101,7 +101,7 @@ class ReviewReport:
 
     as_of_date: str
     stale_days: int
-    a2_ready: list[ReviewItem]
+    ebbinghaus_ready: list[ReviewItem]
     weak_stale: list[ReviewItem]
     items: list[ReviewItem]
 
@@ -111,10 +111,10 @@ class ReviewReport:
             "stale_days": self.stale_days,
             "counts": {
                 "total": len(self.items),
-                "a2_ready": len(self.a2_ready),
+                "ebbinghaus_ready": len(self.ebbinghaus_ready),
                 "weak_stale": len(self.weak_stale),
             },
-            "a2_ready": [item.to_dict() for item in self.a2_ready],
+            "ebbinghaus_ready": [item.to_dict() for item in self.ebbinghaus_ready],
             "weak_stale": [item.to_dict() for item in self.weak_stale],
             "items": [item.to_dict() for item in self.items],
         }
@@ -180,7 +180,7 @@ def build_review_report(
         raise ValueError(f"stale_days must be a non-negative int, got {stale_days!r}")
     anchor = _resolve_today(today)
 
-    a2_ready: list[ReviewItem] = []
+    ebbinghaus_ready: list[ReviewItem] = []
     weak_stale: list[ReviewItem] = []
     combined: list[ReviewItem] = []
 
@@ -192,7 +192,7 @@ def build_review_report(
                 continue
             unseen_days = _days_since_seen(leaf, anchor)
 
-            is_ready = is_a2_cooldown_ready(
+            is_ready = is_ebbinghaus_cooldown_ready(
                 leaf,
                 course.ceiling_mode,
                 anchor,
@@ -212,10 +212,10 @@ def build_review_report(
             unlock_target = (
                 min(MAX_MASTERY, leaf.mastery + 10) if is_ready else None
             )
-            reason: Literal["a2_cooldown_ready", "weak_stale", "both"] = (
+            reason: Literal["ebbinghaus_cooldown_ready", "weak_stale", "both"] = (
                 "both"
                 if (is_ready and is_weak)
-                else ("a2_cooldown_ready" if is_ready else "weak_stale")
+                else ("ebbinghaus_cooldown_ready" if is_ready else "weak_stale")
             )
             item = ReviewItem(
                 course_id=course.course_id,
@@ -240,12 +240,12 @@ def build_review_report(
             )
             combined.append(item)
             if is_ready:
-                a2_ready.append(item)
+                ebbinghaus_ready.append(item)
             if is_weak:
                 weak_stale.append(item)
 
     # Sort deterministically: most overdue / lowest mastery first
-    a2_ready.sort(
+    ebbinghaus_ready.sort(
         key=lambda x: (
             x.next_eligible_date or "",
             x.mastery,
@@ -259,7 +259,7 @@ def build_review_report(
             x.path,
         )
     )
-    reason_rank = {"both": 0, "a2_cooldown_ready": 1, "weak_stale": 2}
+    reason_rank = {"both": 0, "ebbinghaus_cooldown_ready": 1, "weak_stale": 2}
     combined.sort(
         key=lambda x: (
             reason_rank[x.reason],
@@ -272,7 +272,7 @@ def build_review_report(
     return ReviewReport(
         as_of_date=anchor.isoformat(),
         stale_days=stale_days,
-        a2_ready=a2_ready,
+        ebbinghaus_ready=ebbinghaus_ready,
         weak_stale=weak_stale,
         items=combined,
     )
@@ -330,12 +330,12 @@ def build_store_review_report(
 
 
 def format_review_markdown(report: ReviewReport) -> str:
-    """Render a GitBook-ready Markdown daily review checklist."""
+    """Render a Markdown daily review checklist."""
     lines: list[str] = [
         f"# KnowTree 每日复习与复盘清单（{report.as_of_date}）",
         "",
-        f"> 筛选条件：A2 冷却到期可解锁下一档 `+10`，或掌握度 `10 ~ 30` 且超过 `{report.stale_days}` 天未见。",
-        f"> 总计待处理：**{len(report.items)}** 项（A2 到期解锁 **{len(report.a2_ready)}** 项｜待巩固薄弱点 **{len(report.weak_stale)}** 项）",
+        f"> 筛选条件：遗忘曲线冷却到期可解锁下一档 `+10`，或掌握度 `10 ~ 30` 且超过 `{report.stale_days}` 天未见。",
+        f"> 总计待处理：**{len(report.items)}** 项（遗忘曲线到期解锁 **{len(report.ebbinghaus_ready)}** 项｜待巩固薄弱点 **{len(report.weak_stale)}** 项）",
         "",
     ]
 
@@ -343,12 +343,12 @@ def format_review_markdown(report: ReviewReport) -> str:
         lines.append("今日暂无到期解锁或长期未见的薄弱节点，继续保持！")
         return "\n".join(lines) + "\n"
 
-    lines.append("## A2 冷却到期（今日巩固可解锁下一档 +10）")
+    lines.append("## 遗忘曲线冷却到期（今日巩固可解锁下一档 +10）")
     lines.append("")
-    if not report.a2_ready:
-        lines.append("- 暂无到期可解锁的 A2 节点。")
+    if not report.ebbinghaus_ready:
+        lines.append("- 暂无到期可解锁的遗忘曲线节点。")
     else:
-        for item in report.a2_ready:
+        for item in report.ebbinghaus_ready:
             note_suffix = f" — 备注：{item.notes[-1]}" if item.notes else ""
             lines.append(
                 f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，stage `{item.stage}` → "
@@ -367,7 +367,11 @@ def format_review_markdown(report: ReviewReport) -> str:
                 if item.days_since_seen is not None
                 else "尚未记录最近复习日期"
             )
-            mode_tag = "A2" if item.ceiling_mode == CeilingMode.A2.value else "冷启动置顶"
+            mode_tag = (
+                "遗忘曲线"
+                if item.ceiling_mode == CeilingMode.EBBINGHAUS.value
+                else "冷启动置顶"
+            )
             note_suffix = f" — 误区/备注：{item.notes[-1]}" if item.notes else ""
             lines.append(
                 f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，{mode_tag}，{days_text}）{note_suffix}"

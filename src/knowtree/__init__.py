@@ -1,13 +1,13 @@
 """KnowTree: personal dynamic knowledge graph and companion learning tool."""
 
 from knowtree.models import (
-    A2_COOLDOWN_DAYS,
     CeilingMode,
     ChangeSource,
     ChangelogEntry,
     Course,
     CourseOrigin,
     DEFAULT_DAILY_APPLIED_CAP,
+    EBBINGHAUS_COOLDOWN_DAYS,
     ERR_NON_LEAF_TARGET,
     FALLBACK_LEAF_NAME,
     GroupNode,
@@ -51,7 +51,7 @@ from knowtree.scoring import (
     get_mastery_tier,
     get_next_eligible_date,
     initial_ceiling_and_stage,
-    is_a2_cooldown_ready,
+    is_ebbinghaus_cooldown_ready,
     recompute_course_mastery,
     recompute_group_mastery,
     recompute_module_mastery,
@@ -97,8 +97,6 @@ from knowtree.templates import (
     get_builtin_course_templates,
     get_cold_start_templates,
     get_elective_templates,
-    get_focus_topic_templates,
-    get_major_templates,
     slugify_id,
     validate_and_build_course_spec,
 )
@@ -112,7 +110,6 @@ __version__ = "0.1.0"
 
 __all__ = [
     "__version__",
-    "A2_COOLDOWN_DAYS",
     "ALL_BUILTIN_TEMPLATES",
     "AlreadyInitializedError",
     "CMU_11768_TEMPLATE",
@@ -129,6 +126,7 @@ __all__ = [
     "CourseTemplate",
     "DEFAULT_DAILY_APPLIED_CAP",
     "DEFAULT_STALE_DAYS",
+    "EBBINGHAUS_COOLDOWN_DAYS",
     "ELECTIVE_TEMPLATES",
     "ENV_KNOWTREE_HOME",
     "ERR_NON_LEAF_TARGET",
@@ -188,13 +186,11 @@ __all__ = [
     "get_builtin_course_templates",
     "get_cold_start_templates",
     "get_elective_templates",
-    "get_focus_topic_templates",
-    "get_major_templates",
     "get_mastery_label",
     "get_mastery_tier",
     "get_next_eligible_date",
     "initial_ceiling_and_stage",
-    "is_a2_cooldown_ready",
+    "is_ebbinghaus_cooldown_ready",
     "iter_course_leaves",
     "parse_path",
     "recompute_course_mastery",

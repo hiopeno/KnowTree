@@ -57,7 +57,6 @@ from knowtree.templates import (
     build_custom_course,
     build_elective_course,
     find_template,
-    get_major_templates,
     validate_and_build_course_spec,
 )
 
@@ -148,22 +147,6 @@ class TestTemplatesAndCurriculumImport:
         assert sum(len(m.concepts) for m in CMU_11768_TEMPLATE.modules) == 88
         assert len(CMU_11768_TEMPLATE.sources) >= 2
 
-        # get_major_templates returns only cold-start + requested electives
-        assert [t.course_id for t in get_major_templates("计算机科学与技术")] == [
-            "math_linear_algebra"
-        ]
-        assert [
-            t.course_id
-            for t in get_major_templates(
-                "计算机科学与技术", ["CS336", "learn claude code", "CMU 11768"]
-            )
-        ] == [
-            "math_linear_algebra",
-            "cs336_llm_scratch",
-            "learn_claude_code",
-            "cmu_11768_ai_agents",
-        ]
-
     def test_direct_preset_leaves_inherit_ceiling_and_start_unmeasured(
         self,
         tmp_path: Path,
@@ -175,7 +158,7 @@ class TestTemplatesAndCurriculumImport:
         assert la.ceiling_mode == CeilingMode.FULL
         assert la.initial_rating == 60
         assert cs336.origin == CourseOrigin.ADDED
-        assert cs336.ceiling_mode == CeilingMode.A2
+        assert cs336.ceiling_mode == CeilingMode.EBBINGHAUS
         assert cs336.initial_rating == 0
 
         # Every preset concept is directly created as a LeafNode with evidence_count=0
@@ -249,7 +232,7 @@ class TestTemplatesAndCurriculumImport:
             "discipline": "系统基础",
             "name": "MIT 6.S081 操作系统工程",
             "origin": "added",
-            "ceiling_mode": "a2",
+            "ceiling_mode": "ebbinghaus",
             "initial_rating": 30,
             "sources": ["https://pdos.csail.mit.edu/6.828/"],
             "modules": [
@@ -268,7 +251,7 @@ class TestTemplatesAndCurriculumImport:
         store = KnowTreeStore(tmp_path)
         imported = store.import_course_spec(valid_spec, today="2026-12-12")
         assert imported.course_id == "mit_6s081"
-        assert imported.ceiling_mode == CeilingMode.A2
+        assert imported.ceiling_mode == CeilingMode.EBBINGHAUS
         assert imported.sources == ["https://pdos.csail.mit.edu/6.828/"]
         assert len(imported.modules) == 2
         assert sum(len(m.children) for m in imported.modules) == 4
@@ -374,7 +357,7 @@ class TestTemplatesAndCurriculumImport:
             today="2026-12-11",
         )
         assert added.origin == CourseOrigin.ADDED
-        assert added.ceiling_mode == CeilingMode.A2
+        assert added.ceiling_mode == CeilingMode.EBBINGHAUS
         assert added.initial_rating == 0
 
         with pytest.raises(CourseAlreadyExistsError):

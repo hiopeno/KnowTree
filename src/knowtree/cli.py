@@ -45,7 +45,7 @@ from knowtree.scoring import (
     get_mastery_label,
     get_mastery_tier,
     get_next_eligible_date,
-    is_a2_cooldown_ready,
+    is_ebbinghaus_cooldown_ready,
     resolve_initial_rating,
 )
 from knowtree.storage import (
@@ -61,7 +61,6 @@ from knowtree.templates import (
     find_template,
     get_cold_start_templates,
     get_elective_templates,
-    get_major_templates,
 )
 from knowtree.viz import export_dashboard
 
@@ -166,7 +165,7 @@ def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]
                     else (
                         CeilingMode.FULL
                         if resolved_origin == CourseOrigin.COLD_START
-                        else CeilingMode.A2
+                        else CeilingMode.EBBINGHAUS
                     )
                 )
                 course = build_custom_course(
@@ -193,10 +192,13 @@ def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]
                 seen_ids.add(course.course_id)
     else:
         default_rating = resolve_initial_rating(config_data.get("default_rating", 0))
-        templates = get_major_templates(
-            str(user_data.get("major", "")),
-            focus_topics=list(user_data.get("focus_topics", [])),
-        )
+        templates: list[CourseTemplate] = list(get_cold_start_templates())
+        tpl_ids = {t.course_id for t in templates}
+        for topic in user_data.get("focus_topics", []):
+            matched = find_template(str(topic))
+            if matched is not None and matched.course_id not in tpl_ids:
+                templates.append(matched)
+                tpl_ids.add(matched.course_id)
         for tpl in templates:
             courses.append(build_course_from_template(tpl, default_rating))
 
@@ -214,7 +216,7 @@ def _run_interactive_init(
     """Interactive cold-start wizard: strictly asks ONLY course-level 5-tier ratings."""
     output_fn("=== KnowTree 冷启动初始化向导 ===")
     output_fn("规则说明：仅对每门课程进行 5 档自评（0/10/30/60/90），绝不逐知识点提问。")
-    output_fn("冷启动课程默认 ceiling_mode=full（上限置顶 100）；自选新增课程默认 ceiling_mode=a2。\n")
+    output_fn("冷启动课程默认 ceiling_mode=full（上限置顶 100）；自选新增课程默认 ceiling_mode=ebbinghaus（遗忘曲线渐进上限）。\n")
 
     education = input_fn("1. 学历/阶段 [默认: 研究生一年级]: ").strip() or "研究生一年级"
     major = input_fn("2. 专业 [默认: 计算机科学与技术]: ").strip() or "计算机科学与技术"
@@ -242,7 +244,11 @@ def _run_interactive_init(
     output_fn("\n已选课程清单（仅课程级自评）：")
     for idx, tpl in enumerate(selected, start=1):
         concept_cnt = sum(len(m.concepts) for m in tpl.modules)
-        mode_hint = "冷启动/full" if tpl.default_origin == CourseOrigin.COLD_START else "自选/a2"
+        mode_hint = (
+            "冷启动/full"
+            if tpl.default_origin == CourseOrigin.COLD_START
+            else "自选/遗忘曲线"
+        )
         output_fn(
             f"  [{idx}] [{tpl.discipline}] {tpl.name}（{mode_hint}，{len(tpl.modules)} 模块 / {concept_cnt} 预设知识点）"
         )
@@ -289,12 +295,16 @@ def _run_interactive_init(
 
     courses: list[Course] = []
     for tpl in selected:
-        mode_tag = "冷启动/full" if tpl.default_origin == CourseOrigin.COLD_START else "自选/a2"
+        mode_tag = (
+            "冷启动/full"
+            if tpl.default_origin == CourseOrigin.COLD_START
+            else "自选/遗忘曲线"
+        )
         rating = _ask_course_rating(f"[{tpl.discipline}] {tpl.name} ({mode_tag})")
         courses.append(build_course_from_template(tpl, rating))
 
     for discipline, cname, mods in custom_specs:
-        rating = _ask_course_rating(f"[{discipline}] {cname} (自选/a2)")
+        rating = _ask_course_rating(f"[{discipline}] {cname} (自选/遗忘曲线)")
         courses.append(
             build_custom_course(
                 discipline=discipline,
@@ -302,7 +312,7 @@ def _run_interactive_init(
                 initial_rating=rating,
                 modules=mods,
                 origin=CourseOrigin.ADDED,
-                ceiling_mode=CeilingMode.A2,
+                ceiling_mode=CeilingMode.EBBINGHAUS,
             )
         )
 
@@ -376,8 +386,10 @@ def _cmd_init(
     if args.json:
         output_fn(_dump_json(payload))
     else:
+        full_cnt = sum(1 for c in courses if c.ceiling_mode == CeilingMode.FULL)
+        ebb_cnt = len(courses) - full_cnt
         output_fn(
-            f"\n初始化完成：已生成 {len(courses)} 门冷启动课程（ceiling_mode=full，上限置顶 100），"
+            f"\n初始化完成：已生成 {len(courses)} 门课程（冷启动 full {full_cnt} 门｜遗忘曲线 ebbinghaus {ebb_cnt} 门），"
             f"存储目录：{store.data_dir}"
         )
     return 0
@@ -424,7 +436,7 @@ def _build_summary_payload(
                 if any(lf.is_measured for lf in collect_leaves(m.children))
                 or m.computed_mastery != course.initial_rating
             ]
-            mode_tag = "*" if course.ceiling_mode == CeilingMode.A2 else ""
+            mode_tag = "*" if course.ceiling_mode == CeilingMode.EBBINGHAUS else ""
             if touched:
                 compact_courses.append(
                     f"{course.name}{mode_tag}:{course.computed_mastery}({','.join(touched)})"
@@ -502,7 +514,7 @@ def _cmd_summary(
             if c.get("modules"):
                 mod_str = ",".join(f"{k}:{v}" for k, v in c["modules"].items())
                 mod_info = f"[{mod_str}]"
-            mode_suffix = "(A2)" if c["mode"] == "a2" else ""
+            mode_suffix = "(遗忘曲线)" if c["mode"] == "ebbinghaus" else ""
             course_parts.append(f"{c['name']}{mode_suffix}:{c['mastery']}{mod_info}")
         lines.append("课程概览：" + "｜".join(course_parts))
 
@@ -558,11 +570,10 @@ def _serialize_knowledge_node(
             "evidence_count": node.evidence_count,
             "is_measured": node.is_measured,
             "notes": list(node.notes),
-            "related_ids": list(node.related_ids),
             "next_eligible_date": get_next_eligible_date(
                 node, ceiling_mode, config=scoring_config
             ),
-            "cooldown_ready": is_a2_cooldown_ready(
+            "cooldown_ready": is_ebbinghaus_cooldown_ready(
                 node, ceiling_mode, anchor_date, config=scoring_config
             ),
         }
@@ -1320,10 +1331,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_add = subparsers.add_parser(
         "add-course",
         parents=[shared],
-        help="Add a new course or built-in elective (e.g. CS336; defaults to ceiling_mode=a2)",
+        help="Add a new course or built-in elective (e.g. CS336; defaults to ceiling_mode=ebbinghaus)",
     )
     p_add.add_argument("--discipline", default=None, help="L1 discipline name (optional for built-in templates)")
-    p_add.add_argument("--name", required=True, help="L2 course or topic name")
+    p_add.add_argument("--name", required=True, help="L2 course name")
     p_add.add_argument(
         "--rating",
         required=True,
@@ -1340,8 +1351,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--ceiling-mode",
         dest="ceiling_mode",
         choices=[m.value for m in CeilingMode],
-        default=CeilingMode.A2.value,
-        help="Mastery ceiling strategy (default: a2)",
+        default=CeilingMode.EBBINGHAUS.value,
+        help="Mastery ceiling strategy: full | ebbinghaus (default: ebbinghaus)",
     )
     p_add.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
     p_add.add_argument("--json", action="store_true", help="Emit JSON output")
@@ -1373,7 +1384,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="ceiling_mode",
         choices=[m.value for m in CeilingMode],
         default=None,
-        help="Optional ceiling_mode override: full | a2",
+        help="Optional ceiling_mode override: full | ebbinghaus",
     )
     p_import.add_argument("--force", action="store_true", help="Overwrite if course_id already exists")
     p_import.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
@@ -1383,7 +1394,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_review = subparsers.add_parser(
         "review",
         parents=[shared],
-        help="List weak stale nodes and A2 cooldown-ready nodes for daily review",
+        help="List weak stale nodes and forgetting-curve cooldown-ready nodes for daily review",
     )
     p_review.add_argument(
         "--days",

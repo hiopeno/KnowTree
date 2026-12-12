@@ -3,7 +3,7 @@
 Built-in templates are intentionally minimal and high-signal:
 - Cold-start default (`origin="cold_start", ceiling_mode="full"`):
   - `线性代数` (`math_linear_algebra`) — 7 L3 modules, 40 L4 leaf concepts
-- Elective / self-selected defaults (`origin="added", ceiling_mode="a2"`):
+- Elective / self-selected defaults (`origin="added", ceiling_mode="ebbinghaus"`):
   - `CS336` (`cs336_llm_scratch`, Stanford CS336: Language Modeling from Scratch) —
     8 L3 modules, 48 L4 leaf concepts
   - `Learn Claude Code` (`learn_claude_code`, shareAI-lab/learn-claude-code) —
@@ -70,10 +70,6 @@ class CourseTemplate:
     default_ceiling_mode: CeilingMode = CeilingMode.FULL
     aliases: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
-
-    @property
-    def is_topic(self) -> bool:
-        return self.default_origin == CourseOrigin.ADDED
 
 
 LINEAR_ALGEBRA_TEMPLATE = CourseTemplate(
@@ -178,7 +174,7 @@ CS336_TEMPLATE = CourseTemplate(
     discipline="大模型与系统前沿",
     name="CS336",
     default_origin=CourseOrigin.ADDED,
-    default_ceiling_mode=CeilingMode.A2,
+    default_ceiling_mode=CeilingMode.EBBINGHAUS,
     aliases=(
         "Stanford CS336",
         "CS336: Language Modeling from Scratch",
@@ -294,7 +290,7 @@ LEARN_CLAUDE_CODE_TEMPLATE = CourseTemplate(
     discipline="大模型与系统前沿",
     name="Learn Claude Code",
     default_origin=CourseOrigin.ADDED,
-    default_ceiling_mode=CeilingMode.A2,
+    default_ceiling_mode=CeilingMode.EBBINGHAUS,
     aliases=(
         "learn claude code",
         "learn-claude-code",
@@ -485,7 +481,7 @@ CMU_11768_TEMPLATE = CourseTemplate(
     discipline="大模型与系统前沿",
     name="CMU 11-768",
     default_origin=CourseOrigin.ADDED,
-    default_ceiling_mode=CeilingMode.A2,
+    default_ceiling_mode=CeilingMode.EBBINGHAUS,
     aliases=(
         "CMU 11768",
         "CMU 11-768",
@@ -772,27 +768,6 @@ def get_elective_templates() -> list[CourseTemplate]:
     return list(ELECTIVE_TEMPLATES)
 
 
-def get_focus_topic_templates() -> list[CourseTemplate]:
-    """Alias for default self-selected/elective templates."""
-    return list(ELECTIVE_TEMPLATES)
-
-
-def get_major_templates(
-    major: str = "",
-    focus_topics: Sequence[str] | None = None,
-) -> list[CourseTemplate]:
-    """Return default cold-start course templates plus any explicitly requested electives."""
-    selected: list[CourseTemplate] = list(COLD_START_TEMPLATES)
-    seen_ids = {tpl.course_id for tpl in selected}
-
-    for topic in focus_topics or ():
-        matched = find_template(topic)
-        if matched is not None and matched.course_id not in seen_ids:
-            selected.append(matched)
-            seen_ids.add(matched.course_id)
-    return selected
-
-
 def find_template(query: str) -> CourseTemplate | None:
     """Find a built-in template by `course_id`, `name`, or alias (case-insensitive)."""
     needle = _normalize_lookup(query)
@@ -826,7 +801,6 @@ def _build_preset_leaf(
         last_seen_at=None,
         evidence_count=0,
         notes=[],
-        related_ids=[],
     )
 
 
@@ -907,9 +881,9 @@ def build_elective_course(
     template: CourseTemplate,
     initial_rating: int | str,
     *,
-    ceiling_mode: CeilingMode | str = CeilingMode.A2,
+    ceiling_mode: CeilingMode | str = CeilingMode.EBBINGHAUS,
 ) -> Course:
-    """Instantiate an elective/added Course (`origin='added', ceiling_mode='a2'`)."""
+    """Instantiate an elective/added Course (`origin='added', ceiling_mode='ebbinghaus'`)."""
     return build_course_from_template(
         template,
         initial_rating,
@@ -932,7 +906,7 @@ def build_custom_course(
     """Build a custom Course from module names, `(id, name)` specs, or `{id, name, concepts}` dicts.
 
     Defaults to `ceiling_mode="full"` when `origin="cold_start"` and
-    `ceiling_mode="a2"` when `origin="added"`.
+    `ceiling_mode="ebbinghaus"` when `origin="added"`.
     """
     resolved_origin = CourseOrigin(origin)
     resolved_mode = (
@@ -941,7 +915,7 @@ def build_custom_course(
         else (
             CeilingMode.FULL
             if resolved_origin == CourseOrigin.COLD_START
-            else CeilingMode.A2
+            else CeilingMode.EBBINGHAUS
         )
     )
     rating = resolve_initial_rating(initial_rating)
@@ -1076,7 +1050,7 @@ def validate_and_build_course_spec(
             "ceiling_mode",
             CeilingMode.FULL.value
             if origin == CourseOrigin.COLD_START
-            else CeilingMode.A2.value,
+            else CeilingMode.EBBINGHAUS.value,
         )
     )
     ceiling_mode = CeilingMode(raw_mode)

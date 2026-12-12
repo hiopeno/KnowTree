@@ -50,7 +50,7 @@ Before importing, present a **concise Markdown tree preview** (L3 modules + L4 c
 1. Whether any module or concept should be added, merged, renamed, or removed.
 2. **Single course-level 5-tier self-assessment** (NEVER ask per-module or per-concept ratings, and NEVER allow `100` / `精通`):
    - `0` 没有印象｜`10` 略有印象｜`30` 较为了解｜`60` 熟悉｜`90` 掌握
-3. **Learning stage** (do NOT expose raw `a2`/`full` jargon to the user): ask *"这是一门正在/准备新学的课，还是以前已经学过的基础课？"* — map new/active courses to `origin="added", ceiling_mode="a2"`, and already-completed foundational courses to `origin="cold_start", ceiling_mode="full"`.
+3. **Learning stage** (do NOT expose raw `ebbinghaus`/`full` jargon to the user): ask *"这是一门正在/准备新学的课，还是以前已经学过的基础课？"* — map new/active courses to `origin="added", ceiling_mode="ebbinghaus"`, and already-completed foundational courses to `origin="cold_start", ceiling_mode="full"`.
 
 ## Step 5: Deterministic Validation, Archive & Atomic Import
 
@@ -67,7 +67,7 @@ knowtree import-course --spec data/curriculum/<course_id>.json --json
   "discipline": "大模型与系统前沿",
   "name": "CS336",
   "origin": "added",
-  "ceiling_mode": "a2",
+  "ceiling_mode": "ebbinghaus",
   "initial_rating": 0,
   "sources": ["https://cs336.stanford.edu/"],
   "modules": [

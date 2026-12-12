@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import pytest
 
 from knowtree.models import (
-    A2_COOLDOWN_DAYS,
+    EBBINGHAUS_COOLDOWN_DAYS,
     CeilingMode,
     ChangeSource,
     ChangelogEntry,
@@ -38,7 +38,7 @@ from knowtree.scoring import (
     get_mastery_tier,
     get_next_eligible_date,
     initial_ceiling_and_stage,
-    is_a2_cooldown_ready,
+    is_ebbinghaus_cooldown_ready,
     recompute_course_mastery,
     recompute_group_mastery,
     recompute_module_mastery,
@@ -150,11 +150,11 @@ class TestSemanticsAndInitialRatings:
             (0, CeilingMode.FULL, 100, 10),
             (60, CeilingMode.FULL, 100, 10),
             (90, CeilingMode.FULL, 100, 10),
-            (0, CeilingMode.A2, 10, 1),
-            (10, CeilingMode.A2, 10, 1),
-            (30, CeilingMode.A2, 30, 3),
-            (60, CeilingMode.A2, 60, 6),
-            (90, CeilingMode.A2, 90, 9),
+            (0, CeilingMode.EBBINGHAUS, 10, 1),
+            (10, CeilingMode.EBBINGHAUS, 10, 1),
+            (30, CeilingMode.EBBINGHAUS, 30, 3),
+            (60, CeilingMode.EBBINGHAUS, 60, 6),
+            (90, CeilingMode.EBBINGHAUS, 90, 9),
         ],
     )
     def test_initial_ceiling_and_stage(
@@ -207,7 +207,7 @@ class TestThreeSignalsNewAndExisting:
             "RoPE",
             prior=60,
             signal=Signal.MISCONCEPTION,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today="2026-12-11",
             note="误以为 RoPE 加在 Value 向量上",
         )
@@ -259,7 +259,7 @@ class TestThreeSignalsNewAndExisting:
             "条件变量",
             prior=prior,
             signal=Signal.UNFAMILIAR,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today="2026-12-11",
         )
         assert res_a2.after == expected_score
@@ -296,7 +296,7 @@ class TestThreeSignalsNewAndExisting:
             "MCP",
             prior=0,
             signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today="2026-12-11",
         )
         assert res_zero.before == 0
@@ -313,7 +313,7 @@ class TestThreeSignalsNewAndExisting:
             "FlashAttention",
             prior=60,
             signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today="2026-12-11",
         )
         assert res_high.before == 60
@@ -330,7 +330,7 @@ class TestThreeSignalsNewAndExisting:
         res_early = apply_signal(
             res_high.node,
             Signal.APPLIED,
-            CeilingMode.A2,
+            CeilingMode.EBBINGHAUS,
             today="2026-12-25",
         )
         assert res_early.status == UpdateStatus.SKIPPED
@@ -341,7 +341,7 @@ class TestThreeSignalsNewAndExisting:
         res_unlock = apply_signal(
             res_high.node,
             Signal.APPLIED,
-            CeilingMode.A2,
+            CeilingMode.EBBINGHAUS,
             today="2026-12-26",
         )
         assert res_unlock.status == UpdateStatus.APPLIED
@@ -555,7 +555,7 @@ class TestFullCeilingMode:
 
 class TestA2ForgettingCurveMode:
     def test_a2_full_schedule_day_0_to_day_180_and_early_blocks(self) -> None:
-        assert A2_COOLDOWN_DAYS == (1, 1, 2, 3, 8, 15, 30, 30, 90)
+        assert EBBINGHAUS_COOLDOWN_DAYS == (1, 1, 2, 3, 8, 15, 30, 30, 90)
         day0 = date(2026, 1, 1)
 
         # Day 0: brand-new node (prior=0) -> 0 -> 10 (stage 1, ceiling 10)
@@ -564,7 +564,7 @@ class TestA2ForgettingCurveMode:
             "Agent Harness",
             prior=0,
             signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today=day0,
         )
         node = res0.node
@@ -577,7 +577,7 @@ class TestA2ForgettingCurveMode:
         assert node.last_applied_date == day0.isoformat()
 
         # Same day 0 -> daily_cap_reached
-        res0_dup = apply_signal(node, Signal.APPLIED, CeilingMode.A2, today=day0)
+        res0_dup = apply_signal(node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today=day0)
         assert res0_dup.status == UpdateStatus.SKIPPED
         assert res0_dup.skip_reason == SkipReason.DAILY_CAP_REACHED
 
@@ -599,9 +599,9 @@ class TestA2ForgettingCurveMode:
             # Check 1 day early whenever cooldown >= 2 days
             if cum_day - prev_day_offset >= 2:
                 early_date = target_date - timedelta(days=1)
-                assert is_a2_cooldown_ready(node, CeilingMode.A2, early_date) is False
+                assert is_ebbinghaus_cooldown_ready(node, CeilingMode.EBBINGHAUS, early_date) is False
                 res_early = apply_signal(
-                    node, Signal.APPLIED, CeilingMode.A2, today=early_date
+                    node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today=early_date
                 )
                 assert res_early.status == UpdateStatus.SKIPPED
                 assert res_early.skip_reason == SkipReason.COOLDOWN_ACTIVE
@@ -609,10 +609,10 @@ class TestA2ForgettingCurveMode:
                 assert node.mastery == expected_score - 10
                 assert node.stage == expected_stage - 1
 
-            assert is_a2_cooldown_ready(node, CeilingMode.A2, target_date) is True
-            assert get_next_eligible_date(node, CeilingMode.A2) == target_date.isoformat()
+            assert is_ebbinghaus_cooldown_ready(node, CeilingMode.EBBINGHAUS, target_date) is True
+            assert get_next_eligible_date(node, CeilingMode.EBBINGHAUS) == target_date.isoformat()
 
-            res_ok = apply_signal(node, Signal.APPLIED, CeilingMode.A2, today=target_date)
+            res_ok = apply_signal(node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today=target_date)
             assert res_ok.status == UpdateStatus.APPLIED
             assert res_ok.skip_reason is None
             assert res_ok.before == expected_score - 10
@@ -629,11 +629,11 @@ class TestA2ForgettingCurveMode:
 
         # After reaching 100 on day 180, day 181 -> already_mastered
         res_done = apply_signal(
-            node, Signal.APPLIED, CeilingMode.A2, today=day0 + timedelta(days=181)
+            node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today=day0 + timedelta(days=181)
         )
         assert res_done.status == UpdateStatus.SKIPPED
         assert res_done.skip_reason == SkipReason.ALREADY_MASTERED
-        assert is_a2_cooldown_ready(node, CeilingMode.A2, day0 + timedelta(days=181)) is False
+        assert is_ebbinghaus_cooldown_ready(node, CeilingMode.EBBINGHAUS, day0 + timedelta(days=181)) is False
 
     def test_a2_never_skips_stages_even_after_365_days(self) -> None:
         day0 = date(2026, 1, 1)
@@ -642,7 +642,7 @@ class TestA2ForgettingCurveMode:
             "GQA",
             prior=0,
             signal=Signal.APPLIED,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today=day0,
         )
         node = res0.node
@@ -652,7 +652,7 @@ class TestA2ForgettingCurveMode:
 
         # Jump 365 days ahead: MUST only unlock +10 (10 -> 20, stage 2), NEVER jump to 100
         day365 = day0 + timedelta(days=365)
-        res_jump = apply_signal(node, Signal.APPLIED, CeilingMode.A2, today=day365)
+        res_jump = apply_signal(node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today=day365)
         assert res_jump.status == UpdateStatus.APPLIED
         assert res_jump.before == 10
         assert res_jump.after == 20
@@ -667,7 +667,7 @@ class TestA2ForgettingCurveMode:
 
         # Next day (day 366, stage 2 cooldown = 1 day) unlocks 20 -> 30 (stage 3)
         res_next = apply_signal(
-            node, Signal.APPLIED, CeilingMode.A2, today=day365 + timedelta(days=1)
+            node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today=day365 + timedelta(days=1)
         )
         assert res_next.status == UpdateStatus.APPLIED
         assert res_next.after == 30
@@ -693,7 +693,7 @@ class TestCeilingRollbackBehavior:
         res_mis = apply_signal(
             node_a2_mis,
             Signal.MISCONCEPTION,
-            CeilingMode.A2,
+            CeilingMode.EBBINGHAUS,
             today="2026-06-01",
             note="混淆 Top-K 门控与负载均衡损失",
         )
@@ -712,7 +712,7 @@ class TestCeilingRollbackBehavior:
 
         # Attempting applied immediately on same day must anchor, not jump to 40
         res_anchor = apply_signal(
-            node_a2_mis, Signal.APPLIED, CeilingMode.A2, today="2026-06-01"
+            node_a2_mis, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-06-01"
         )
         assert res_anchor.status == UpdateStatus.SKIPPED
         assert res_anchor.skip_reason == SkipReason.COOLDOWN_ANCHORED
@@ -720,12 +720,12 @@ class TestCeilingRollbackBehavior:
 
         # Wait stage-3 cooldown (2 days): day +1 blocked, day +2 unlocks 30 -> 40
         res_wait1 = apply_signal(
-            node_a2_mis, Signal.APPLIED, CeilingMode.A2, today="2026-06-02"
+            node_a2_mis, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-06-02"
         )
         assert res_wait1.status == UpdateStatus.SKIPPED
         assert res_wait1.skip_reason == SkipReason.COOLDOWN_ACTIVE
         res_wait2 = apply_signal(
-            node_a2_mis, Signal.APPLIED, CeilingMode.A2, today="2026-06-03"
+            node_a2_mis, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-06-03"
         )
         assert res_wait2.status == UpdateStatus.APPLIED
         assert res_wait2.after == 40
@@ -744,7 +744,7 @@ class TestCeilingRollbackBehavior:
         res_unf = apply_signal(
             node_a2_unf,
             Signal.UNFAMILIAR,
-            CeilingMode.A2,
+            CeilingMode.EBBINGHAUS,
             today="2026-06-01",
         )
         assert res_unf.status == UpdateStatus.APPLIED
@@ -921,7 +921,7 @@ class TestHierarchicalAggregation:
             discipline="测试",
             name="空课程",
             origin=CourseOrigin.ADDED,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             initial_rating=30,
             computed_mastery=0,
             modules=[],
@@ -974,7 +974,7 @@ class TestManualSet:
         res = apply_manual_set(
             node,
             value=60,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today="2026-12-11",
             note="用户自评已熟练掌握",
         )
@@ -991,7 +991,7 @@ class TestManualSet:
         assert node.last_applied_date is None
 
         # Next applied anchors cooldown rather than immediately jumping to 70
-        res_app = apply_signal(node, Signal.APPLIED, CeilingMode.A2, today="2026-12-11")
+        res_app = apply_signal(node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-11")
         assert res_app.status == UpdateStatus.SKIPPED
         assert res_app.skip_reason == SkipReason.COOLDOWN_ANCHORED
 
@@ -1001,7 +1001,7 @@ class TestManualSet:
             "新节点",
             prior=30,
             value=0,
-            ceiling_mode=CeilingMode.A2,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
             today="2026-12-11",
         )
         assert res.created_node is True
@@ -1039,7 +1039,7 @@ class TestSchemaSerializationAndInvariants:
             },
             "scoring": {
                 "daily_applied_cap": 1,
-                "a2_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90],
+                "ebbinghaus_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90],
             },
             "created_at": "2026-12-11T12:00:00+08:00",
             "updated_at": "2026-12-11T12:00:00+08:00",
@@ -1078,7 +1078,6 @@ class TestSchemaSerializationAndInvariants:
                                     "last_seen_at": "2026-12-11T20:15:00+08:00",
                                     "evidence_count": 1,
                                     "notes": ["曾混淆条件变量虚假唤醒与丢失唤醒"],
-                                    "related_ids": [],
                                     "children": [],
                                 }
                             ],
@@ -1144,7 +1143,7 @@ class TestSchemaSerializationAndInvariants:
             module_specs=[("plan", "规划"), ("tools", "工具调用")],
         )
         assert added.origin == CourseOrigin.ADDED
-        assert added.ceiling_mode == CeilingMode.A2
+        assert added.ceiling_mode == CeilingMode.EBBINGHAUS
         assert added.computed_mastery == 10
         assert all(m.prior == 10 and m.computed_mastery == 10 for m in added.modules)
 
@@ -1172,4 +1171,4 @@ class TestSchemaSerializationAndInvariants:
 
         # Invalid ScoringConfig cooldown length
         with pytest.raises(ValueError):
-            ScoringConfig(a2_cooldown_days=[1, 2, 3])
+            ScoringConfig(ebbinghaus_cooldown_days=[1, 2, 3])

@@ -22,7 +22,7 @@ MAX_STAGE: int = 10
 STAGE_STEP: int = 10
 
 DEFAULT_DAILY_APPLIED_CAP: int = 1
-A2_COOLDOWN_DAYS: tuple[int, ...] = (1, 1, 2, 3, 8, 15, 30, 30, 90)
+EBBINGHAUS_COOLDOWN_DAYS: tuple[int, ...] = (1, 1, 2, 3, 8, 15, 30, 30, 90)
 MAX_NOTES_PER_NODE: int = 5
 
 INITIAL_RATING_VALUES: tuple[int, ...] = (0, 10, 30, 60, 90)
@@ -79,7 +79,7 @@ class CeilingMode(StrEnum):
     """Mastery ceiling strategy for a course and its leaves."""
 
     FULL = "full"
-    A2 = "a2"
+    EBBINGHAUS = "ebbinghaus"
 
 
 class Signal(StrEnum):
@@ -229,39 +229,43 @@ class ScoringConfig:
     """Scoring parameters in config.json (Section 2.2)."""
 
     daily_applied_cap: int = DEFAULT_DAILY_APPLIED_CAP
-    a2_cooldown_days: list[int] = field(default_factory=lambda: list(A2_COOLDOWN_DAYS))
+    ebbinghaus_cooldown_days: list[int] = field(
+        default_factory=lambda: list(EBBINGHAUS_COOLDOWN_DAYS)
+    )
 
     def __post_init__(self) -> None:
         cap = _require_strict_int(self.daily_applied_cap, "daily_applied_cap")
         if cap < 1:
             raise ValueError(f"daily_applied_cap must be >= 1, got {cap}")
-        cooldowns = list(self.a2_cooldown_days)
-        if len(cooldowns) != len(A2_COOLDOWN_DAYS):
+        cooldowns = list(self.ebbinghaus_cooldown_days)
+        if len(cooldowns) != len(EBBINGHAUS_COOLDOWN_DAYS):
             raise ValueError(
-                f"a2_cooldown_days must have length {len(A2_COOLDOWN_DAYS)}, "
+                f"ebbinghaus_cooldown_days must have length {len(EBBINGHAUS_COOLDOWN_DAYS)}, "
                 f"got {len(cooldowns)}"
             )
         validated: list[int] = []
         for idx, days in enumerate(cooldowns):
-            checked = _require_strict_int(days, f"a2_cooldown_days[{idx}]")
+            checked = _require_strict_int(days, f"ebbinghaus_cooldown_days[{idx}]")
             if checked < 1:
                 raise ValueError(
-                    f"a2_cooldown_days[{idx}] must be >= 1, got {checked}"
+                    f"ebbinghaus_cooldown_days[{idx}] must be >= 1, got {checked}"
                 )
             validated.append(checked)
-        self.a2_cooldown_days = validated
+        self.ebbinghaus_cooldown_days = validated
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "daily_applied_cap": self.daily_applied_cap,
-            "a2_cooldown_days": list(self.a2_cooldown_days),
+            "ebbinghaus_cooldown_days": list(self.ebbinghaus_cooldown_days),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ScoringConfig:
         return cls(
             daily_applied_cap=data.get("daily_applied_cap", DEFAULT_DAILY_APPLIED_CAP),
-            a2_cooldown_days=list(data.get("a2_cooldown_days", A2_COOLDOWN_DAYS)),
+            ebbinghaus_cooldown_days=list(
+                data.get("ebbinghaus_cooldown_days", EBBINGHAUS_COOLDOWN_DAYS)
+            ),
         )
 
 
@@ -308,7 +312,6 @@ class LeafNode:
     last_seen_at: str | None = None
     evidence_count: int = 0
     notes: list[str] = field(default_factory=list)
-    related_ids: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _require_non_empty_str(self.id, "id")
@@ -323,7 +326,6 @@ class LeafNode:
         validate_iso_date(self.last_applied_date, "last_applied_date")
         validate_non_negative_int(self.evidence_count, "evidence_count")
         self.notes = [str(n) for n in self.notes]
-        self.related_ids = [str(rid) for rid in self.related_ids]
 
     @property
     def is_leaf(self) -> bool:
@@ -345,7 +347,6 @@ class LeafNode:
             "last_seen_at": self.last_seen_at,
             "evidence_count": self.evidence_count,
             "notes": list(self.notes),
-            "related_ids": list(self.related_ids),
             "children": [],
         }
 
@@ -366,7 +367,6 @@ class LeafNode:
             last_seen_at=data.get("last_seen_at"),
             evidence_count=data.get("evidence_count", 0),
             notes=list(data.get("notes", [])),
-            related_ids=list(data.get("related_ids", [])),
         )
 
 
@@ -542,11 +542,11 @@ class Course:
         name: str,
         initial_rating: int,
         module_specs: Sequence[tuple[str, str]],
-        ceiling_mode: CeilingMode = CeilingMode.A2,
+        ceiling_mode: CeilingMode = CeilingMode.EBBINGHAUS,
         *,
         sources: Sequence[str] = (),
     ) -> Course:
-        """Create a newly added course/topic (origin='added', default ceiling_mode='a2')."""
+        """Create a newly added course (origin='added', default ceiling_mode='ebbinghaus')."""
         rating = validate_initial_rating(initial_rating, "initial_rating")
         mode = CeilingMode(ceiling_mode)
         modules = [

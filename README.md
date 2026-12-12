@@ -2,17 +2,17 @@
 
 AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯文本 JSON/JSONL，全链路 `0 ~ 100` 整数百分制）。
 
-## 当前进度
+## 核心能力
 
-- **Phase 1**：项目脚手架、数据模型（`models.py`）与确定性纯整数 `0 ~ 100` 评分状态机（`scoring.py`）。
-- **Phase 2**：原子存储层、路径寻址、非叶子保护策略、变更日志（`storage.py`）与内置课程/科研专题模板库（`templates.py`）。
-- **Phase 3**：完整 9 命令 CLI 工具（`cli.py`）与复习/每日复盘引擎（`review.py`）。
-- **Phase 4**：伴随式学习 AI Skill（`skill/knowtree-learning/SKILL.md`）+ 联网课程骨架构建子 Skill（`skill/knowtree-curriculum/SKILL.md`）与多客户端挂载说明。
-- **Phase 5**：零依赖纯静态单页可视化看板生成器（`viz.py`、`knowtree export-viz`）。
+- **确定性纯整数评分状态机（`models.py` / `scoring.py`）**：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、3 类认知信号（`misconception` / `unfamiliar` / `applied`）、单日每节点 `+10` 防刷，以及冷启动置顶（`full`）与遗忘曲线渐进上限（`ebbinghaus`，冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`）双模式。
+- **原子存储与 L4→L5 动态生长（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、规范 `/` 路径寻址、未实测 L4 骨架干净升格为分组节点、已实测 L4 历史掌握度无损保留至 `<L4>/基础概念`，以及忠实官方目录优先的防漂移大纲校验导入。
+- **完整 11 命令 CLI 与复习引擎（`cli.py` / `review.py`）**：覆盖 `init` / `summary` / `get` / `search` / `update` / `set` / `add-course` / `import-course` / `review` / `history` / `export-viz`。
+- **双 Agent Skill 协议（`skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`）。
+- **零依赖静态可视化看板与运维脚本（`viz.py` / `scripts/`）**：一键导出并打开本地单页交互看板，配套一体化初始化（支持断点续传）、清理与 Skill 卸载脚本。
 
-> **内置精简默认课程**：冷启动默认包含 **`线性代数`**（7 模块 / 40 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，8 模块 / 48 预设知识点，`a2` 模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 69 预设知识点，`a2` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 22 模块 / 88 预设知识点，`a2` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/curriculum/` 并经 `knowtree import-course` 导入。
+> **内置精简默认课程**：冷启动默认包含 **`线性代数`**（7 模块 / 40 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，8 模块 / 48 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 69 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 22 模块 / 88 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/curriculum/` 并经 `knowtree import-course` 导入。
 
-## 1. 安装 CLI 与冷启动初始化
+## 1. 安装 CLI
 
 建议全局可编辑安装，确保 AI Agent 客户端可直接调用 `knowtree` 命令：
 
@@ -25,26 +25,20 @@ uv sync --python 3.12
 pip install -e .
 ```
 
-安装完成后，执行交互式冷启动（仅询问**课程级** 5 档自评 `0 / 10 / 30 / 60 / 90`，冷启动课程上限直接置顶 `100`）：
-
-```bash
-knowtree init
-```
-
 > 默认数据存储于 `~/.knowtree/`（包含 `config.json`、`courses/*.json` 与 `changelog.jsonl`），可通过环境变量 `KNOWTREE_HOME` 或 `--data-dir <path>` 覆盖，建议将 `~/.knowtree/` 作为独立 Git 仓库追踪。
 
-## 2. 一体化初始化（挂载 Skill + 录入用户信息 + Neon High 动态建树 + 断点续传）
+## 2. 一体化初始化（挂载 Skill + 用户画像 + Neon High 实时建树 + 断点续传）
 
-Skill 文件位于仓库内的 `skill/knowtree-learning/SKILL.md` 与 `skill/knowtree-curriculum/SKILL.md`。推荐使用内置一体化初始化脚本一次性完成 **Skill 软链接挂载、用户信息记录、调用 Gemini 4 Neon (High) 配合本地 `knowtree-curriculum` 优先联网检索最新一期/最新年份课程大纲（如 CS336 2026 春季），将结构化大纲归档至 `data/curriculum/<course_id>.json` 并初始化知识树**（实时展示检索/思考进度与总进度条，每个子步骤均原子写入 `<data_dir>/.init_state.json`，意外中断后重跑即可自动断点续传）：
+Skill 文件位于仓库内的 `skill/knowtree-learning/SKILL.md` 与 `skill/knowtree-curriculum/SKILL.md`。推荐使用内置一体化初始化脚本一次性完成 **Skill 软链接挂载、用户信息记录、调用 Gemini 4 Neon (High) 配合本地 `knowtree-curriculum` 优先联网检索最新一期官方目录、将结构化大纲归档至 `data/curriculum/<course_id>.json` 并初始化知识树**（实时展示检索/思考进度与总进度条，每个子步骤均原子写入 `<data_dir>/.init_state.json`，意外中断后重跑即可自动断点续传）：
 
 ```bash
 # 交互式完整初始化（默认调用 Gemini 4 Neon High + knowtree-curriculum 实时检索最新课程建树）
 python3 scripts/init_skills.py
 
-# 非交互式：动态检索《线性代数》《CS336》与自定义课程，归档到 data/curriculum/ 并导出看板
+# 非交互式：动态检索默认 4 门课与自定义课程，归档到 data/curriculum/ 并导出看板
 python3 scripts/init_skills.py --non-interactive --target all \
   --education "研究生一年级" --major "计算机科学与技术" \
-  --la-rating 60 --cs336-rating 0 \
+  --la-rating 60 --cs336-rating 0 --lcc-rating 0 --cmu11768-rating 0 \
   --course "概率论与数理统计:30:cold_start" \
   --export-viz dashboard.html
 
@@ -84,43 +78,38 @@ ln -s "$(pwd)/skill/knowtree-curriculum" ~/.gemini/config/skills/knowtree-curric
 ### Claude Code
 
 ```bash
-# 全局生效（推荐）
 mkdir -p ~/.claude/skills
 ln -s "$(pwd)/skill/knowtree-learning" ~/.claude/skills/knowtree-learning
 ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
 ```
 
-### 其他支持 `SKILL.md` 的 Agent 客户端
-
-将 `skill/knowtree-learning/` 目录复制或软链接到对应客户端的 Skills 发现目录，并确认终端环境 `PATH` 中可执行 `knowtree --help`。
-
 ## 3. 五场景 Smoke Test（挂载后联调验证）
 
-挂载 Skill 并完成 `knowtree init` 后，可按以下 5 个典型对话验证闭环行为：
+挂载 Skill 并完成初始化后，可按以下 5 个典型对话验证闭环行为：
 
-1. **暴露概念误解**：对 AI 说一段包含明确原理错误的陈述（如“条件变量只要 `if` 判断一次就行，不需要 `while` 循环”）→ 预期调用 `update`（`misconception` + 简短 `note`），分数扣减并回显。
+1. **暴露概念误解**：对 AI 说一段包含明确原理错误的陈述（如“RoPE 只加在词嵌入层，不需要在注意力计算时旋转 Q/K”）→ 预期调用 `update`（`misconception` + 简短 `note`），分数扣减并回显。
 2. **零基础陌生提问**：提问一个自己完全陌生的新概念（如“什么是 KV Cache？”）→ 预期调用 `update`（`unfamiliar`），科普篇幅控制在回答 20% 以内。
-3. **准确运用并进阶追问**：准确使用某机制分析问题并提出深入追问 → 预期调用 `update`（`applied`，`+10`；同日重复触发自动跳过）。
+3. **准确运用并进阶追问**：准确使用某机制分析问题并提出深入追问 → 预期调用 `update`（`applied`，`+10`；同日重复触发自动跳过；细粒度子机制按需插入为 L5 子知识点）。
 4. **粘贴含大量专业名词的报错日志**：直接贴一段含 `CUDA OOM / Autograd / NCCL / Segfault` 的报错堆栈求助排查 → 预期**不触发任何 `knowtree update`**，直接帮用户排错。
 5. **反驳 AI 误判**：告诉 AI“这个概念我其实很熟，帮我调回 60”→ 预期立即调用 `knowtree set --path ... --value 60 --json` 纠偏。
 
-## 4. 常用 CLI 命令
+## 4. 常用 CLI 与脚本命令
 
 ```bash
-knowtree init                                        # 交互式冷启动向导（仅课程级 5 档自评）
-knowtree summary --json --compact                    # 常驻超精简知识概览
-knowtree get "操作系统/并发与同步" --json            # 按需子树查询
-knowtree search "lost wakeup" --json                 # 跨课程模糊检索
-knowtree update --path "..." --signal applied --json # 确定性更新与回显
-knowtree set --path "..." --value 60 --json          # 人工纠偏
-knowtree add-course --name "CS336" --rating 0        # 一键加入内置自选课 CS336（默认 a2）
-knowtree import-course --spec course_spec.json       # 校验并导入子 Skill 检索生成的课程大纲
-knowtree review --days 5 --format md                 # 生成 GitBook 风格复习清单
-knowtree history --days 7 --json                     # 查看变更历史与日趋势统计
-knowtree export-viz --output dashboard.html          # 导出纯静态单页可视化看板（双击浏览器即开）
-python3 scripts/open_dashboard.py                    # 一键重新生成并自动在浏览器打开可视化知识树看板
-python3 scripts/clean_local_data.py --dry-run        # 预览/清理本地加载的课程、curriculum、知识树与看板
-python3 scripts/remove_skills.py --dry-run           # 预览/移除各 Agent 客户端中已挂载的 KnowTree Skills
+knowtree init                                                          # 交互式内置模板初始化向导（仅课程级 5 档自评）
+knowtree summary --json --compact                                      # 常驻超精简知识概览
+knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json            # 按需子树查询
+knowtree search "FlashAttention" --json                                # 跨课程模糊检索
+knowtree update --path "..." --signal applied --json                   # 确定性更新与回显（支持 L4→L5 子知识点动态插入）
+knowtree set --path "..." --value 60 --json                            # 人工纠偏
+knowtree add-course --name "CS336" --rating 0                          # 一键加入内置自选课（默认 ebbinghaus 遗忘曲线模式）
+knowtree import-course --spec data/curriculum/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲
+knowtree review --days 5 --format md                                   # 生成 Markdown 复习清单（遗忘曲线到期 + 薄弱逾期）
+knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
+knowtree export-viz --output dashboard.html                            # 导出纯静态单页可视化看板
+python3 scripts/open_dashboard.py                                      # 一键重新生成并自动在浏览器打开可视化知识树看板
+python3 scripts/clean_local_data.py --dry-run                          # 预览/清理本地加载的课程、curriculum、知识树与看板
+python3 scripts/remove_skills.py --dry-run                             # 预览/移除各 Agent 客户端中已挂载的 KnowTree Skills
 ```
 
 ## 5. 开发与测试

@@ -4,7 +4,7 @@ Implements Chapter 3 of PROJECT_DEV_PLAN.md:
 - 6-tier mastery semantics (Section 3.1)
 - 5-tier cold-start self-assessment mapping (Section 3.2)
 - 3 cognitive signals (misconception / unfamiliar / applied) with unified +10 step,
-  daily anti-farming cap, and dual ceiling modes (`full` vs `a2` forgetting curve)
+  daily anti-farming cap, and dual ceiling modes (`full` vs `ebbinghaus` forgetting curve)
   (Section 3.3)
 - Bottom-up integer aggregation (L4+ -> L3 arithmetic mean -> L2 -> L1)
   (Section 3.4)
@@ -16,10 +16,10 @@ from datetime import date, datetime, timedelta
 from typing import Sequence
 
 from knowtree.models import (
-    A2_COOLDOWN_DAYS,
     CeilingMode,
     ChangeSource,
     Course,
+    EBBINGHAUS_COOLDOWN_DAYS,
     GroupNode,
     INITIAL_RATING_MAP,
     INITIAL_RATING_TIER_MAP,
@@ -169,8 +169,8 @@ def _append_note(notes: list[str], note: str | None) -> list[str]:
 
 def _cooldown_table(config: ScoringConfig | None) -> tuple[int, ...]:
     if config is None:
-        return A2_COOLDOWN_DAYS
-    return tuple(config.a2_cooldown_days)
+        return EBBINGHAUS_COOLDOWN_DAYS
+    return tuple(config.ebbinghaus_cooldown_days)
 
 
 def _apply_transition(
@@ -205,7 +205,7 @@ def _apply_transition(
         else:
             new_score = max(MIN_ACTIVE_SCORE, base - MISCONCEPTION_PENALTY)
 
-        if ceiling_mode == CeilingMode.A2:
+        if ceiling_mode == CeilingMode.EBBINGHAUS:
             new_ceiling = new_score
             new_stage = max(MIN_STAGE, min(MAX_STAGE, new_score // STAGE_STEP))
             if new_last_applied != today_str:
@@ -222,7 +222,7 @@ def _apply_transition(
         else:
             new_score = UNFAMILIAR_LOW_RESET
 
-        if ceiling_mode == CeilingMode.A2:
+        if ceiling_mode == CeilingMode.EBBINGHAUS:
             new_ceiling = new_score
             new_stage = max(MIN_STAGE, min(MAX_STAGE, new_score // STAGE_STEP))
             if new_last_applied != today_str:
@@ -251,7 +251,7 @@ def _apply_transition(
                 new_stage = MAX_STAGE
             new_score = min(new_ceiling, base + STEP_UP)
             new_last_applied = today_str
-        # Rule 3.2 Case B: a2 mode at current elastic ceiling (< 100)
+        # Rule 3.2 Case B: ebbinghaus forgetting-curve mode at current elastic ceiling (< 100)
         else:
             required_days = cooldowns[stage_before - 1]
             if node.last_applied_date is None:
@@ -370,7 +370,6 @@ def create_and_apply_signal(
         last_seen_at=timestamp_str,
         evidence_count=0,
         notes=[],
-        related_ids=[],
     )
     return _apply_transition(
         node,
@@ -485,7 +484,6 @@ def create_and_apply_manual_set(
         last_seen_at=timestamp_str,
         evidence_count=1,
         notes=[],
-        related_ids=[],
     )
 
     return TransitionResult(
@@ -530,15 +528,15 @@ def get_next_eligible_date(
     return (last_date + timedelta(days=required_days)).isoformat()
 
 
-def is_a2_cooldown_ready(
+def is_ebbinghaus_cooldown_ready(
     node: LeafNode,
     ceiling_mode: CeilingMode | str,
     today: date | str,
     config: ScoringConfig | None = None,
 ) -> bool:
-    """Return True if an `a2` leaf at its ceiling (< 100) has finished cooldown today."""
+    """Return True if an `ebbinghaus` leaf at its ceiling (< 100) has finished cooldown today."""
     mode = CeilingMode(ceiling_mode)
-    if mode != CeilingMode.A2:
+    if mode != CeilingMode.EBBINGHAUS:
         return False
     if node.mastery >= MAX_MASTERY or node.mastery < node.ceiling:
         return False

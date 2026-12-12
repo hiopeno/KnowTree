@@ -34,13 +34,11 @@ def _load_init_skills_script() -> ModuleType:
 def _populate_knowtree_dir(base: Path) -> None:
     (base / "courses").mkdir(parents=True, exist_ok=True)
     (base / "curriculum").mkdir(parents=True, exist_ok=True)
-    (base / "specs").mkdir(parents=True, exist_ok=True)
     (base / "config.json").write_text('{"schema_version":"1.0"}\n', encoding="utf-8")
     (base / "changelog.jsonl").write_text("{}\n", encoding="utf-8")
     (base / ".init_state.json").write_text('{"status":"in_progress"}\n', encoding="utf-8")
     (base / "courses" / "cs336.json").write_text("{}\n", encoding="utf-8")
     (base / "curriculum" / "cs336_llm_scratch.json").write_text("{}\n", encoding="utf-8")
-    (base / "specs" / "cs336_spec.json").write_text("{}\n", encoding="utf-8")
     (base / "dashboard.html").write_text("<html></html>", encoding="utf-8")
     # Unrelated user file must NEVER be deleted
     (base / "unrelated_note.txt").write_text("keep me", encoding="utf-8")
@@ -52,7 +50,7 @@ def _sample_spec(
     discipline: str,
     name: str,
     origin: str = "added",
-    ceiling_mode: str = "a2",
+    ceiling_mode: str = "ebbinghaus",
     initial_rating: int = 0,
     bad_concept: bool = False,
 ) -> dict[str, Any]:
@@ -128,7 +126,6 @@ def test_clean_local_data_dry_run_keep_config_and_full_clean(tmp_path: Path) -> 
     assert not (fake_home_data / "courses").exists()
     assert not (fake_home_data / "curriculum").exists()
     assert not (fake_home_data / "changelog.jsonl").exists()
-    assert not (fake_home_data / "specs").exists()
     assert not (fake_home_data / "dashboard.html").exists()
     assert (fake_workspace / "data" / "courses" / "cs336.json").exists()
 
@@ -174,7 +171,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
                 "discipline": "计算机系统",
                 "name": "MIT 6.S081",
                 "origin": "added",
-                "ceiling_mode": "a2",
+                "ceiling_mode": "ebbinghaus",
                 "initial_rating": 30,
                 "sources": ["https://pdos.csail.mit.edu/6.828/"],
                 "modules": [
@@ -257,11 +254,11 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert courses["math_linear_algebra"].ceiling_mode == CeilingMode.FULL
     assert courses["math_linear_algebra"].initial_rating == 60
     assert courses["cs336_llm_scratch"].origin == CourseOrigin.ADDED
-    assert courses["cs336_llm_scratch"].ceiling_mode == CeilingMode.A2
+    assert courses["cs336_llm_scratch"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["cs336_llm_scratch"].initial_rating == 10
-    assert courses["learn_claude_code"].ceiling_mode == CeilingMode.A2
+    assert courses["learn_claude_code"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["learn_claude_code"].initial_rating == 0
-    assert courses["cmu_11768_ai_agents"].ceiling_mode == CeilingMode.A2
+    assert courses["cmu_11768_ai_agents"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["cmu_11768_ai_agents"].initial_rating == 0
     assert courses["mit_6s081"].initial_rating == 30
 
@@ -293,18 +290,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "线性代数" in status_text
     assert "CS336" in status_text
 
-    # 4. --uninstall removes Skills WITHOUT touching ~/.knowtree learning data
-    out.clear()
-    code = mod.main(
-        ["--uninstall", "--target", "all"],
-        home_dir=fake_home,
-        output_fn=out.append,
-    )
-    assert code == 0
-    assert not (fake_home / ".agents" / "skills" / "knowtree-learning").is_symlink()
-    assert store.is_initialized() is True
-
-    # 5. Interactive onboarding (builtin) rejecting 100/精通 cleanly
+    # 4. Interactive onboarding (builtin) rejecting 100/精通 cleanly
     interactive_data = tmp_path / "interactive_kt"
     answers = [
         "研究生一年级",  # education
@@ -443,7 +429,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
                 discipline="大模型与系统前沿",
                 name="CS336",
                 origin="added",
-                ceiling_mode="a2",
+                ceiling_mode="ebbinghaus",
                 initial_rating=0,
             )
             return 0, "```json\n" + json.dumps(spec, ensure_ascii=False) + "\n```", ""
@@ -504,7 +490,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
     courses = {c.name: c for c in store.list_courses()}
     assert set(courses.keys()) == {"线性代数", "CS336", "概率论与数理统计"}
     assert courses["线性代数"].ceiling_mode == CeilingMode.FULL
-    assert courses["CS336"].ceiling_mode == CeilingMode.A2
+    assert courses["CS336"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["概率论与数理统计"].origin == CourseOrigin.COLD_START
     assert courses["概率论与数理统计"].initial_rating == 30
 
@@ -612,7 +598,7 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
             discipline="大模型与系统前沿",
             name="CS336",
             origin="added",
-            ceiling_mode="a2",
+            ceiling_mode="ebbinghaus",
             initial_rating=10,
         )
         spec_path.parent.mkdir(parents=True, exist_ok=True)
@@ -653,7 +639,7 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
     data_dir = tmp_path / "reconcile_kt"
 
     # Simulate a half-finished run where CS336's spec file was written right before a crash
-    spec_file = data_dir / "specs" / "cs336_llm_scratch_spec.json"
+    spec_file = data_dir / "curriculum" / "cs336_llm_scratch.json"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
     spec_file.write_text(
         json.dumps(
@@ -662,7 +648,7 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
                 discipline="大模型与系统前沿",
                 name="CS336",
                 origin="added",
-                ceiling_mode="a2",
+                ceiling_mode="ebbinghaus",
                 initial_rating=30,
             ),
             ensure_ascii=False,
@@ -696,7 +682,7 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
                 "name": "CS336",
                 "course_id": "cs336_llm_scratch",
                 "origin": "added",
-                "ceiling_mode": "a2",
+                "ceiling_mode": "ebbinghaus",
                 "initial_rating": 30,
                 "source_kind": "agent",
                 "template_id": "cs336_llm_scratch",
