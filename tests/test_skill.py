@@ -123,6 +123,7 @@ class TestSkillDocumentContract:
 
         for token in (
             "LLM Researches & Structures, Python Validates & Persists",
+            "Recency First",
             "knowtree import-course",
             "Conceptual, NEVER Chronological",
             "Discipline Reuse",
@@ -130,7 +131,7 @@ class TestSkillDocumentContract:
             "grounding-api-redirect",
             "ERR_CONFIG_NOT_FOUND",
             "正在/准备新学的课",
-            "knowtree_<course_id>_spec.json",
+            "data/curriculum/<course_id>.json",
             "MECE",
             "Week 1",
             "Lecture 3",

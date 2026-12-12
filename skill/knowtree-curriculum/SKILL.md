@@ -21,14 +21,15 @@ description: >-
    - If `ERR_CONFIG_NOT_FOUND` is returned (brand-new data directory), you may proceed directly—`knowtree import-course` automatically bootstraps a valid `config.json` (or ask the user to run `knowtree init` if they want to fill their profile first).
 2. If the requested course matches a built-in template, you can either run `knowtree add-course --name "<课程名>" --rating <0|10|30|60|90> --json` directly OR research/customize it via Steps 2–5 below.
 
-## Step 2: Authoritative Multi-Source Web Research
+## Step 2: Authoritative Multi-Source Web Research (Latest Offering First)
 
-Search the web for the requested course's official structure following this **strict source priority**:
-1. **Official course homepage / Syllabus / official GitHub repo** (e.g., `cs336.stanford.edu`, `ocw.mit.edu`, `pdos.csail.mit.edu`).
-2. **Authoritative textbook Table of Contents** (e.g., Strang / Axler for Linear Algebra, OSTEP for OS).
-3. **High-signal lecture slides, university notes, or well-structured engineering blogs**.
+Search the web for the requested course's official structure following this **strict source & recency priority**:
+1. **Recency First (Mandatory)**: Always explicitly search for the **latest available semester/year offering or newest textbook edition** first (e.g., query with the current year such as `<course> 2026 syllabus`, `<course> spring 2026` / `fall 2026`, `<course> latest`, or the official GitHub org such as `stanford-cs336`). Do **NOT** stop at an outdated 2024/2025 archive if a newer offering (such as CS336 Spring 2026) is published. Fall back to an earlier term only after verifying no newer syllabus exists.
+2. **Official course homepage / latest-term Syllabus / official GitHub repo** (e.g., `cs336.stanford.edu`, `stanford-cs336.github.io`, `ocw.mit.edu`, `pdos.csail.mit.edu`).
+3. **Authoritative textbook Table of Contents** (e.g., Strang / Axler for Linear Algebra, OSTEP for OS).
+4. **High-signal lecture slides, university notes, or well-structured engineering blogs**.
 
-Collect **1–3 canonical original `https://...` URLs** into `sources` (NEVER paste search-engine redirect links like `grounding-api-redirect`). Never fabricate modules or concepts unsupported by retrieved sources.
+Collect **1–3 canonical original `https://...` URLs** (preferring the latest-term official page) into `sources` (NEVER paste search-engine redirect links like `grounding-api-redirect`). Never fabricate modules or concepts unsupported by retrieved sources.
 
 ## Step 3: Anti-Drift Tree Structuring Rules (Mandatory Guardrails)
 
@@ -48,12 +49,12 @@ Before importing, present a **concise Markdown tree preview** (L3 modules + L4 c
    - `0` 没有印象｜`10` 略有印象｜`30` 较为了解｜`60` 熟悉｜`90` 掌握
 3. **Learning stage** (do NOT expose raw `a2`/`full` jargon to the user): ask *"这是一门正在/准备新学的课，还是以前已经学过的基础课？"* — map new/active courses to `origin="added", ceiling_mode="a2"`, and already-completed foundational courses to `origin="cold_start", ceiling_mode="full"`.
 
-## Step 5: Deterministic Validation & Atomic Import
+## Step 5: Deterministic Validation, Archive & Atomic Import
 
-Once the user confirms, write the spec JSON to a course-specific temp path `/tmp/knowtree_<course_id>_spec.json` (or pipe via `--spec -`) and run:
+Once the user confirms, save the structured curriculum Spec JSON to **`data/curriculum/<course_id>.json`** (inside the KnowTree project workspace, or `~/.knowtree/curriculum/<course_id>.json` when running outside the workspace; ensure the parent directory exists) and run:
 
 ```bash
-knowtree import-course --spec /tmp/knowtree_<course_id>_spec.json --json
+knowtree import-course --spec data/curriculum/<course_id>.json --json
 ```
 
 **Required Spec JSON Schema**:

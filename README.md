@@ -33,9 +33,39 @@ knowtree init
 
 > 默认数据存储于 `~/.knowtree/`（包含 `config.json`、`courses/*.json` 与 `changelog.jsonl`），可通过环境变量 `KNOWTREE_HOME` 或 `--data-dir <path>` 覆盖，建议将 `~/.knowtree/` 作为独立 Git 仓库追踪。
 
-## 2. 将 Skill 挂载到 AI Agent 客户端
+## 2. 一体化初始化（挂载 Skill + 录入用户信息 + Neon High 动态建树 + 断点续传）
 
-Skill 文件位于仓库内的 `skill/knowtree-learning/SKILL.md`。按所用客户端选择以下任一方式挂载（推荐使用软链接 `ln -s`，仓库更新后自动同步）：
+Skill 文件位于仓库内的 `skill/knowtree-learning/SKILL.md` 与 `skill/knowtree-curriculum/SKILL.md`。推荐使用内置一体化初始化脚本一次性完成 **Skill 软链接挂载、用户信息记录、调用 Gemini 4 Neon (High) 配合本地 `knowtree-curriculum` 优先联网检索最新一期/最新年份课程大纲（如 CS336 2026 春季），将结构化大纲归档至 `data/curriculum/<course_id>.json` 并初始化知识树**（实时展示检索/思考进度与总进度条，每个子步骤均原子写入 `<data_dir>/.init_state.json`，意外中断后重跑即可自动断点续传）：
+
+```bash
+# 交互式完整初始化（默认调用 Gemini 4 Neon High + knowtree-curriculum 实时检索最新课程建树）
+python3 scripts/init_skills.py
+
+# 非交互式：动态检索《线性代数》《CS336》与自定义课程，归档到 data/curriculum/ 并导出看板
+python3 scripts/init_skills.py --non-interactive --target all \
+  --education "研究生一年级" --major "计算机科学与技术" \
+  --la-rating 60 --cs336-rating 0 \
+  --course "概率论与数理统计:30:cold_start" \
+  --export-viz dashboard.html
+
+# 若中途因网络/Ctrl+C 意外中断，直接重跑或显式 --resume 从断点继续（已完成课程自动跳过）
+python3 scripts/init_skills.py --resume
+
+# 放弃旧断点并从头重新初始化
+python3 scripts/init_skills.py --restart --force-data
+
+# 离线快速模式（使用本地内置预设模板，不调用大模型）
+python3 scripts/init_skills.py --non-interactive --use-builtin \
+  --la-rating 60 --cs336-rating 0
+
+# 仅挂载 Skills / 查看挂载、大纲归档、断点与知识树状态 / 独立卸载 Skills
+python3 scripts/init_skills.py --skip-data --target all
+python3 scripts/init_skills.py --status
+python3 scripts/remove_skills.py --dry-run
+python3 scripts/remove_skills.py --yes
+```
+
+如需手动挂载，也可按所用客户端执行软链接命令：
 
 ### Antigravity / Codex / 兼容 `.agents/skills` 的客户端
 
@@ -88,7 +118,8 @@ knowtree import-course --spec course_spec.json       # 校验并导入子 Skill 
 knowtree review --days 5 --format md                 # 生成 GitBook 风格复习清单
 knowtree history --days 7 --json                     # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html          # 导出纯静态单页可视化看板（双击浏览器即开）
-python3 scripts/clean_local_data.py --dry-run        # 预览/清理本地加载的课程、知识树与看板
+python3 scripts/clean_local_data.py --dry-run        # 预览/清理本地加载的课程、curriculum、知识树与看板
+python3 scripts/remove_skills.py --dry-run           # 预览/移除各 Agent 客户端中已挂载的 KnowTree Skills
 ```
 
 ## 5. 开发与测试
