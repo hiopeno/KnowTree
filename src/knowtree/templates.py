@@ -1,14 +1,17 @@
-"""Built-in cold-start course and L3 module skeleton templates for KnowTree.
+"""Built-in course templates and anti-drift curriculum spec builder for KnowTree.
 
-Follows Chapter 7 of PROJECT_DEV_PLAN.md:
-- Computer Science & Technology (undergraduate + graduate foundation courses)
-- Frontier research topic templates (LLM Architecture, AI Agents & Agent Harness,
-  Python & Deep Learning Engineering)
-- Extensible helper builders for arbitrary majors and custom courses
+Built-in templates are intentionally minimal and high-signal:
+- Cold-start default (`origin="cold_start", ceiling_mode="full"`):
+  - `线性代数` (`math_linear_algebra`) — 7 L3 modules, 40 L4 leaf concepts
+- Elective / self-selected default (`origin="added", ceiling_mode="a2"`):
+  - `CS336` (`cs336_llm_scratch`, Stanford CS336: Language Modeling from Scratch) —
+    8 L3 modules, 48 L4 leaf concepts
 
-All cold-start courses default to `origin="cold_start"` and `ceiling_mode="full"`
-(ceiling pinned to 100), assigning the single course-level 5-tier self-assessment
-rating uniformly to every preset L3 module.
+All other courses are designed to be researched online by the
+`knowtree-curriculum` sub-skill and imported deterministically via
+`knowtree import-course --spec <file>`. Every preset L4 concept is created
+directly as a `LeafNode` initialized at the course-level 5-tier rating with
+`evidence_count=0` (`is_measured=False`) until touched in real dialogue.
 """
 
 from __future__ import annotations
@@ -16,327 +19,277 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import re
-from typing import Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from knowtree.models import (
     CeilingMode,
     Course,
     CourseOrigin,
+    LeafNode,
+    ModuleNode,
 )
-from knowtree.scoring import resolve_initial_rating
+from knowtree.scoring import initial_ceiling_and_stage, resolve_initial_rating
+
+MAX_SPEC_MODULES: int = 12
+MAX_CONCEPTS_PER_MODULE: int = 12
+MAX_TOTAL_CONCEPTS: int = 100
+MAX_CONCEPT_NAME_LEN: int = 48
+
+_CHRONOLOGICAL_MODULE_RE = re.compile(
+    r"(?:^|\b)(?:week\s*\d+|lecture\s*\d+|lec\s*\d+|assignment\s*\d+|homework\s*\d+|hw\s*\d+|"
+    r"midterm|final\s*exam|guest\s*lecture|course\s*logistics|syllabus)(?:\b|$)|"
+    r"第\s*[0-9一二三四五六七八九十]+\s*[周讲课次]|期中|期末|作业\s*\d+",
+    flags=re.IGNORECASE,
+)
+
+_SAFE_ID_RE = re.compile(r"[^\w]+", flags=re.UNICODE)
+
+
+@dataclass(frozen=True)
+class ModuleTemplate:
+    """Preset L3 core module with canonical L4 leaf concepts."""
+
+    id: str
+    name: str
+    concepts: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class CourseTemplate:
-    """Preset L2 course + L3 core module skeleton."""
+    """Preset L2 course skeleton containing L3 modules and L4 leaf concepts."""
 
     course_id: str
     discipline: str
     name: str
-    modules: tuple[tuple[str, str], ...]
-    is_topic: bool = False
+    modules: tuple[ModuleTemplate, ...]
+    default_origin: CourseOrigin = CourseOrigin.COLD_START
+    default_ceiling_mode: CeilingMode = CeilingMode.FULL
     aliases: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+
+    @property
+    def is_topic(self) -> bool:
+        return self.default_origin == CourseOrigin.ADDED
 
 
-CS_FOUNDATION_TEMPLATES: tuple[CourseTemplate, ...] = (
-    # 1. 数学基础
-    CourseTemplate(
-        course_id="math_high_school",
-        discipline="数学基础",
-        name="高中数学",
-        modules=(
-            ("functions", "函数与导数"),
-            ("sequences", "数列与不等式"),
-            ("trigonometry", "三角函数与向量"),
-            ("analytic_geometry", "解析几何"),
-            ("solid_geometry", "立体几何"),
-            ("combinatorics", "排列组合与概率初步"),
-        ),
+LINEAR_ALGEBRA_TEMPLATE = CourseTemplate(
+    course_id="math_linear_algebra",
+    discipline="数学基础",
+    name="线性代数",
+    default_origin=CourseOrigin.COLD_START,
+    default_ceiling_mode=CeilingMode.FULL,
+    aliases=("线代", "Linear Algebra", "MIT 18.06"),
+    sources=(
+        "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/",
+        "https://linear.axler.net/",
     ),
-    CourseTemplate(
-        course_id="math_calculus",
-        discipline="数学基础",
-        name="高等数学",
-        modules=(
-            ("limits_continuity", "极限与连续"),
-            ("single_var_diff", "一元函数微分学"),
-            ("single_var_int", "一元函数积分学"),
-            ("multivar_diff", "多元函数微分学"),
-            ("multivar_int", "重积分与曲线曲面积分"),
-            ("series", "无穷级数与泰勒展开"),
-            ("ode", "常微分方程"),
+    modules=(
+        ModuleTemplate(
+            id="linear_systems",
+            name="线性方程组与矩阵运算",
+            concepts=(
+                "高斯消元法",
+                "矩阵乘法与分块矩阵",
+                "逆矩阵与初等变换",
+                "行阶梯形与矩阵的秩",
+                "LU 分解",
+                "行列式与几何意义",
+            ),
         ),
-        aliases=("微积分", "Calculus"),
-    ),
-    CourseTemplate(
-        course_id="math_linear_algebra",
-        discipline="数学基础",
-        name="线性代数",
-        modules=(
-            ("matrix_ops", "矩阵运算与行列式"),
-            ("vector_spaces", "向量空间与线性相关性"),
-            ("linear_systems", "线性方程组与秩"),
-            ("eigen", "特征值、特征向量与相似对角化"),
-            ("inner_product", "内积空间与正交化"),
-            ("matrix_decomp", "矩阵分解（SVD/QR/LU）"),
-            ("quadratic_forms", "二次型与正定矩阵"),
+        ModuleTemplate(
+            id="vector_spaces",
+            name="向量空间与基本子空间",
+            concepts=(
+                "向量空间与子空间",
+                "线性无关、基与维数",
+                "列空间与零空间",
+                "行空间与左零空间",
+                "四个基本子空间与秩-零度定理",
+                "线性变换与基变换",
+            ),
         ),
-        aliases=("线代", "Linear Algebra"),
-    ),
-    CourseTemplate(
-        course_id="math_probability",
-        discipline="数学基础",
-        name="概率论与数理统计",
-        modules=(
-            ("prob_basics", "随机事件与条件概率"),
-            ("random_vars", "随机变量与常见分布"),
-            ("expectation_variance", "数字特征与协方差"),
-            ("limit_theorems", "大数定律与中心极限定理"),
-            ("estimation", "参数估计（MLE/MAP）"),
-            ("hypothesis_testing", "假设检验与置信区间"),
-            ("bayesian_stats", "贝叶斯推断基础"),
+        ModuleTemplate(
+            id="orthogonality",
+            name="内积、正交性与最小二乘",
+            concepts=(
+                "内积与向量范数",
+                "正交向量与正交子空间",
+                "正交投影与投影矩阵",
+                "最小二乘法",
+                "Gram-Schmidt 正交化",
+                "QR 分解",
+            ),
         ),
-        aliases=("概率论", "概率统计", "Probability and Statistics"),
-    ),
-    CourseTemplate(
-        course_id="math_discrete",
-        discipline="数学基础",
-        name="离散数学",
-        modules=(
-            ("logic", "命题逻辑与谓词逻辑"),
-            ("set_relation", "集合、关系与函数"),
-            ("combinatorics", "组合计数与递推关系"),
-            ("graph_theory", "图论基础与树"),
-            ("algebraic_structures", "代数结构（群环域）"),
-            ("number_theory", "初等数论与模运算"),
+        ModuleTemplate(
+            id="eigen",
+            name="特征值与特征向量",
+            concepts=(
+                "特征值与特征向量",
+                "特征多项式与迹/行列式关系",
+                "矩阵相似与对角化",
+                "实对称矩阵与谱定理",
+                "幂迭代与马尔可夫矩阵",
+                "矩阵指数与微分方程应用",
+            ),
         ),
-        aliases=("Discrete Mathematics",),
-    ),
-    # 2. 语言与通识
-    CourseTemplate(
-        course_id="lang_academic_english",
-        discipline="语言与通识",
-        name="学术英语阅读与写作",
-        modules=(
-            ("core_grammar", "英语核心语法与长难句分析"),
-            ("academic_vocab", "计算机与科研核心词汇"),
-            ("paper_reading", "顶会论文精读与速读"),
-            ("paper_writing", "英文科技论文写作结构"),
-            ("rebuttal_review", "审稿意见理解与 Rebuttal 写作"),
-            ("tech_communication", "技术文档与英文口头表达"),
+        ModuleTemplate(
+            id="svd_decomp",
+            name="奇异值分解与矩阵分解",
+            concepts=(
+                "奇异值分解（SVD）",
+                "低秩近似与 Eckart-Young 定理",
+                "主成分分析（PCA）",
+                "伪逆（Moore-Penrose）",
+                "矩阵条件数与数值稳定性",
+                "Cholesky 分解",
+            ),
         ),
-        aliases=("高中英语", "学术英语", "英语", "Academic English"),
-    ),
-    # 3. 计算机核心专业课
-    CourseTemplate(
-        course_id="cs_ds",
-        discipline="计算机核心专业课",
-        name="数据结构与算法",
-        modules=(
-            ("complexity", "时间与空间复杂度分析"),
-            ("linear_structures", "线性表、栈、队列与哈希表"),
-            ("trees_heaps", "树、二叉树与堆"),
-            ("graphs", "图遍历、最短路与最小生成树"),
-            ("sorting_searching", "排序与二分查找"),
-            ("dynamic_programming", "动态规划"),
-            ("greedy_backtracking", "贪心、分治与回溯"),
-            ("string_advanced", "字符串匹配与高级数据结构"),
+        ModuleTemplate(
+            id="positive_definite",
+            name="二次型与正定矩阵",
+            concepts=(
+                "二次型与对称矩阵表示",
+                "正定与半正定矩阵判定",
+                "惯性定理与合同变换",
+                "瑞利商（Rayleigh Quotient）",
+                "海森矩阵与凸优化联系",
+            ),
         ),
-        aliases=("数据结构", "算法", "Data Structures and Algorithms"),
-    ),
-    CourseTemplate(
-        course_id="cs_co",
-        discipline="计算机核心专业课",
-        name="计算机组成原理",
-        modules=(
-            ("data_representation", "数值表示、补码与浮点数"),
-            ("isa", "指令系统（ISA）与寻址方式"),
-            ("cpu_pipeline", "CPU 数据通路与流水线冒险"),
-            ("memory_hierarchy", "存储层次结构与 Cache 一致性"),
-            ("io_bus", "总线、中断与 I/O 系统"),
-            ("parallel_arch", "SIMD、多核与现代处理器微架构"),
+        ModuleTemplate(
+            id="canonical_forms",
+            name="高级线性代数与张量基础",
+            concepts=(
+                "Jordan 标准型",
+                "Cayley-Hamilton 定理",
+                "双线性型与对偶空间",
+                "张量积与高阶张量基础",
+                "矩阵微积分基础",
+            ),
         ),
-        aliases=("计组", "计算机体系结构", "Computer Organization"),
-    ),
-    CourseTemplate(
-        course_id="cs_os",
-        discipline="计算机核心专业课",
-        name="操作系统",
-        modules=(
-            ("process_thread", "进程与线程管理"),
-            ("cpu_scheduling", "CPU 调度算法"),
-            ("concurrency", "并发与同步"),
-            ("deadlock", "死锁预防、避免与检测"),
-            ("virtual_memory", "内存管理与虚拟内存"),
-            ("file_system", "文件系统与磁盘 I/O"),
-            ("linux_kernel_ipc", "系统调用、中断与进程间通信"),
-        ),
-        aliases=("OS", "Operating Systems"),
-    ),
-    CourseTemplate(
-        course_id="cs_net",
-        discipline="计算机核心专业课",
-        name="计算机网络",
-        modules=(
-            ("architecture", "分层体系结构（OSI/TCP-IP）"),
-            ("link_layer", "物理层、数据链路层与以太网"),
-            ("network_layer", "IP 协议、路由算法与 NAT"),
-            ("transport_layer", "TCP 拥塞控制、流量控制与 UDP"),
-            ("application_layer", "HTTP/HTTPS、DNS 与 RPC"),
-            ("network_security", "TLS/SSL 与网络安全基础"),
-        ),
-        aliases=("计网", "Computer Networks"),
-    ),
-    CourseTemplate(
-        course_id="cs_db",
-        discipline="计算机核心专业课",
-        name="数据库系统",
-        modules=(
-            ("relational_model", "关系模型与 SQL 查询优化"),
-            ("storage_index", "存储引擎、B+ 树与 LSM 树索引"),
-            ("transactions", "事务 ACID 与隔离级别"),
-            ("concurrency_control", "并发控制（锁与 MVCC）"),
-            ("recovery_logging", "日志系统（WAL）与故障恢复"),
-            ("distributed_db", "分布式数据库、分片与共识基础"),
-        ),
-        aliases=("数据库", "Database Systems"),
-    ),
-    CourseTemplate(
-        course_id="cs_compiler",
-        discipline="计算机核心专业课",
-        name="编译原理",
-        modules=(
-            ("lexical_analysis", "词法分析与自动机"),
-            ("syntax_analysis", "语法分析（LL/LR）与 AST"),
-            ("semantic_analysis", "语义分析与类型系统"),
-            ("ir_ssa", "中间表示（IR）与 SSA 形式"),
-            ("code_optimization", "代码优化与数据流分析"),
-            ("codegen_runtime", "代码生成、寄存器分配与运行时"),
-        ),
-        aliases=("编译器", "Compilers"),
-    ),
-    # 4. AI 与科学智能基础
-    CourseTemplate(
-        course_id="ai_ml",
-        discipline="AI 与科学智能基础",
-        name="机器学习基础",
-        modules=(
-            ("linear_models", "线性回归、逻辑回归与正则化"),
-            ("generalization", "偏差-方差权衡与交叉验证"),
-            ("svm_kernel", "支持向量机与核方法"),
-            ("trees_ensemble", "决策树与集成学习（Bagging/Boosting）"),
-            ("unsupervised", "聚类、降维与 PCA"),
-            ("probabilistic_ml", "生成模型、EM 算法与概率图模型"),
-        ),
-        aliases=("机器学习", "Machine Learning"),
-    ),
-    CourseTemplate(
-        course_id="ai_dl",
-        discipline="AI 与科学智能基础",
-        name="深度学习基础",
-        modules=(
-            ("mlp_backprop", "多层感知机与反向传播"),
-            ("normalization_init", "权重初始化、归一化与残差连接"),
-            ("cnn_vision", "卷积神经网络与视觉架构"),
-            ("rnn_seq", "序列建模（RNN/LSTM/Seq2Seq）"),
-            ("attention_transformer", "注意力机制与标准 Transformer"),
-            ("generative_models", "生成模型（VAE/GAN/Diffusion）"),
-            ("regularization_training", "训练技巧、学习率调度与泛化"),
-        ),
-        aliases=("深度学习", "Deep Learning"),
-    ),
-    CourseTemplate(
-        course_id="ai_optimization",
-        discipline="AI 与科学智能基础",
-        name="最优化方法",
-        modules=(
-            ("convex_sets_funcs", "凸集、凸函数与凸优化基础"),
-            ("kkt_duality", "拉格朗日对偶与 KKT 条件"),
-            ("first_order", "梯度下降、动量与自适应优化器（Adam/AdamW）"),
-            ("second_order", "牛顿法、拟牛顿法与自然梯度"),
-            ("constrained_opt", "约束优化与投影梯度法"),
-            ("stochastic_nonconvex", "随机优化（SGD）与非凸优化收敛性"),
-        ),
-        aliases=("最优化", "凸优化", "Optimization"),
     ),
 )
 
-FRONTIER_TOPIC_TEMPLATES: tuple[CourseTemplate, ...] = (
-    CourseTemplate(
-        course_id="topic_llm_arch",
-        discipline="前沿科研专题",
-        name="大模型架构",
-        modules=(
-            ("transformer_variants", "Transformer 变体"),
-            ("positional_encoding", "位置编码"),
-            ("attention_kv_cache", "注意力优化与 KV Cache"),
-            ("backprop_numerics", "反向传播与数值稳定性"),
-            ("distributed_training", "分布式训练与显存优化"),
-            ("post_training_alignment", "后训练与对齐"),
-        ),
-        is_topic=True,
-        aliases=("大模型架构（LLM Architecture）", "LLM Architecture", "大模型"),
+CS336_TEMPLATE = CourseTemplate(
+    course_id="cs336_llm_scratch",
+    discipline="大模型与系统前沿",
+    name="CS336",
+    default_origin=CourseOrigin.ADDED,
+    default_ceiling_mode=CeilingMode.A2,
+    aliases=(
+        "Stanford CS336",
+        "CS336: Language Modeling from Scratch",
+        "Language Modeling from Scratch",
+        "cs336",
     ),
-    CourseTemplate(
-        course_id="topic_llm_agents",
-        discipline="前沿科研专题",
-        name="AI Agents 与 Agent Harness",
-        modules=(
-            ("planning_reasoning", "规划与推理（ReAct/CoT）"),
-            ("tools_protocols", "工具调用与协议（MCP/Skills）"),
-            ("memory_state", "记忆与状态管理"),
-            ("multi_turn_resilience", "多轮交互与容错"),
-            ("eval_benchmark", "评估与 Benchmark"),
-            ("sandbox_security", "沙箱与安全控制"),
-        ),
-        is_topic=True,
-        aliases=("Agent Harness", "AI Agents", "Agents"),
+    sources=(
+        "https://cs336.stanford.edu/",
+        "https://github.com/stanford-cs336/lectures",
     ),
-    CourseTemplate(
-        course_id="topic_py_dl_eng",
-        discipline="前沿科研专题",
-        name="Python 与深度学习工程",
-        modules=(
-            ("pytorch_autograd", "PyTorch 底层与 Autograd"),
-            ("cuda_profiling", "CUDA/性能剖析"),
-            ("async_concurrency", "异步与并发"),
-            ("testing_repro", "测试与可复现工程"),
-            ("data_pipeline_io", "数据管线与分布式 I/O"),
-            ("packaging_deployment", "打包环境与工程化部署"),
+    modules=(
+        ModuleTemplate(
+            id="foundations_tokenization",
+            name="基础与分词（Tokenization）",
+            concepts=(
+                "语言建模目标与交叉熵损失",
+                "算力与显存资源估算（FLOPs / Memory Accounting）",
+                "字节级 BPE（Byte-Pair Encoding）",
+                "预分词与正则切分（Pre-tokenization）",
+                "词表大小权衡与压缩率",
+                "Unicode / UTF-8 字节编码边界处理",
+            ),
         ),
-        is_topic=True,
-        aliases=("PyTorch 工程", "深度学习工程", "Python Engineering"),
+        ModuleTemplate(
+            id="transformer_architecture",
+            name="Transformer 核心架构与演进",
+            concepts=(
+                "Pre-Norm 与 RMSNorm",
+                "旋转位置编码（RoPE）",
+                "门控前馈网络（SwiGLU）",
+                "因果自注意力与多头注意力（MHA）",
+                "分组查询注意力（GQA）与多头潜在注意力（MLA）",
+                "混合专家模型（MoE）与路由负载均衡",
+            ),
+        ),
+        ModuleTemplate(
+            id="training_optimization",
+            name="训练动力学与优化器",
+            concepts=(
+                "AdamW 优化器与权重衰减解耦",
+                "学习率调度（Warmup 与 Cosine Decay）",
+                "梯度裁剪与数值稳定性",
+                "混合精度训练（FP16 / BF16 / FP8）",
+                "激活检查点（Activation Checkpointing）",
+                "权重初始化与 μP 参数化",
+            ),
+        ),
+        ModuleTemplate(
+            id="gpu_kernels_triton",
+            name="GPU 硬件、内存层次与 Triton 算子",
+            concepts=(
+                "GPU 架构（SM / Warp / Tensor Core）",
+                "HBM 与 SRAM 内存层次及 Roofline 模型",
+                "算子融合（Operator Fusion）与内存瓶颈",
+                "Triton 编程模型与分块计算（Tiling）",
+                "FlashAttention 在线 Softmax 与 IO 感知分块",
+                "性能剖析与 Benchmarking（Nsight / PyTorch Profiler）",
+            ),
+        ),
+        ModuleTemplate(
+            id="distributed_parallelism",
+            name="分布式训练与并行策略",
+            concepts=(
+                "集合通信原语（AllReduce / AllGather / ReduceScatter）",
+                "数据并行（DDP）",
+                "零冗余优化器（ZeRO-1/2/3 与 FSDP）",
+                "张量并行（Tensor Parallelism）",
+                "流水线并行（Pipeline Parallelism / 1F1B）",
+                "序列并行与上下文并行（SP / CP）",
+            ),
+        ),
+        ModuleTemplate(
+            id="scaling_laws",
+            name="Scaling Laws 与超参预测",
+            concepts=(
+                "Kaplan 与 Chinchilla Scaling Laws",
+                "计算最优分配（D ≈ 20N）与 IsoFLOP 曲线",
+                "损失外推与下游涌现评估",
+                "Batch Size 缩放与临界批大小",
+                "小模型代理实验与超参迁移",
+                "数据受限场景的重复训练规律",
+            ),
+        ),
+        ModuleTemplate(
+            id="data_engineering",
+            name="预训练数据工程与质量治理",
+            concepts=(
+                "Common Crawl 抓取与 HTML 文本抽取",
+                "启发式规则过滤与语言识别",
+                "模型驱动质量分类器（Quality Filtering）",
+                "精确去重与 MinHash LSH 近似去重",
+                "数据配比与多领域混合（Data Mixing）",
+                "去污（Decontamination）与合成数据",
+            ),
+        ),
+        ModuleTemplate(
+            id="inference_alignment",
+            name="推理系统、评测与后训练对齐",
+            concepts=(
+                "Prefill 与 Decode 阶段瓶颈分析",
+                "KV Cache 显存管理与 PagedAttention",
+                "模型量化与投机解码（Speculative Decoding）",
+                "大模型评测体系与基准污染防控",
+                "监督微调（SFT）与指令微调",
+                "偏好对齐与强化学习（RLHF / DPO / PPO / GRPO）",
+            ),
+        ),
     ),
 )
 
-GENERIC_FOUNDATION_TEMPLATES: tuple[CourseTemplate, ...] = (
-    CS_FOUNDATION_TEMPLATES[1],  # 高等数学
-    CS_FOUNDATION_TEMPLATES[2],  # 线性代数
-    CS_FOUNDATION_TEMPLATES[3],  # 概率论与数理统计
-    CS_FOUNDATION_TEMPLATES[5],  # 学术英语阅读与写作
-)
-
+COLD_START_TEMPLATES: tuple[CourseTemplate, ...] = (LINEAR_ALGEBRA_TEMPLATE,)
+ELECTIVE_TEMPLATES: tuple[CourseTemplate, ...] = (CS336_TEMPLATE,)
 ALL_BUILTIN_TEMPLATES: tuple[CourseTemplate, ...] = (
-    CS_FOUNDATION_TEMPLATES + FRONTIER_TOPIC_TEMPLATES
+    COLD_START_TEMPLATES + ELECTIVE_TEMPLATES
 )
-
-_CS_MAJOR_KEYWORDS: tuple[str, ...] = (
-    "计算机",
-    "软件",
-    "人工智能",
-    "数据科学",
-    "智能科学",
-    "网络空间",
-    "电子信息",
-    "computer",
-    "cs",
-    "software",
-    "ai",
-    "machine learning",
-    "data science",
-)
-
-_SAFE_ID_RE = re.compile(r"[^\w]+", flags=re.UNICODE)
 
 
 def slugify_id(text: str, prefix: str = "node") -> str:
@@ -364,25 +317,31 @@ def _normalize_lookup(text: str) -> str:
 
 
 def get_builtin_course_templates() -> list[CourseTemplate]:
-    """Return all built-in course and frontier topic templates."""
+    """Return all built-in templates (cold-start + elective)."""
     return list(ALL_BUILTIN_TEMPLATES)
 
 
+def get_cold_start_templates() -> list[CourseTemplate]:
+    """Return default cold-start course templates (`线性代数`)."""
+    return list(COLD_START_TEMPLATES)
+
+
+def get_elective_templates() -> list[CourseTemplate]:
+    """Return default self-selected/elective course templates (`CS336`)."""
+    return list(ELECTIVE_TEMPLATES)
+
+
 def get_focus_topic_templates() -> list[CourseTemplate]:
-    """Return built-in frontier research topic templates."""
-    return list(FRONTIER_TOPIC_TEMPLATES)
+    """Alias for default self-selected/elective templates."""
+    return list(ELECTIVE_TEMPLATES)
 
 
 def get_major_templates(
-    major: str,
+    major: str = "",
     focus_topics: Sequence[str] | None = None,
 ) -> list[CourseTemplate]:
-    """Return recommended cold-start course templates for a user's major and focus topics."""
-    normalized_major = _normalize_lookup(major)
-    is_cs_like = any(keyword in normalized_major for keyword in _CS_MAJOR_KEYWORDS)
-    selected: list[CourseTemplate] = list(
-        CS_FOUNDATION_TEMPLATES if is_cs_like else GENERIC_FOUNDATION_TEMPLATES
-    )
+    """Return default cold-start course templates plus any explicitly requested electives."""
+    selected: list[CourseTemplate] = list(COLD_START_TEMPLATES)
     seen_ids = {tpl.course_id for tpl in selected}
 
     for topic in focus_topics or ():
@@ -408,21 +367,113 @@ def find_template(query: str) -> CourseTemplate | None:
     return None
 
 
+def _build_preset_leaf(
+    leaf_id: str,
+    name: str,
+    *,
+    initial_rating: int,
+    ceiling_mode: CeilingMode,
+) -> LeafNode:
+    ceiling, stage = initial_ceiling_and_stage(initial_rating, ceiling_mode)
+    return LeafNode(
+        id=leaf_id,
+        name=name,
+        mastery=initial_rating,
+        ceiling=ceiling,
+        stage=stage,
+        last_applied_date=None,
+        last_seen_at=None,
+        evidence_count=0,
+        notes=[],
+        related_ids=[],
+    )
+
+
+def build_course_from_template(
+    template: CourseTemplate,
+    initial_rating: int | str,
+    *,
+    origin: CourseOrigin | str | None = None,
+    ceiling_mode: CeilingMode | str | None = None,
+) -> Course:
+    """Instantiate a Course from a template, directly creating all preset L4 LeafNodes."""
+    rating = resolve_initial_rating(initial_rating)
+    resolved_origin = (
+        CourseOrigin(origin) if origin is not None else template.default_origin
+    )
+    resolved_mode = (
+        CeilingMode(ceiling_mode)
+        if ceiling_mode is not None
+        else (
+            CeilingMode.FULL
+            if resolved_origin == CourseOrigin.COLD_START
+            else template.default_ceiling_mode
+        )
+    )
+
+    modules: list[ModuleNode] = []
+    for mod_tpl in template.modules:
+        used_leaf_ids: set[str] = set()
+        leaves: list[LeafNode] = []
+        for concept in mod_tpl.concepts:
+            leaf_id = make_unique_id(slugify_id(concept, prefix="leaf"), used_leaf_ids)
+            used_leaf_ids.add(leaf_id)
+            leaves.append(
+                _build_preset_leaf(
+                    leaf_id,
+                    concept,
+                    initial_rating=rating,
+                    ceiling_mode=resolved_mode,
+                )
+            )
+        modules.append(
+            ModuleNode(
+                id=mod_tpl.id,
+                name=mod_tpl.name,
+                prior=rating,
+                computed_mastery=rating,
+                children=leaves,
+            )
+        )
+
+    return Course(
+        course_id=template.course_id,
+        discipline=template.discipline,
+        name=template.name,
+        origin=resolved_origin,
+        ceiling_mode=resolved_mode,
+        initial_rating=rating,
+        computed_mastery=rating,
+        modules=modules,
+        sources=list(template.sources),
+    )
+
+
 def build_cold_start_course(
     template: CourseTemplate,
     initial_rating: int | str,
 ) -> Course:
-    """Instantiate a cold-start Course from a template with uniform course-level rating.
+    """Instantiate a cold-start Course (`origin='cold_start', ceiling_mode='full'`)."""
+    return build_course_from_template(
+        template,
+        initial_rating,
+        origin=CourseOrigin.COLD_START,
+        ceiling_mode=CeilingMode.FULL,
+    )
 
-    Enforces `origin="cold_start"` and `ceiling_mode="full"` (ceiling pinned to 100).
-    """
-    rating = resolve_initial_rating(initial_rating)
-    return Course.create_cold_start(
-        course_id=template.course_id,
-        discipline=template.discipline,
-        name=template.name,
-        initial_rating=rating,
-        module_specs=template.modules,
+
+def build_elective_course(
+    template: CourseTemplate,
+    initial_rating: int | str,
+    *,
+    ceiling_mode: CeilingMode | str = CeilingMode.A2,
+) -> Course:
+    """Instantiate an elective/added Course (`origin='added', ceiling_mode='a2'`)."""
+    return build_course_from_template(
+        template,
+        initial_rating,
+        origin=CourseOrigin.ADDED,
+        ceiling_mode=ceiling_mode,
     )
 
 
@@ -431,12 +482,13 @@ def build_custom_course(
     discipline: str,
     name: str,
     initial_rating: int | str,
-    modules: Sequence[str | tuple[str, str]],
+    modules: Sequence[str | tuple[str, str] | Mapping[str, Any]],
     course_id: str | None = None,
     origin: CourseOrigin | str = CourseOrigin.ADDED,
     ceiling_mode: CeilingMode | str | None = None,
+    sources: Sequence[str] = (),
 ) -> Course:
-    """Build a custom Course from module names or `(id, name)` specs.
+    """Build a custom Course from module names, `(id, name)` specs, or `{id, name, concepts}` dicts.
 
     Defaults to `ceiling_mode="full"` when `origin="cold_start"` and
     `ceiling_mode="a2"` when `origin="added"`.
@@ -459,9 +511,18 @@ def build_custom_course(
     )
 
     used_mod_ids: set[str] = set()
-    module_specs: list[tuple[str, str]] = []
+    built_modules: list[ModuleNode] = []
     for item in modules:
-        if isinstance(item, tuple):
+        concepts: Sequence[str] = ()
+        if isinstance(item, Mapping):
+            mod_name = str(item["name"]).strip()
+            raw_id = str(item.get("id", "")).strip()
+            concepts = [str(c).strip() for c in item.get("concepts", [])]
+            mod_id = make_unique_id(
+                raw_id or slugify_id(mod_name, prefix="mod"),
+                used_mod_ids,
+            )
+        elif isinstance(item, tuple):
             raw_id, mod_name = item
             mod_name = mod_name.strip()
             mod_id = make_unique_id(
@@ -471,29 +532,36 @@ def build_custom_course(
         else:
             mod_name = str(item).strip()
             mod_id = make_unique_id(slugify_id(mod_name, prefix="mod"), used_mod_ids)
+
         if not mod_name:
             raise ValueError("Module name must be non-empty")
         used_mod_ids.add(mod_id)
-        module_specs.append((mod_id, mod_name))
 
-    if resolved_origin == CourseOrigin.COLD_START and resolved_mode == CeilingMode.FULL:
-        return Course.create_cold_start(
-            course_id=resolved_course_id,
-            discipline=discipline.strip(),
-            name=name.strip(),
-            initial_rating=rating,
-            module_specs=module_specs,
+        used_leaf_ids: set[str] = set()
+        leaves: list[LeafNode] = []
+        for concept in concepts:
+            if not concept:
+                raise ValueError(f"Empty concept under module {mod_name!r}")
+            leaf_id = make_unique_id(slugify_id(concept, prefix="leaf"), used_leaf_ids)
+            used_leaf_ids.add(leaf_id)
+            leaves.append(
+                _build_preset_leaf(
+                    leaf_id,
+                    concept,
+                    initial_rating=rating,
+                    ceiling_mode=resolved_mode,
+                )
+            )
+
+        built_modules.append(
+            ModuleNode(
+                id=mod_id,
+                name=mod_name,
+                prior=rating,
+                computed_mastery=rating,
+                children=leaves,
+            )
         )
-    if resolved_origin == CourseOrigin.ADDED:
-        return Course.create_added(
-            course_id=resolved_course_id,
-            discipline=discipline.strip(),
-            name=name.strip(),
-            initial_rating=rating,
-            module_specs=module_specs,
-            ceiling_mode=resolved_mode,
-        )
-    from knowtree.models import ModuleNode
 
     return Course(
         course_id=resolved_course_id,
@@ -503,10 +571,155 @@ def build_custom_course(
         ceiling_mode=resolved_mode,
         initial_rating=rating,
         computed_mastery=rating,
-        modules=[
-            ModuleNode.from_prior(id=mod_id, name=mod_name, prior=rating)
-            for mod_id, mod_name in module_specs
-        ],
+        modules=built_modules,
+        sources=list(sources),
+    )
+
+
+def validate_and_build_course_spec(
+    spec: Mapping[str, Any],
+    *,
+    rating_override: int | str | None = None,
+    origin_override: CourseOrigin | str | None = None,
+    ceiling_mode_override: CeilingMode | str | None = None,
+) -> Course:
+    """Strictly validate a web-researched course curriculum spec and build a Course.
+
+    Anti-drift guardrails enforced deterministically in Python:
+    - 1..12 conceptual L3 modules (rejects chronological Week/Lecture/Assignment names)
+    - 1..12 atomic L4 concepts per module, <= 100 concepts per course, <= 48 chars each
+    - Cross-module MECE deduplication (no duplicate concept names across modules)
+    - Course-level 5-tier rating only (0/10/30/60/90; rejects 100/精通)
+    """
+    if not isinstance(spec, Mapping):
+        raise ValueError("Course spec must be a JSON object")
+
+    name = str(spec.get("name", "")).strip()
+    discipline = str(spec.get("discipline", "")).strip()
+    if not name:
+        raise ValueError("Course spec requires non-empty 'name'")
+    if not discipline:
+        raise ValueError("Course spec requires non-empty 'discipline'")
+
+    raw_rating = (
+        rating_override
+        if rating_override is not None
+        else spec.get("initial_rating", spec.get("rating"))
+    )
+    if raw_rating is None:
+        raise ValueError("Course spec requires 'initial_rating' (0/10/30/60/90)")
+    rating = resolve_initial_rating(raw_rating)
+
+    raw_origin = (
+        origin_override
+        if origin_override is not None
+        else spec.get("origin", CourseOrigin.ADDED.value)
+    )
+    origin = CourseOrigin(raw_origin)
+
+    raw_mode = (
+        ceiling_mode_override
+        if ceiling_mode_override is not None
+        else spec.get(
+            "ceiling_mode",
+            CeilingMode.FULL.value
+            if origin == CourseOrigin.COLD_START
+            else CeilingMode.A2.value,
+        )
+    )
+    ceiling_mode = CeilingMode(raw_mode)
+
+    raw_modules = spec.get("modules")
+    if not isinstance(raw_modules, list) or not raw_modules:
+        raise ValueError("Course spec requires a non-empty 'modules' list")
+    if len(raw_modules) > MAX_SPEC_MODULES:
+        raise ValueError(
+            f"Too many L3 modules ({len(raw_modules)} > {MAX_SPEC_MODULES}); "
+            "consolidate into 5~10 conceptual themes"
+        )
+
+    seen_module_names: set[str] = set()
+    seen_concepts: dict[str, str] = {}
+    total_concepts = 0
+    normalized_modules: list[dict[str, Any]] = []
+
+    for idx, mod in enumerate(raw_modules):
+        if not isinstance(mod, Mapping):
+            raise ValueError(f"modules[{idx}] must be an object with 'name' and 'concepts'")
+        mod_name = str(mod.get("name", "")).strip()
+        if not mod_name:
+            raise ValueError(f"modules[{idx}] missing non-empty 'name'")
+        if _CHRONOLOGICAL_MODULE_RE.search(mod_name):
+            raise ValueError(
+                f"Module name {mod_name!r} looks chronological/administrative "
+                "(e.g. Week/Lecture/Assignment). Reorganize by conceptual theme."
+            )
+        mod_key = _normalize_lookup(mod_name)
+        if mod_key in seen_module_names:
+            raise ValueError(f"Duplicate L3 module name: {mod_name!r}")
+        seen_module_names.add(mod_key)
+
+        raw_concepts = mod.get("concepts")
+        if not isinstance(raw_concepts, list) or not raw_concepts:
+            raise ValueError(f"Module {mod_name!r} must include a non-empty 'concepts' list")
+        if len(raw_concepts) > MAX_CONCEPTS_PER_MODULE:
+            raise ValueError(
+                f"Module {mod_name!r} has {len(raw_concepts)} concepts "
+                f"(max {MAX_CONCEPTS_PER_MODULE}); keep 4~8 atomic core concepts per module"
+            )
+
+        clean_concepts: list[str] = []
+        for concept in raw_concepts:
+            c_name = " ".join(str(concept).strip().split())
+            if not c_name:
+                raise ValueError(f"Empty concept in module {mod_name!r}")
+            if "/" in c_name:
+                raise ValueError(
+                    f"Concept {c_name!r} in module {mod_name!r} cannot contain '/'"
+                )
+            if len(c_name) > MAX_CONCEPT_NAME_LEN:
+                raise ValueError(
+                    f"Concept {c_name!r} exceeds {MAX_CONCEPT_NAME_LEN} chars; "
+                    "use concise atomic terminology instead of full sentences"
+                )
+            c_key = _normalize_lookup(c_name)
+            if c_key in seen_concepts:
+                raise ValueError(
+                    f"Duplicate concept {c_name!r} across modules "
+                    f"({seen_concepts[c_key]!r} vs {mod_name!r}); keep concepts MECE"
+                )
+            seen_concepts[c_key] = mod_name
+            clean_concepts.append(c_name)
+            total_concepts += 1
+
+        normalized_modules.append(
+            {
+                "id": str(mod.get("id", "")).strip(),
+                "name": mod_name,
+                "concepts": clean_concepts,
+            }
+        )
+
+    if total_concepts > MAX_TOTAL_CONCEPTS:
+        raise ValueError(
+            f"Course has {total_concepts} concepts (max {MAX_TOTAL_CONCEPTS}); "
+            "trim to 25~65 high-signal core concepts"
+        )
+
+    raw_sources = spec.get("sources", [])
+    if not isinstance(raw_sources, list):
+        raise ValueError("'sources' must be a list of URLs or references")
+    sources = [str(s).strip() for s in raw_sources if str(s).strip()]
+
+    return build_custom_course(
+        course_id=spec.get("course_id"),
+        discipline=discipline,
+        name=name,
+        initial_rating=rating,
+        modules=normalized_modules,
+        origin=origin,
+        ceiling_mode=ceiling_mode,
+        sources=sources,
     )
 
 

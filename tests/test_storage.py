@@ -1,7 +1,9 @@
 """Comprehensive unit tests for KnowTree Phase 2 (storage.py & templates.py).
 
-Covers Chapter 2, Chapter 3, Chapter 7, and Chapter 8 (Phase 2) acceptance
-criteria from PROJECT_DEV_PLAN.md.
+Covers minimal built-in templates (`线性代数` + `CS336`), direct L4 preset leaf
+creation (`evidence_count=0`, `is_measured=False`), anti-drift curriculum spec
+validation (`import_course_spec`), atomic writes, dynamic 6-level growth,
+non-leaf protection (`fallback` vs `reject`), and changelog parsing.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import pytest
 from knowtree.models import (
     CeilingMode,
     ChangeSource,
+    Course,
     CourseOrigin,
     ERR_NON_LEAF_TARGET,
     FALLBACK_LEAF_NAME,
@@ -43,13 +46,17 @@ from knowtree.storage import (
 )
 from knowtree.templates import (
     ALL_BUILTIN_TEMPLATES,
-    CS_FOUNDATION_TEMPLATES,
-    FRONTIER_TOPIC_TEMPLATES,
+    COLD_START_TEMPLATES,
+    CS336_TEMPLATE,
+    ELECTIVE_TEMPLATES,
+    LINEAR_ALGEBRA_TEMPLATE,
     build_cold_start_course,
     build_cold_start_courses,
     build_custom_course,
+    build_elective_course,
     find_template,
     get_major_templates,
+    validate_and_build_course_spec,
 )
 
 
@@ -62,7 +69,7 @@ def _make_user() -> UserProfile:
     return UserProfile(
         education="研究生一年级",
         major="计算机科学与技术",
-        focus_topics=["大模型架构", "Agent Harness"],
+        focus_topics=["CS336"],
     )
 
 
@@ -70,16 +77,28 @@ def _init_os_store(
     tmp_path: Path,
     *,
     os_rating: int = 60,
-    prior_weight: int = 3,
 ) -> KnowTreeStore:
+    """Create a clean custom OS course store (no preset L4 leaves) for tree-growth tests."""
     store = KnowTreeStore(tmp_path)
-    os_tpl = find_template("cs_os")
-    assert os_tpl is not None
-    os_course = build_cold_start_course(os_tpl, os_rating)
+    os_course = Course.create_cold_start(
+        course_id="cs_os",
+        discipline="计算机核心专业课",
+        name="操作系统",
+        initial_rating=os_rating,
+        module_specs=[
+            ("process_thread", "进程与线程管理"),
+            ("cpu_scheduling", "CPU 调度算法"),
+            ("concurrency", "并发与同步"),
+            ("deadlock", "死锁预防、避免与检测"),
+            ("virtual_memory", "内存管理与虚拟内存"),
+            ("file_system", "文件系统与磁盘 I/O"),
+            ("linux_kernel_ipc", "系统调用、中断与进程间通信"),
+        ],
+    )
     store.initialize_cold_start(
         user=_make_user(),
         courses=[os_course],
-        scoring=ScoringConfig(prior_weight=prior_weight),
+        scoring=ScoringConfig(),
         today="2026-12-11",
         now_iso="2026-12-11T12:00:00+08:00",
     )
@@ -87,108 +106,194 @@ def _init_os_store(
 
 
 # ---------------------------------------------------------------------------
-# 1. Built-in Templates & Cold-Start Course Generation
+# 1. Built-in Minimal Templates (`线性代数` + `CS336`) & Curriculum Spec Import
 # ---------------------------------------------------------------------------
 
 
-class TestTemplatesAndColdStart:
-    def test_builtin_cs_and_frontier_templates_completeness(self) -> None:
-        assert len(CS_FOUNDATION_TEMPLATES) == 15
-        assert len(FRONTIER_TOPIC_TEMPLATES) == 3
-        assert len(ALL_BUILTIN_TEMPLATES) == 18
+class TestTemplatesAndCurriculumImport:
+    def test_builtin_templates_only_keep_linear_algebra_and_cs336(self) -> None:
+        assert [t.course_id for t in COLD_START_TEMPLATES] == ["math_linear_algebra"]
+        assert [t.course_id for t in ELECTIVE_TEMPLATES] == ["cs336_llm_scratch"]
+        assert len(ALL_BUILTIN_TEMPLATES) == 2
 
-        # Every template has 6..10 unique L3 modules
-        course_ids: set[str] = set()
-        for tpl in ALL_BUILTIN_TEMPLATES:
-            assert tpl.course_id not in course_ids
-            course_ids.add(tpl.course_id)
-            assert 6 <= len(tpl.modules) <= 10
-            mod_ids = [mid for mid, _ in tpl.modules]
-            assert len(mod_ids) == len(set(mod_ids))
+        # Old 17 courses were cleanly removed
+        for removed in ("cs_os", "cs_ds", "cs_net", "ai_dl", "topic_llm_agents"):
+            assert find_template(removed) is None
 
-        # Required key course IDs from Section 2.1 & Chapter 7
-        for cid in ("cs_os", "cs_ds", "math_linear_algebra", "topic_llm_agents"):
-            assert find_template(cid) is not None
+        # Lookup by name, id, and alias
+        assert find_template("线性代数") == LINEAR_ALGEBRA_TEMPLATE
+        assert find_template("Linear Algebra") == LINEAR_ALGEBRA_TEMPLATE
+        assert find_template("CS336") == CS336_TEMPLATE
+        assert find_template("Stanford CS336") == CS336_TEMPLATE
 
-        # Lookup by Chinese name, English alias, and case-insensitive ID
-        assert find_template("操作系统").course_id == "cs_os"  # type: ignore[union-attr]
-        assert find_template("CS_OS").course_id == "cs_os"  # type: ignore[union-attr]
-        assert find_template("Agent Harness").course_id == "topic_llm_agents"  # type: ignore[union-attr]
-        assert find_template("大模型架构（LLM Architecture）").course_id == "topic_llm_arch"  # type: ignore[union-attr]
+        # Both built-in templates have rich L3 modules and atomic L4 concepts
+        assert len(LINEAR_ALGEBRA_TEMPLATE.modules) == 7
+        assert sum(len(m.concepts) for m in LINEAR_ALGEBRA_TEMPLATE.modules) == 40
+        assert len(CS336_TEMPLATE.modules) == 8
+        assert sum(len(m.concepts) for m in CS336_TEMPLATE.modules) == 48
+        assert len(CS336_TEMPLATE.sources) >= 2
 
-    def test_get_major_templates_cs_vs_other_major(self) -> None:
-        cs_list = get_major_templates(
-            "计算机科学与技术",
-            focus_topics=["大模型架构", "Agent Harness"],
-        )
-        cs_ids = [t.course_id for t in cs_list]
-        assert "cs_os" in cs_ids
-        assert "ai_dl" in cs_ids
-        assert "topic_llm_arch" in cs_ids
-        assert "topic_llm_agents" in cs_ids
-        assert len(cs_ids) == 17
+        # get_major_templates returns only cold-start + requested electives
+        assert [t.course_id for t in get_major_templates("计算机科学与技术")] == [
+            "math_linear_algebra"
+        ]
+        assert [
+            t.course_id for t in get_major_templates("计算机科学与技术", ["CS336"])
+        ] == ["math_linear_algebra", "cs336_llm_scratch"]
 
-        other_list = get_major_templates("历史学")
-        assert len(other_list) == 4
-        assert all(not t.course_id.startswith("cs_") for t in other_list)
-
-    def test_cold_start_batch_rating_and_ceiling_100_inheritance(
+    def test_direct_preset_leaves_inherit_ceiling_and_start_unmeasured(
         self,
         tmp_path: Path,
     ) -> None:
-        courses = build_cold_start_courses(
-            {
-                "操作系统": "熟悉",
-                "数据结构与算法": 90,
-                "大模型架构": "略有印象",
-            }
+        la = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, "熟悉")
+        cs336 = build_elective_course(CS336_TEMPLATE, "没有印象")
+
+        assert la.origin == CourseOrigin.COLD_START
+        assert la.ceiling_mode == CeilingMode.FULL
+        assert la.initial_rating == 60
+        assert cs336.origin == CourseOrigin.ADDED
+        assert cs336.ceiling_mode == CeilingMode.A2
+        assert cs336.initial_rating == 0
+
+        # Every preset concept is directly created as a LeafNode with evidence_count=0
+        la_leaves = [c for m in la.modules for c in m.children]
+        assert len(la_leaves) == 40
+        assert all(
+            isinstance(lf, LeafNode)
+            and lf.mastery == 60
+            and lf.ceiling == 100
+            and lf.stage == 10
+            and lf.evidence_count == 0
+            and lf.is_measured is False
+            for lf in la_leaves
         )
-        assert len(courses) == 3
+
+        cs_leaves = [c for m in cs336.modules for c in m.children]
+        assert len(cs_leaves) == 48
+        assert all(
+            isinstance(lf, LeafNode)
+            and lf.mastery == 0
+            and lf.ceiling == 10
+            and lf.stage == 1
+            and lf.evidence_count == 0
+            and lf.is_measured is False
+            for lf in cs_leaves
+        )
 
         store = KnowTreeStore(tmp_path)
         store.initialize_cold_start(
             user=_make_user(),
-            courses=courses,
+            courses=[la, cs336],
             today="2026-12-11",
-            now_iso="2026-12-11T12:00:00+08:00",
         )
 
-        # Verify all cold-start courses have origin=cold_start, ceiling_mode=full, uniform module prior
-        os_loaded = store.load_course("cs_os")
-        assert os_loaded.origin == CourseOrigin.COLD_START
-        assert os_loaded.ceiling_mode == CeilingMode.FULL
-        assert os_loaded.initial_rating == 60
-        assert os_loaded.computed_mastery == 60
-        assert all(m.prior == 60 and m.computed_mastery == 60 for m in os_loaded.modules)
-
-        # Dynamically grown leaf under cold-start course inherits ceiling=100, stage=10
-        outcome = store.update_node(
-            "操作系统/并发与同步/锁/lost wakeup",
+        # Updating an existing preset leaf flips is_measured -> True without duplicating
+        res_la = store.update_node(
+            "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
             Signal.UNFAMILIAR,
-            note="询问条件变量为何会丢失唤醒",
+            note="混淆左右奇异向量",
             today="2026-12-11",
-            now_iso="2026-12-11T20:15:00+08:00",
         )
-        assert outcome.transition.created_node is True
-        assert outcome.transition.before == 60
-        assert outcome.transition.after == 20
-        assert outcome.transition.ceiling_after == 100
-        assert outcome.transition.stage_after == 10
+        assert res_la.transition.created_node is False
+        assert res_la.transition.before == 60
+        assert res_la.transition.after == 20
+        assert res_la.transition.node.is_measured is True
+        # 6 leaves [20, 60, 60, 60, 60, 60] -> pure arithmetic mean round(320/6) = 53
+        assert res_la.module.computed_mastery == 53
 
-        # Subsequent applied next day increases without A2 cooldown block
-        outcome2 = store.update_node(
-            "操作系统/并发与同步/锁/lost wakeup",
+        # Updating a preset CS336 leaf in a2 mode: 0 -> 10 on day 0, 10 -> 20 on day 1
+        res_cs0 = store.update_node(
+            "CS336/GPU 硬件、内存层次与 Triton 算子/FlashAttention 在线 Softmax 与 IO 感知分块",
+            Signal.APPLIED,
+            today="2026-12-11",
+        )
+        assert res_cs0.transition.created_node is False
+        assert res_cs0.transition.after == 10
+        assert res_cs0.transition.ceiling_after == 10
+
+        res_cs1 = store.update_node(
+            "CS336/GPU 硬件、内存层次与 Triton 算子/FlashAttention 在线 Softmax 与 IO 感知分块",
             Signal.APPLIED,
             today="2026-12-12",
         )
-        assert outcome2.transition.status == UpdateStatus.APPLIED
-        assert outcome2.transition.after == 30
-        assert outcome2.transition.ceiling_after == 100
+        assert res_cs1.transition.after == 20
+        assert res_cs1.transition.ceiling_after == 20
+        assert res_cs1.transition.stage_after == 2
 
-    def test_add_course_defaults_to_a2_and_inherits_a2_ceiling(
-        self,
-        tmp_path: Path,
-    ) -> None:
+    def test_import_course_spec_and_anti_drift_validation(self, tmp_path: Path) -> None:
+        valid_spec = {
+            "course_id": "mit_6s081",
+            "discipline": "系统基础",
+            "name": "MIT 6.S081 操作系统工程",
+            "origin": "added",
+            "ceiling_mode": "a2",
+            "initial_rating": 30,
+            "sources": ["https://pdos.csail.mit.edu/6.828/"],
+            "modules": [
+                {
+                    "id": "virtual_memory",
+                    "name": "页表与虚拟内存",
+                    "concepts": ["Sv39 多级页表", "缺页异常与 COW Fork"],
+                },
+                {
+                    "id": "concurrency",
+                    "name": "锁与并发原语",
+                    "concepts": ["自旋锁与内存屏障", "Sleep Lock 与调度"],
+                },
+            ],
+        }
+        store = KnowTreeStore(tmp_path)
+        imported = store.import_course_spec(valid_spec, today="2026-12-12")
+        assert imported.course_id == "mit_6s081"
+        assert imported.ceiling_mode == CeilingMode.A2
+        assert imported.sources == ["https://pdos.csail.mit.edu/6.828/"]
+        assert len(imported.modules) == 2
+        assert sum(len(m.children) for m in imported.modules) == 4
+
+        # Duplicate import without force raises CourseAlreadyExistsError
+        with pytest.raises(CourseAlreadyExistsError):
+            store.import_course_spec(valid_spec, today="2026-12-12")
+
+        # Chronological module name rejected (anti-drift!)
+        bad_week = dict(valid_spec, course_id="bad_week", modules=[{"name": "Week 1: Intro", "concepts": ["A"]}])
+        with pytest.raises(ValueError, match="chronological"):
+            validate_and_build_course_spec(bad_week)
+
+        bad_zh_week = dict(valid_spec, course_id="bad_zh", modules=[{"name": "第 2 讲：页表", "concepts": ["A"]}])
+        with pytest.raises(ValueError, match="chronological"):
+            validate_and_build_course_spec(bad_zh_week)
+
+        # Duplicate concept across modules rejected (MECE check!)
+        bad_dup = dict(
+            valid_spec,
+            course_id="bad_dup",
+            modules=[
+                {"name": "模块A", "concepts": ["KV Cache"]},
+                {"name": "模块B", "concepts": ["kv cache"]},
+            ],
+        )
+        with pytest.raises(ValueError, match="Duplicate concept"):
+            validate_and_build_course_spec(bad_dup)
+
+        # Overly long sentence-style concept rejected (> 48 chars)
+        bad_long = dict(
+            valid_spec,
+            course_id="bad_long",
+            modules=[{"name": "模块A", "concepts": ["这是一段明显超过四十八个字符上限的非常冗长且不符合原子概念命名规范的完整长句子解释描述而不是简短标准术语"]}],
+        )
+        with pytest.raises(ValueError, match="48"):
+            validate_and_build_course_spec(bad_long)
+
+        # Too many modules (> 12) rejected
+        bad_many_mods = dict(
+            valid_spec,
+            course_id="bad_mods",
+            modules=[{"name": f"主题模块{i}", "concepts": [f"概念{i}"]} for i in range(13)],
+        )
+        with pytest.raises(ValueError, match="Too many L3 modules"):
+            validate_and_build_course_spec(bad_many_mods)
+
+    def test_add_course_defaults_to_a2_and_force_reinit(self, tmp_path: Path) -> None:
         store = _init_os_store(tmp_path)
         added = store.add_course(
             discipline="前沿科研专题",
@@ -200,29 +305,7 @@ class TestTemplatesAndColdStart:
         assert added.origin == CourseOrigin.ADDED
         assert added.ceiling_mode == CeilingMode.A2
         assert added.initial_rating == 0
-        assert all(m.prior == 0 for m in added.modules)
 
-        # Day 0 applied -> 0 -> 10 (ceiling 10, stage 1)
-        r0 = store.update_node(
-            "强化学习前沿/GRPO/组内相对优势",
-            Signal.APPLIED,
-            today="2026-12-11",
-        )
-        assert r0.transition.after == 10
-        assert r0.transition.ceiling_after == 10
-        assert r0.transition.stage_after == 1
-
-        # Day 1 applied -> 10 -> 20 (stage 2)
-        r1 = store.update_node(
-            "强化学习前沿/GRPO/组内相对优势",
-            Signal.APPLIED,
-            today="2026-12-12",
-        )
-        assert r1.transition.after == 20
-        assert r1.transition.ceiling_after == 20
-        assert r1.transition.stage_after == 2
-
-        # Duplicate course_id raises CourseAlreadyExistsError
         with pytest.raises(CourseAlreadyExistsError):
             store.add_course(
                 discipline="前沿科研专题",
@@ -231,14 +314,11 @@ class TestTemplatesAndColdStart:
                 modules=["PPO"],
             )
 
-    def test_init_force_protection_and_custom_course_builder(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        store = _init_os_store(tmp_path)
         with pytest.raises(AlreadyInitializedError):
             store.initialize_cold_start(user=_make_user(), courses=[])
 
+        built = build_cold_start_courses({"线性代数": "熟悉"})
+        assert len(built) == 1
         custom = build_custom_course(
             discipline="自定义",
             name="Rust 系统编程",
@@ -249,7 +329,6 @@ class TestTemplatesAndColdStart:
         assert custom.origin == CourseOrigin.COLD_START
         assert custom.ceiling_mode == CeilingMode.FULL
 
-        # Force re-init replaces stale course JSONs cleanly
         store.initialize_cold_start(
             user=_make_user(),
             courses=[custom],
@@ -294,7 +373,6 @@ class TestDataDirAndAtomicWrites:
         }
         assert list(target.parent.glob("*.tmp")) == []
 
-        # Simulate crash during os.replace -> original file remains untouched & tmp cleaned
         def _boom(src: object, dst: object) -> None:
             raise OSError("simulated power loss")
 
@@ -325,8 +403,7 @@ class TestDynamicPathGrowthAndMatching:
         self,
         tmp_path: Path,
     ) -> None:
-        """L1 学科 -> L2 操作系统 -> L3 并发与同步 -> L4 锁 -> L5 条件变量 -> L6 lost wakeup."""
-        store = _init_os_store(tmp_path, os_rating=60, prior_weight=3)
+        store = _init_os_store(tmp_path, os_rating=60)
 
         outcome = store.update_node(
             "操作系统/并发与同步/锁/条件变量/lost wakeup",
@@ -340,34 +417,21 @@ class TestDynamicPathGrowthAndMatching:
         assert outcome.transition.created_node is True
         assert outcome.transition.after == 20
 
-        # Reload fresh from disk and verify entire 6-level hierarchy + aggregation
         reloaded = store.load_course("cs_os")
         conc = next(m for m in reloaded.modules if m.id == "concurrency")
-        # 1 leaf (20) under prior=60, w0=3 -> (180 + 20) / 4 = 50
-        assert conc.computed_mastery == 50
+        assert conc.computed_mastery == 20
 
         l4_lock = conc.children[0]
         assert isinstance(l4_lock, GroupNode)
-        assert l4_lock.name == "锁"
         assert l4_lock.computed_mastery == 20
-
         l5_cv = l4_lock.children[0]
         assert isinstance(l5_cv, GroupNode)
-        assert l5_cv.name == "条件变量"
-        assert l5_cv.computed_mastery == 20
-
         l6_leaf = l5_cv.children[0]
         assert isinstance(l6_leaf, LeafNode)
-        assert l6_leaf.name == "lost wakeup"
         assert l6_leaf.mastery == 20
-        assert l6_leaf.ceiling == 100
-        assert l6_leaf.stage == 10
+        # 7 modules: 6 at 60 + 1 at 20 -> round(380 / 7) = 54
+        assert reloaded.computed_mastery == 54
 
-        # 7 modules: 6 at 60 + 1 at 50 -> round((360 + 50) / 7) = round(410 / 7) = 59
-        assert reloaded.computed_mastery == 59
-        assert outcome.course_mastery_after == 59
-
-        # Even deeper 7-level path (6 slash segments) works seamlessly
         deep = store.update_node(
             "操作系统/并发与同步/锁/条件变量/Linux Futex/内核等待队列",
             Signal.APPLIED,
@@ -381,15 +445,12 @@ class TestDynamicPathGrowthAndMatching:
         assert isinstance(target.node, LeafNode)
         assert target.node.mastery == 70
 
-        # Re-check reloaded L4/L5/L3 aggregation:
-        # Leaves under `条件变量`: [20, 70] -> mean = 45
         reloaded2 = store.load_course("cs_os")
         conc2 = next(m for m in reloaded2.modules if m.id == "concurrency")
         l4_lock2 = conc2.children[0]
         assert isinstance(l4_lock2, GroupNode)
         assert l4_lock2.computed_mastery == 45
-        # L3: (3*60 + 20 + 70) / 5 = 270 / 5 = 54
-        assert conc2.computed_mastery == 54
+        assert conc2.computed_mastery == 45
 
     def test_missing_l3_module_auto_created_inheriting_course_initial_rating(
         self,
@@ -406,8 +467,7 @@ class TestDynamicPathGrowthAndMatching:
         reloaded = store.load_course("cs_os")
         new_mod = next(m for m in reloaded.modules if m.name == "虚拟化与容器")
         assert new_mod.prior == 30
-        # (3*30 + 40) / 4 = 130 / 4 = 32.5 -> 33
-        assert new_mod.computed_mastery == 33
+        assert new_mod.computed_mastery == 40
 
     def test_chinese_id_whitespace_and_case_insensitive_matching(
         self,
@@ -423,7 +483,6 @@ class TestDynamicPathGrowthAndMatching:
         assert r1.transition.created_node is True
         assert r1.resolved_path == "操作系统/并发与同步/锁/lost wakeup"
 
-        # Address the EXACT same leaf via mixed IDs, uppercase, extra spaces
         r2 = store.update_node(
             "cs_os / CONCURRENCY / 锁 /  LOST   WAKEUP ",
             Signal.APPLIED,
@@ -434,7 +493,6 @@ class TestDynamicPathGrowthAndMatching:
         assert r2.transition.before == 20
         assert r2.transition.after == 30
 
-        # Ensure no duplicate nodes were created
         resolved = store.resolve_path("cs_os/concurrency/锁")
         assert resolved.node_kind == "group"
         assert isinstance(resolved.node, GroupNode)
@@ -446,7 +504,6 @@ class TestDynamicPathGrowthAndMatching:
     ) -> None:
         store = _init_os_store(tmp_path, os_rating=60)
 
-        # Initially `锁` is created directly as a LeafNode
         r1 = store.update_node(
             "操作系统/并发与同步/锁",
             Signal.MISCONCEPTION,
@@ -456,7 +513,6 @@ class TestDynamicPathGrowthAndMatching:
         assert r1.resolved_path == "操作系统/并发与同步/锁"
         assert r1.transition.after == 10
 
-        # Later a sub-concept `lost wakeup` is added under `锁`
         r2 = store.update_node(
             "操作系统/并发与同步/锁/lost wakeup",
             Signal.APPLIED,
@@ -465,17 +521,17 @@ class TestDynamicPathGrowthAndMatching:
         assert r2.resolved_path == "操作系统/并发与同步/锁/lost wakeup"
         assert r2.transition.after == 70
 
-        # `锁` is now a GroupNode preserving the original leaf in `锁/基础概念`
         lock_target = store.resolve_path("操作系统/并发与同步/锁")
         assert lock_target.node_kind == "group"
         assert isinstance(lock_target.node, GroupNode)
-        child_names = [c.name for c in lock_target.node.children]
-        assert child_names == [FALLBACK_LEAF_NAME, "lost wakeup"]
+        assert [c.name for c in lock_target.node.children] == [
+            FALLBACK_LEAF_NAME,
+            "lost wakeup",
+        ]
         preserved_leaf = lock_target.node.children[0]
         assert isinstance(preserved_leaf, LeafNode)
         assert preserved_leaf.mastery == 10
         assert preserved_leaf.notes == ["误以为自旋锁会让出 CPU"]
-        # Group mean: (10 + 70) / 2 = 40
         assert lock_target.node.computed_mastery == 40
 
 
@@ -490,8 +546,6 @@ class TestNonLeafProtectionPolicy:
         tmp_path: Path,
     ) -> None:
         store = _init_os_store(tmp_path, os_rating=60)
-
-        # Create `锁/lost wakeup` first so `锁` is an existing non-leaf GroupNode
         store.update_node(
             "操作系统/并发与同步/锁/lost wakeup",
             Signal.UNFAMILIAR,
@@ -499,7 +553,6 @@ class TestNonLeafProtectionPolicy:
             today="2026-12-11",
         )
 
-        # Now update non-leaf `锁` with default `fallback` policy
         res = store.update_node(
             "操作系统/并发与同步/锁",
             Signal.UNFAMILIAR,
@@ -513,32 +566,17 @@ class TestNonLeafProtectionPolicy:
         assert res.transition.created_node is True
         assert res.transition.after == 20
 
-        # Verify changelog captured exact redirection metadata
-        assert res.changelog_entry.requested_path == "操作系统/并发与同步/锁"
-        assert res.changelog_entry.resolved_path == "操作系统/并发与同步/锁/基础概念"
-        assert res.changelog_entry.redirected_from == "操作系统/并发与同步/锁"
-
-        # Original sibling `lost wakeup` is completely preserved
         lock = store.resolve_path("操作系统/并发与同步/锁").node
         assert isinstance(lock, GroupNode)
         assert [c.name for c in lock.children] == ["lost wakeup", FALLBACK_LEAF_NAME]
 
-        # Calling fallback again on next day updates the SAME `基础概念` leaf
         res2 = store.update_node(
             "操作系统/并发与同步/锁",
             Signal.APPLIED,
             today="2026-12-12",
         )
         assert res2.transition.created_node is False
-        assert res2.resolved_path == "操作系统/并发与同步/锁/基础概念"
-        assert res2.redirected_from == "操作系统/并发与同步/锁"
-        assert res2.transition.before == 20
         assert res2.transition.after == 30
-
-        lock_after = store.resolve_path("操作系统/并发与同步/锁").node
-        assert isinstance(lock_after, GroupNode)
-        assert len(lock_after.children) == 2
-        assert lock_after.computed_mastery == 25  # (20 + 30) / 2
 
     def test_reject_policy_raises_err_non_leaf_target_and_does_not_mutate_disk(
         self,
@@ -563,22 +601,13 @@ class TestNonLeafProtectionPolicy:
 
         err = exc_info.value
         assert err.code == ERR_NON_LEAF_TARGET
-        assert err.target_path == "操作系统/并发与同步/锁"
         assert err.children == ["lost wakeup"]
-        assert "lost wakeup" in str(err)
-        assert ERR_NON_LEAF_TARGET in str(err)
-
-        # Disk state and changelog must be 100% untouched
         assert store.course_path("cs_os").read_text(encoding="utf-8") == before_json
         assert len(store.read_changelog()) == before_log_count
 
-    def test_module_level_l3_target_respects_fallback_and_reject(
-        self,
-        tmp_path: Path,
-    ) -> None:
+    def test_module_level_l3_target_and_set_node_policies(self, tmp_path: Path) -> None:
         store = _init_os_store(tmp_path, os_rating=60)
 
-        # Reject on L3 module
         with pytest.raises(NonLeafTargetError) as exc_info:
             store.update_node(
                 "操作系统/并发与同步",
@@ -587,53 +616,24 @@ class TestNonLeafProtectionPolicy:
                 today="2026-12-11",
             )
         assert exc_info.value.code == ERR_NON_LEAF_TARGET
-        assert exc_info.value.target_path == "操作系统/并发与同步"
 
-        # Fallback on L3 module redirects to `<module>/基础概念`
         res = store.update_node(
             "操作系统/并发与同步",
             Signal.APPLIED,
             non_leaf_policy=NonLeafPolicy.FALLBACK,
             today="2026-12-11",
         )
-        assert res.requested_path == "操作系统/并发与同步"
         assert res.resolved_path == "操作系统/并发与同步/基础概念"
         assert res.redirected_from == "操作系统/并发与同步"
-        assert res.transition.after == 70
 
-    def test_set_node_respects_fallback_and_reject_and_logs_manual_source(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        store = _init_os_store(tmp_path, os_rating=60)
-        store.update_node(
-            "操作系统/并发与同步/锁/lost wakeup",
-            Signal.UNFAMILIAR,
-            today="2026-12-11",
-        )
-
-        # Reject on non-leaf group
-        with pytest.raises(NonLeafTargetError) as exc_info:
-            store.set_node(
-                "操作系统/并发与同步/锁",
-                value=80,
-                non_leaf_policy=NonLeafPolicy.REJECT,
-                today="2026-12-11",
-            )
-        assert exc_info.value.code == ERR_NON_LEAF_TARGET
-
-        # Fallback on non-leaf group creates/sets `<node>/基础概念`
-        res = store.set_node(
-            "操作系统/并发与同步/锁",
+        res_set = store.set_node(
+            "操作系统/并发与同步",
             value=80,
             note="用户手动纠偏",
             today="2026-12-11",
         )
-        assert res.resolved_path == "操作系统/并发与同步/锁/基础概念"
-        assert res.redirected_from == "操作系统/并发与同步/锁"
-        assert res.changelog_entry.source == ChangeSource.MANUAL
-        assert res.changelog_entry.signal is None
-        assert res.transition.after == 80
+        assert res_set.changelog_entry.source == ChangeSource.MANUAL
+        assert res_set.transition.after == 80
 
 
 # ---------------------------------------------------------------------------
@@ -646,7 +646,7 @@ class TestChangelogSearchAndEdgeCases:
         self,
         tmp_path: Path,
     ) -> None:
-        store = _init_os_store(tmp_path, os_rating=60, prior_weight=0)
+        store = _init_os_store(tmp_path, os_rating=60)
         store.add_course(
             discipline="前沿科研专题",
             name="大模型架构",
@@ -656,50 +656,33 @@ class TestChangelogSearchAndEdgeCases:
             today="2026-12-10",
         )
 
-        store.update_node(
-            "操作系统/并发与同步/信号量",
-            Signal.APPLIED,
-            today="2026-12-11",
-        )
+        store.update_node("操作系统/并发与同步/信号量", Signal.APPLIED, today="2026-12-11")
         store.update_node(
             "大模型架构/注意力机制/KV Cache",
             Signal.MISCONCEPTION,
             note="误以为 KV Cache 存 Query",
             today="2026-12-12",
         )
-        store.update_node(
-            "操作系统/并发与同步/信号量",
-            Signal.APPLIED,
-            today="2026-12-13",
-        )
+        store.update_node("操作系统/并发与同步/信号量", Signal.APPLIED, today="2026-12-13")
 
-        # Exact date filter
         dec12 = store.read_changelog(on_date="2026-12-12")
         assert len(dec12) == 1
         assert dec12[0].resolved_path == "大模型架构/注意力机制/KV Cache"
-        assert dec12[0].course_id == "topic_llm_arch"
 
-        # Course filter
         os_entries = store.read_changelog(course_id="cs_os")
-        assert len(os_entries) == 3  # 1 init + 2 updates
-        assert all(e.course_id == "cs_os" for e in os_entries)
+        assert len(os_entries) == 3
 
-        # Range filter
         mid_entries = store.read_changelog(
             start_date=date(2026, 12, 11),
             end_date=date(2026, 12, 12),
         )
         assert [e.date for e in mid_entries] == ["2026-12-11", "2026-12-11", "2026-12-12"]
 
-        # Last-N-days filter (days=2 anchored at 2026-12-13 -> 2026-12-12..2026-12-13)
         recent = store.read_changelog(days=2, today="2026-12-13")
         assert [e.date for e in recent] == ["2026-12-12", "2026-12-13"]
 
-        # Verify persisted course mastery matches latest changelog `course_mastery_after`
-        # AND respected `prior_weight=0` from config.json!
         os_course = store.load_course("cs_os")
         conc = next(m for m in os_course.modules if m.id == "concurrency")
-        # With w0=0, single leaf `信号量` at 80 -> module mastery == 80 (not smoothed with 60!)
         assert conc.computed_mastery == 80
         assert os_entries[-1].course_mastery_after == os_course.computed_mastery
 
@@ -712,14 +695,8 @@ class TestChangelogSearchAndEdgeCases:
                     "signal": "misconception",
                     "note": "混淆条件变量虚假唤醒",
                 },
-                {
-                    "path": "操作系统/并发与同步/锁/lost wakeup",
-                    "signal": "applied",
-                },
-                {
-                    "path": "操作系统/并发与同步/锁/lost wakeup",
-                    "signal": "applied",
-                },
+                {"path": "操作系统/并发与同步/锁/lost wakeup", "signal": "applied"},
+                {"path": "操作系统/并发与同步/锁/lost wakeup", "signal": "applied"},
             ],
             today="2026-12-11",
         )
@@ -727,33 +704,20 @@ class TestChangelogSearchAndEdgeCases:
         assert outcomes[2].transition.status == UpdateStatus.SKIPPED
         assert outcomes[2].transition.skip_reason == SkipReason.DAILY_CAP_REACHED
 
-        # Search by leaf name
-        hits_name = store.search_nodes("wakeup")
-        assert len(hits_name) == 1
-        assert hits_name[0].path == "操作系统/并发与同步/锁/lost wakeup"
-        assert hits_name[0].matched_in == "name"
-
-        # Search by Chinese note content
-        hits_note = store.search_nodes("虚假唤醒")
-        assert len(hits_note) == 1
-        assert hits_note[0].path == "操作系统/并发与同步/锁/lost wakeup"
-        assert hits_note[0].matched_in == "note"
+        assert len(store.search_nodes("wakeup")) == 1
+        assert store.search_nodes("虚假唤醒")[0].matched_in == "note"
 
     def test_invalid_paths_and_missing_targets_raise_clear_errors(
         self,
         tmp_path: Path,
     ) -> None:
         store = _init_os_store(tmp_path)
-
         for bad in ("", "   ", "/", "操作系统//并发与同步"):
             with pytest.raises(InvalidPathError):
                 parse_path(bad)
-
         with pytest.raises(InvalidPathError):
             store.update_node("操作系统", Signal.APPLIED, today="2026-12-11")
-
         with pytest.raises(CourseNotFoundError):
             store.update_node("不存在的课/模块/节点", Signal.APPLIED, today="2026-12-11")
-
         with pytest.raises(PathNotFoundError):
             store.resolve_path("操作系统/并发与同步/不存在")

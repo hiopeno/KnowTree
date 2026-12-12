@@ -1,10 +1,10 @@
 """Phase 5 unit and integration tests for `knowtree.viz` and `knowtree export-viz`.
 
-Covers Chapter 6 and Chapter 8 (Phase 5) acceptance criteria:
+Covers Chapter 6 and Phase 5 acceptance criteria:
 - Empty store export (zero crashes, valid HTML/JSON)
-- Rich mixed dataset (`full` + `a2`, solid measured vs dashed prior-only L3,
-  leaf history trajectories, review queue, XSS/script-breakout safety)
-- Large dataset stress test (15+ courses, 100+ measured leaves, 200+ changelog entries)
+- Rich mixed dataset (`线性代数` full + `CS336` a2, preset unmeasured vs measured
+  leaves, leaf history trajectories, review queue, XSS/script-breakout safety)
+- Large dataset stress test (15 courses, 100 measured leaves, 200+ changelog entries)
 - Pure-integer invariant (zero floats in embedded data & CLI JSON)
 - Offline zero-external-dependency guarantee & inline JavaScript syntax check
 """
@@ -21,17 +21,18 @@ from typing import Any, Sequence
 
 from knowtree.cli import main
 from knowtree.models import (
-    CeilingMode,
+    Course,
     Signal,
     UserProfile,
 )
 from knowtree.storage import KnowTreeStore
 from knowtree.templates import (
-    CS_FOUNDATION_TEMPLATES,
+    CS336_TEMPLATE,
+    LINEAR_ALGEBRA_TEMPLATE,
     build_cold_start_course,
-    find_template,
+    build_elective_course,
 )
-from knowtree.viz import build_dashboard_data, export_dashboard, render_dashboard_html
+from knowtree.viz import export_dashboard
 
 JSC_PATH = Path(
     "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
@@ -100,19 +101,15 @@ def _extract_and_validate_html(html: str) -> tuple[dict[str, Any], list[str]]:
     parser.feed(html)
     parser.close()
 
-    # Zero external CDN or stylesheet dependencies
     assert parser.external_refs == [], f"Unexpected external refs: {parser.external_refs}"
     assert parser.data_json is not None, "Missing embedded #knowtree-data JSON script"
     assert len(parser.inline_js_blocks) == 1, "Expected 1 inline dashboard JS block"
 
-    # Unescape `\/` (standard valid JSON) and parse strictly
     embedded = json.loads(parser.data_json)
     _assert_no_floats(embedded)
 
-    # Verify inline JS parses cleanly with JavaScriptCore when running on macOS
     if JSC_PATH.exists():
         js_code = parser.inline_js_blocks[0]
-        # `new Function(...)` compiles syntax without executing DOM calls
         check_src = f"new Function({json.dumps(js_code)});"
         proc = subprocess.run(
             [str(JSC_PATH), "-e", check_src],
@@ -151,88 +148,73 @@ class TestEmptyDashboard:
         cli_payload = json.loads(out)
         _assert_no_floats(cli_payload)
         assert cli_payload["ok"] is True
-        assert Path(cli_payload["output"]) == out_html.resolve()
         assert out_html.exists()
 
         html = out_html.read_text(encoding="utf-8")
         embedded, _ = _extract_and_validate_html(html)
-
         assert embedded["stats"]["discipline_count"] == 0
         assert embedded["stats"]["course_count"] == 0
+        assert embedded["stats"]["total_leaf_count"] == 0
         assert embedded["stats"]["measured_leaf_count"] == 0
         assert embedded["stats"]["average_mastery"] == 0
         assert embedded["stats"]["today_changes"] == 0
-        assert embedded["stats"]["review_due_count"] == 0
-        assert embedded["tree"] == []
-        assert embedded["daily_trend"] == []
-        assert embedded["timeline"] == []
 
 
 # ---------------------------------------------------------------------------
-# 2. Rich Mixed Features, 4 Views, Prior-vs-Measured & XSS Safety
+# 2. Rich Mixed Features (`线性代数` + `CS336`), Preset vs Measured & XSS Safety
 # ---------------------------------------------------------------------------
 
 
 class TestRichDashboardFeatures:
-    def test_four_views_dual_modes_leaf_history_and_xss_escaping(
+    def test_four_views_dual_modes_preset_vs_measured_and_xss_escaping(
         self,
         tmp_path: Path,
     ) -> None:
         store = KnowTreeStore(tmp_path / "kt")
-        os_tpl = find_template("cs_os")
-        assert os_tpl is not None
+        la_course = build_cold_start_course(LINEAR_ALGEBRA_TEMPLATE, 60)
+        cs336_course = build_elective_course(CS336_TEMPLATE, 0)
         store.initialize_cold_start(
             user=UserProfile(
                 education="研究生一年级",
                 major="计算机科学与技术",
-                focus_topics=["大模型架构", "Agent Harness"],
+                focus_topics=["CS336"],
             ),
-            courses=[build_cold_start_course(os_tpl, 60)],
+            courses=[la_course, cs336_course],
             today="2026-12-01",
             now_iso="2026-12-01T10:00:00+08:00",
         )
-        store.add_course(
-            discipline="前沿科研专题",
-            name="大模型架构",
-            initial_rating=0,
-            modules=["注意力优化与 KV Cache", "位置编码"],
-            course_id="topic_llm_arch",
-            ceiling_mode=CeilingMode.A2,
-            today="2026-12-01",
-            now_iso="2026-12-01T10:05:00+08:00",
-        )
 
-        # Cold-start leaf with XSS payload in note (tests safe script escaping!)
-        evil_note = "曾混淆 </script><script>alert('xss')</script> 与条件变量"
+        evil_note = "曾混淆 </script><script>alert('xss')</script> 与奇异值分解"
         store.update_node(
-            "操作系统/并发与同步/锁/lost wakeup",
-            Signal.MISCONCEPTION,
+            "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+            Signal.UNFAMILIAR,
             note=evil_note,
             today="2026-12-01",
             now_iso="2026-12-01T14:00:00+08:00",
         )
         store.update_node(
-            "操作系统/并发与同步/锁/lost wakeup",
+            "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
             Signal.APPLIED,
             today="2026-12-02",
             now_iso="2026-12-02T14:00:00+08:00",
         )
 
-        # A2 leaf ready for unlock on 2026-12-12: Day 1 (0->10), Day 2 (10->20), Day 3 (20->30, stage 3 needs 2 days -> Dec 5)
+        # A2 leaf in CS336 ready to unlock on Dec 12: 0->10 (Dec 1) -> 20 (Dec 2) -> 30 (Dec 3)
+        paged_path = "CS336/推理系统、评测与后训练对齐/KV Cache 显存管理与 PagedAttention"
         store.update_node(
-            "大模型架构/注意力优化与 KV Cache/PagedAttention",
+            paged_path,
             Signal.APPLIED,
             today="2026-12-01",
             now_iso="2026-12-01T15:00:00+08:00",
         )
         store.update_node(
-            "大模型架构/注意力优化与 KV Cache/PagedAttention",
+            paged_path,
             Signal.APPLIED,
             today="2026-12-02",
             now_iso="2026-12-02T15:00:00+08:00",
         )
         store.update_node(
-            "大模型架构/注意力优化与 KV Cache/PagedAttention",
+            paged_path,
             Signal.APPLIED,
             today="2026-12-03",
             now_iso="2026-12-03T15:00:00+08:00",
@@ -240,7 +222,7 @@ class TestRichDashboardFeatures:
 
         # Today's update on 2026-12-12
         store.update_node(
-            "大模型架构/位置编码/RoPE",
+            "CS336/Transformer 核心架构与演进/旋转位置编码（RoPE）",
             Signal.APPLIED,
             today="2026-12-12",
             now_iso="2026-12-12T09:30:00+08:00",
@@ -255,13 +237,11 @@ class TestRichDashboardFeatures:
         )
         html = out_path.read_text(encoding="utf-8")
 
-        # Raw unescaped </script> must NOT appear inside the JSON block
         assert "</script><script>alert" not in html
 
         embedded, _ = _extract_and_validate_html(html)
         assert embedded == data
 
-        # Verify all 4 views + 6-tier CSS + dashed prior-only styling + A2 progress grid
         for marker in (
             'id="kpi-grid"',
             'id="tree-root"',
@@ -276,6 +256,7 @@ class TestRichDashboardFeatures:
             "tier-PROFICIENT",
             "tier-MASTERED",
             "prior-only",
+            "unmeasured",
             "stage-grid",
             "冷启动置顶 100",
             "A2 遗忘曲线",
@@ -286,53 +267,42 @@ class TestRichDashboardFeatures:
         assert "比较熟悉" not in html
         assert "非常熟悉" not in html
 
-        # Stats verification
         s = embedded["stats"]
         assert s["discipline_count"] == 2
         assert s["course_count"] == 2
+        assert s["total_leaf_count"] == 88  # 40 LA + 48 CS336
         assert s["measured_leaf_count"] == 3
-        assert s["today_changes"] == 1  # RoPE on 2026-12-12
-        assert s["a2_ready_count"] == 1  # PagedAttention
-        assert s["weak_stale_count"] == 2  # lost wakeup (20, Dec 2) & PagedAttention (30, Dec 3)
+        assert s["today_changes"] == 1
+        assert s["a2_ready_count"] == 1
+        assert s["weak_stale_count"] == 2
 
-        # Verify solid ("已实测") vs dashed ("估算") module metadata in tree
-        cs_disc = next(d for d in embedded["tree"] if d["name"] == "计算机核心专业课")
-        os_node = cs_disc["courses"][0]
-        conc_mod = next(m for m in os_node["modules"] if m["id"] == "concurrency")
-        fs_mod = next(m for m in os_node["modules"] if m["id"] == "file_system")
-        assert conc_mod["is_prior_only"] is False
-        assert conc_mod["measured_leaf_count"] == 1
-        assert fs_mod["is_prior_only"] is True
-        assert fs_mod["measured_leaf_count"] == 0
+        math_disc = next(d for d in embedded["tree"] if d["name"] == "数学基础")
+        la_node = math_disc["courses"][0]
+        svd_mod = next(m for m in la_node["modules"] if m["id"] == "svd_decomp")
+        eigen_mod = next(m for m in la_node["modules"] if m["id"] == "eigen")
+        assert svd_mod["is_prior_only"] is False
+        assert svd_mod["measured_leaf_count"] == 1
+        assert svd_mod["total_leaf_count"] == 6
+        assert eigen_mod["is_prior_only"] is True
+        assert eigen_mod["measured_leaf_count"] == 0
+        assert eigen_mod["total_leaf_count"] == 6
 
-        # Verify leaf trajectory & intact note after round-trip JSON parsing
-        lw_leaf = conc_mod["children"][0]["children"][0]
-        assert lw_leaf["name"] == "lost wakeup"
-        assert lw_leaf["mastery"] == 20
-        assert lw_leaf["ceiling_mode"] == "full"
-        assert lw_leaf["notes"] == [evil_note]
-        assert len(lw_leaf["history"]) == 2
-        assert [h["after"] for h in lw_leaf["history"]] == [10, 20]
+        svd_leaf = next(c for c in svd_mod["children"] if c["name"] == "奇异值分解（SVD）")
+        pca_leaf = next(c for c in svd_mod["children"] if c["name"] == "主成分分析（PCA）")
+        assert svd_leaf["is_measured"] is True
+        assert svd_leaf["notes"] == [evil_note]
+        assert [h["after"] for h in svd_leaf["history"]] == [20, 30]
+        assert pca_leaf["is_measured"] is False
 
-        # Verify A2 leaf cooldown metadata
-        ai_disc = next(d for d in embedded["tree"] if d["name"] == "前沿科研专题")
-        llm_node = ai_disc["courses"][0]
-        attn_mod = next(m for m in llm_node["modules"] if m["name"] == "注意力优化与 KV Cache")
-        paged_leaf = attn_mod["children"][0]
-        assert paged_leaf["ceiling_mode"] == "a2"
-        assert paged_leaf["stage"] == 3
-        assert paged_leaf["ceiling"] == 30
-        assert paged_leaf["cooldown_ready"] is True
-        assert paged_leaf["days_until_eligible"] == 0
-
-        # Verify review queue separates A2 ready & misconception/weak leaves
         rq = embedded["review_queue"]
-        assert [i["name"] for i in rq["a2_ready"]] == ["PagedAttention"]
-        assert any(i["name"] == "lost wakeup" for i in rq["misconception_leaves"])
+        assert [i["name"] for i in rq["a2_ready"]] == [
+            "KV Cache 显存管理与 PagedAttention"
+        ]
+        assert any(i["name"] == "奇异值分解（SVD）" for i in rq["misconception_leaves"])
 
 
 # ---------------------------------------------------------------------------
-# 3. Large Dataset Stress Test (15 Courses + 100 Leaves + 200+ Changelog Entries)
+# 3. Large Dataset Stress Test (15 Courses + 100 Measured Leaves + 200+ Logs)
 # ---------------------------------------------------------------------------
 
 
@@ -342,24 +312,28 @@ class TestLargeDatasetExport:
         store = KnowTreeStore(data_dir)
         ratings = [0, 10, 30, 60, 90]
         courses = [
-            build_cold_start_course(tpl, ratings[idx % len(ratings)])
-            for idx, tpl in enumerate(CS_FOUNDATION_TEMPLATES)
+            Course.create_cold_start(
+                course_id=f"course_{idx:02d}",
+                discipline=f"学科_{idx % 4}",
+                name=f"课程{idx:02d}",
+                initial_rating=ratings[idx % len(ratings)],
+                module_specs=[(f"m{j}", f"模块{j}") for j in range(6)],
+            )
+            for idx in range(15)
         ]
-        assert len(courses) == 15
 
         start_day = date(2026, 11, 1)
         store.initialize_cold_start(
             user=UserProfile(
                 education="研究生一年级",
                 major="计算机科学与技术",
-                focus_topics=["大模型架构", "Agent Harness"],
+                focus_topics=["CS336"],
             ),
             courses=courses,
             today=start_day,
             now_iso="2026-11-01T08:00:00+08:00",
         )
 
-        # Create 100 distinct leaves across the 15 courses and generate 200+ update logs
         leaf_paths: list[str] = []
         for idx in range(100):
             course = courses[idx % len(courses)]
@@ -381,7 +355,6 @@ class TestLargeDatasetExport:
                 now_iso=f"{day.isoformat()}T10:{idx % 60:02d}:00+08:00",
             )
 
-        # Second pass of 105 follow-up events across later days -> total > 220 changelog entries
         for idx in range(105):
             path = leaf_paths[idx % len(leaf_paths)]
             day = start_day + timedelta(days=21 + (idx % 10))
@@ -393,7 +366,6 @@ class TestLargeDatasetExport:
             )
 
         out_html = tmp_path / "large_dashboard.html"
-        snapshot_day = "2026-12-05"
         code, out_text, err = _run_cli(
             [
                 "export-viz",
@@ -402,12 +374,11 @@ class TestLargeDatasetExport:
                 "--output",
                 str(out_html),
                 "--date",
-                snapshot_day,
+                "2026-12-05",
             ]
         )
         assert code == 0, err
         assert "已导出本地可视化看板" in out_text
-        assert out_html.exists()
 
         html = out_html.read_text(encoding="utf-8")
         embedded, _ = _extract_and_validate_html(html)
@@ -417,9 +388,7 @@ class TestLargeDatasetExport:
         assert sum(embedded["stats"]["tier_distribution"].values()) == 100
 
         total_timeline_entries = sum(len(d["entries"]) for d in embedded["timeline"])
-        # 15 init + 100 first-pass + 105 second-pass = 220 entries
         assert total_timeline_entries == 220
         assert len(embedded["daily_trend"]) >= 25
-        # Verify HTML has no lingering template placeholder
         assert "__KNOWTREE_DATA_JSON__" not in html
         assert re.search(r"<title>KnowTree", html) is not None

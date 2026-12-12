@@ -91,14 +91,20 @@ def _safe_json_for_script(payload: Any) -> str:
     )
 
 
-def _count_leaves_under(nodes: Sequence[KnowledgeNode]) -> int:
-    count = 0
+def _count_leaves_under(nodes: Sequence[KnowledgeNode]) -> tuple[int, int]:
+    """Return `(total_leaf_count, measured_leaf_count)` under `nodes`."""
+    total = 0
+    measured = 0
     for node in nodes:
         if isinstance(node, LeafNode):
-            count += 1
+            total += 1
+            if node.is_measured:
+                measured += 1
         else:
-            count += _count_leaves_under(node.children)
-    return count
+            sub_total, sub_measured = _count_leaves_under(node.children)
+            total += sub_total
+            measured += sub_measured
+    return total, measured
 
 
 def _serialize_tree_node(
@@ -140,12 +146,14 @@ def _serialize_tree_node(
             "last_applied_date": node.last_applied_date,
             "last_seen_at": node.last_seen_at,
             "evidence_count": node.evidence_count,
+            "is_measured": node.is_measured,
             "notes": list(node.notes),
             "related_ids": list(node.related_ids),
             "next_eligible_date": next_eligible,
             "cooldown_ready": cooldown_ready,
             "days_until_eligible": days_until_eligible,
-            "is_weak": node.mastery <= SUMMARY_WEAK_MAX_MASTERY or bool(node.notes),
+            "is_weak": node.is_measured
+            and (node.mastery <= SUMMARY_WEAK_MAX_MASTERY or bool(node.notes)),
             "history": leaf_history_map.get(cur_path, []),
         }
 
@@ -160,6 +168,7 @@ def _serialize_tree_node(
         )
         for child in node.children
     ]
+    total_cnt, measured_cnt = _count_leaves_under(node.children)
     return {
         "node_kind": "group",
         "id": node.id,
@@ -168,7 +177,8 @@ def _serialize_tree_node(
         "computed_mastery": node.computed_mastery,
         "tier": get_mastery_tier(node.computed_mastery).value,
         "label": get_mastery_label(node.computed_mastery),
-        "measured_leaf_count": _count_leaves_under(node.children),
+        "total_leaf_count": total_cnt,
+        "measured_leaf_count": measured_cnt,
         "children": children_serialized,
     }
 
@@ -283,17 +293,21 @@ def build_dashboard_data(
     tier_distribution: dict[str, int] = {tier.value: 0 for tier in MasteryTier}
     misconception_leaves: list[dict[str, Any]] = []
     total_measured_leaves = 0
+    total_all_leaves = 0
 
     tree: list[dict[str, Any]] = []
     for disc_name, disc_courses in courses_by_discipline.items():
-        disc_leaf_count = 0
+        disc_measured_count = 0
+        disc_total_count = 0
         course_nodes: list[dict[str, Any]] = []
         for course in disc_courses:
-            course_leaf_count = 0
+            course_measured_count = 0
+            course_total_count = 0
             module_nodes: list[dict[str, Any]] = []
             for module in course.modules:
-                mod_leaf_count = _count_leaves_under(module.children)
-                course_leaf_count += mod_leaf_count
+                mod_total_count, mod_measured_count = _count_leaves_under(module.children)
+                course_total_count += mod_total_count
+                course_measured_count += mod_measured_count
                 children_serialized = [
                     _serialize_tree_node(
                         child,
@@ -315,13 +329,16 @@ def build_dashboard_data(
                         "computed_mastery": module.computed_mastery,
                         "tier": get_mastery_tier(module.computed_mastery).value,
                         "label": get_mastery_label(module.computed_mastery),
-                        "is_prior_only": mod_leaf_count == 0,
-                        "measured_leaf_count": mod_leaf_count,
+                        "is_prior_only": mod_measured_count == 0,
+                        "total_leaf_count": mod_total_count,
+                        "measured_leaf_count": mod_measured_count,
                         "children": children_serialized,
                     }
                 )
 
             for rec in iter_course_leaves(course):
+                if not rec.leaf.is_measured:
+                    continue
                 tier = get_mastery_tier(rec.leaf.mastery)
                 tier_distribution[tier.value] += 1
                 if rec.leaf.mastery <= SUMMARY_WEAK_MAX_MASTERY or rec.leaf.notes:
@@ -343,8 +360,10 @@ def build_dashboard_data(
                         }
                     )
 
-            disc_leaf_count += course_leaf_count
-            total_measured_leaves += course_leaf_count
+            disc_measured_count += course_measured_count
+            disc_total_count += course_total_count
+            total_measured_leaves += course_measured_count
+            total_all_leaves += course_total_count
             course_nodes.append(
                 {
                     "node_kind": "course",
@@ -357,7 +376,9 @@ def build_dashboard_data(
                     "computed_mastery": course.computed_mastery,
                     "tier": get_mastery_tier(course.computed_mastery).value,
                     "label": get_mastery_label(course.computed_mastery),
-                    "measured_leaf_count": course_leaf_count,
+                    "total_leaf_count": course_total_count,
+                    "measured_leaf_count": course_measured_count,
+                    "sources": list(course.sources),
                     "modules": module_nodes,
                 }
             )
@@ -371,7 +392,8 @@ def build_dashboard_data(
                 "tier": get_mastery_tier(disc_mastery).value,
                 "label": get_mastery_label(disc_mastery),
                 "course_count": len(disc_courses),
-                "measured_leaf_count": disc_leaf_count,
+                "total_leaf_count": disc_total_count,
+                "measured_leaf_count": disc_measured_count,
                 "courses": course_nodes,
             }
         )
@@ -404,6 +426,7 @@ def build_dashboard_data(
         "stats": {
             "discipline_count": len(tree),
             "course_count": len(courses),
+            "total_leaf_count": total_all_leaves,
             "measured_leaf_count": total_measured_leaves,
             "average_mastery": average_mastery,
             "today_changes": today_changes,
@@ -771,6 +794,7 @@ header.topbar {
   transition: border-color 0.15s ease, transform 0.12s ease;
 }
 .leaf-row:hover { border-color: var(--accent); transform: translateX(2px); }
+.leaf-row.unmeasured { border-style: dashed; background: #fafafa; opacity: 0.9; }
 .leaf-row.highlight { box-shadow: 0 0 0 2px #f59e0b; background: #fffbeb; }
 .leaf-main { min-width: 0; }
 .leaf-name { font-size: 14px; font-weight: 600; }
@@ -1136,7 +1160,7 @@ aside.drawer.open { transform: translateX(0); }
     const s = DATA.stats || {};
     const cards = [
       { label: "覆盖学科 / 课程", val: (s.discipline_count || 0) + " / " + (s.course_count || 0), sub: "L1 学科与 L2 课程骨架" },
-      { label: "已实测叶子节点", val: String(s.measured_leaf_count || 0), sub: "日常对话沉淀的具体知识点" },
+      { label: "已实测 / 总知识点", val: (s.measured_leaf_count || 0) + " / " + (s.total_leaf_count || 0), sub: "已对话实测叶子与预设大纲总计" },
       { label: "全局平均掌握度", val: String(s.average_mastery || 0), sub: "0 ~ 100 纯整数课程均值" },
       { label: "今日变更数", val: String(s.today_changes || 0), sub: "日期 " + ((DATA.meta && DATA.meta.as_of_date) || "-") },
       { label: "待复习 / 到期解锁", val: String(s.review_due_count || 0), sub: "A2 到期 " + (s.a2_ready_count || 0) + " · 薄弱逾期 " + (s.weak_stale_count || 0) }
@@ -1181,7 +1205,8 @@ aside.drawer.open { transform: translateX(0); }
     forceExpand: null
   };
 
-  function leafMatches(leaf, query, tier) {
+  function leafMatches(leaf, query, tier, onlyMeasured) {
+    if (onlyMeasured && !leaf.is_measured) return false;
     if (tier !== "ALL" && leaf.tier !== tier) return false;
     if (!query) return true;
     const q = query.toLowerCase();
@@ -1190,16 +1215,16 @@ aside.drawer.open { transform: translateX(0); }
     return (leaf.notes || []).some(n => String(n).toLowerCase().includes(q));
   }
 
-  function filterKnowledgeNodes(nodes, query, tier) {
+  function filterKnowledgeNodes(nodes, query, tier, onlyMeasured) {
     const out = [];
     for (const node of nodes || []) {
       if (node.node_kind === "leaf") {
-        if (leafMatches(node, query, tier)) out.push(node);
+        if (leafMatches(node, query, tier, onlyMeasured)) out.push(node);
       } else {
         const q = query.toLowerCase();
         const selfMatch = query && ((node.name || "").toLowerCase().includes(q) || (node.path || "").toLowerCase().includes(q));
-        const keptChildren = filterKnowledgeNodes(node.children, selfMatch ? "" : query, tier);
-        if (keptChildren.length > 0 || (selfMatch && tier === "ALL")) {
+        const keptChildren = filterKnowledgeNodes(node.children, selfMatch ? "" : query, tier, onlyMeasured);
+        if (keptChildren.length > 0 || (selfMatch && tier === "ALL" && !onlyMeasured)) {
           out.push(Object.assign({}, node, { children: keptChildren }));
         }
       }
@@ -1211,12 +1236,16 @@ aside.drawer.open { transform: translateX(0); }
     return nodes.map(node => {
       if (node.node_kind === "leaf") {
         const hlClass = query ? " highlight" : "";
+        const unmeasuredClass = node.is_measured ? "" : " unmeasured";
+        const statusTag = node.is_measured
+          ? ""
+          : '<span class="state-tag estimated">预设</span>';
         const readyTag = node.cooldown_ready ? '<span class="ready-badge">今日可解锁 +10</span>' : "";
         const noteHtml = node.notes && node.notes.length
           ? '<div class="leaf-note-preview">备注：' + highlightText(node.notes[node.notes.length - 1], query) + "</div>"
           : "";
-        return '<div class="leaf-row' + hlClass + '" data-leaf-path="' + esc(node.path) + '">' +
-          '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + "</div>" + noteHtml + "</div>" +
+        return '<div class="leaf-row' + unmeasuredClass + hlClass + '" data-leaf-path="' + esc(node.path) + '">' +
+          '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + " " + statusTag + "</div>" + noteHtml + "</div>" +
           '<div class="node-right">' + readyTag + scoreBar(node.mastery, node.tier) +
           tierPill(node.mastery, node.tier, node.label) + "</div></div>";
       }
@@ -1256,7 +1285,7 @@ aside.drawer.open { transform: translateX(0); }
           if (onlyMeasured && mod.is_prior_only) continue;
           const modNameMatch = q && (mod.name || "").toLowerCase().includes(qLow);
           const effectiveQuery = (discNameMatch || courseNameMatch || modNameMatch) ? "" : q;
-          const keptChildren = filterKnowledgeNodes(mod.children || [], effectiveQuery, tier);
+          const keptChildren = filterKnowledgeNodes(mod.children || [], effectiveQuery, tier, onlyMeasured);
 
           const tierOkForEmptyMod = tier === "ALL" || mod.tier === tier;
           const includeMod =
@@ -1269,8 +1298,8 @@ aside.drawer.open { transform: translateX(0); }
             : (!autoOpen && mod.is_prior_only ? " collapsed" : "");
           const priorCls = mod.is_prior_only ? " prior-only" : "";
           const stateBadge = mod.is_prior_only
-            ? '<span class="state-tag estimated">估算 · 先验 ' + esc(mod.prior) + "</span>"
-            : '<span class="state-tag measured">已实测 · ' + (mod.measured_leaf_count || 0) + " 叶</span>";
+            ? '<span class="state-tag estimated">估算 · 0/' + (mod.total_leaf_count || 0) + " 已实测</span>"
+            : '<span class="state-tag measured">已实测 · ' + (mod.measured_leaf_count || 0) + "/" + (mod.total_leaf_count || 0) + "</span>";
           const childrenHtml = keptChildren.length
             ? renderKnowledgeNodesHtml(keptChildren, q)
             : '<div style="font-size:12px;color:var(--text-subtle);padding:4px 6px">暂无具体实测叶子（当前使用模块先验分 ' + esc(mod.prior) + "）</div>";

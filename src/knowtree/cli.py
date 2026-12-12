@@ -40,6 +40,7 @@ from knowtree.review import (
     select_recent_weak_nodes,
 )
 from knowtree.scoring import (
+    collect_leaves,
     compute_discipline_mastery,
     get_mastery_label,
     get_mastery_tier,
@@ -55,9 +56,11 @@ from knowtree.storage import (
 from knowtree.templates import (
     CourseTemplate,
     build_cold_start_course,
+    build_course_from_template,
     build_custom_course,
     find_template,
-    get_focus_topic_templates,
+    get_cold_start_templates,
+    get_elective_templates,
     get_major_templates,
 )
 from knowtree.viz import export_dashboard
@@ -103,7 +106,7 @@ def _resolve_anchor_date(date_str: str | None) -> date:
 
 
 def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]:
-    """Build cold-start courses (all `origin='cold_start', ceiling_mode='full'`)."""
+    """Build initial courses from `--config` JSON (cold-start + optional electives)."""
     user_data = config_data.get("user", {})
     courses: list[Course] = []
     seen_ids: set[str] = set()
@@ -124,9 +127,16 @@ def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]
 
             lookup_key = item.get("course_id") or item.get("name") or ""
             tpl = find_template(str(lookup_key)) if lookup_key else None
+            origin_override = item.get("origin")
+            mode_override = item.get("ceiling_mode")
 
             if tpl is not None and "modules" not in item:
-                course = build_cold_start_course(tpl, rating)
+                course = build_course_from_template(
+                    tpl,
+                    rating,
+                    origin=origin_override,
+                    ceiling_mode=mode_override,
+                )
             else:
                 name = str(item.get("name") or (tpl.name if tpl else "")).strip()
                 discipline = str(
@@ -135,17 +145,39 @@ def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]
                 ).strip()
                 modules = item.get("modules")
                 if modules is None and tpl is not None:
-                    modules = list(tpl.modules)
+                    modules = [
+                        {"id": m.id, "name": m.name, "concepts": list(m.concepts)}
+                        for m in tpl.modules
+                    ]
                 elif modules is None:
                     modules = []
+                resolved_origin = (
+                    CourseOrigin(origin_override)
+                    if origin_override is not None
+                    else (
+                        tpl.default_origin
+                        if tpl is not None
+                        else CourseOrigin.COLD_START
+                    )
+                )
+                resolved_mode = (
+                    CeilingMode(mode_override)
+                    if mode_override is not None
+                    else (
+                        CeilingMode.FULL
+                        if resolved_origin == CourseOrigin.COLD_START
+                        else CeilingMode.A2
+                    )
+                )
                 course = build_custom_course(
                     course_id=item.get("course_id") or (tpl.course_id if tpl else None),
                     discipline=discipline,
                     name=name,
                     initial_rating=rating,
                     modules=modules,
-                    origin=CourseOrigin.COLD_START,
-                    ceiling_mode=CeilingMode.FULL,
+                    origin=resolved_origin,
+                    ceiling_mode=resolved_mode,
+                    sources=item.get("sources", tpl.sources if tpl else ()),
                 )
             if course.course_id not in seen_ids:
                 courses.append(course)
@@ -155,7 +187,7 @@ def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]
             tpl = find_template(str(key))
             if tpl is None:
                 raise ValueError(f"Unknown built-in course template: {key!r}")
-            course = build_cold_start_course(tpl, raw_rating)
+            course = build_course_from_template(tpl, raw_rating)
             if course.course_id not in seen_ids:
                 courses.append(course)
                 seen_ids.add(course.course_id)
@@ -166,7 +198,7 @@ def _build_courses_from_init_config(config_data: dict[str, Any]) -> list[Course]
             focus_topics=list(user_data.get("focus_topics", [])),
         )
         for tpl in templates:
-            courses.append(build_cold_start_course(tpl, default_rating))
+            courses.append(build_course_from_template(tpl, default_rating))
 
     return courses
 
@@ -182,22 +214,38 @@ def _run_interactive_init(
     """Interactive cold-start wizard: strictly asks ONLY course-level 5-tier ratings."""
     output_fn("=== KnowTree 冷启动初始化向导 ===")
     output_fn("规则说明：仅对每门课程进行 5 档自评（0/10/30/60/90），绝不逐知识点提问。")
-    output_fn("所有冷启动课程默认 ceiling_mode=full（掌握度上限直接置顶为 100）。\n")
+    output_fn("冷启动课程默认 ceiling_mode=full（上限置顶 100）；自选新增课程默认 ceiling_mode=a2。\n")
 
     education = input_fn("1. 学历/阶段 [默认: 研究生一年级]: ").strip() or "研究生一年级"
     major = input_fn("2. 专业 [默认: 计算机科学与技术]: ").strip() or "计算机科学与技术"
 
-    topic_templates = get_focus_topic_templates()
-    topic_names = "、".join(t.name for t in topic_templates)
+    elective_templates = get_elective_templates()
+    elective_names = "、".join(t.name for t in elective_templates)
     raw_topics = input_fn(
-        f"3. 当前主攻前沿专题（逗号分隔，可选内置：{topic_names}）[留空跳过]: "
+        f"3. 默认自选/主攻课程（逗号分隔，内置默认：{elective_names}）[回车默认加入 {elective_names}，输入 none 跳过]: "
     ).strip()
-    focus_topics = _split_csv_items([raw_topics]) if raw_topics else []
+    if raw_topics.lower() == "none":
+        focus_topics: list[str] = []
+    elif not raw_topics:
+        focus_topics = [t.name for t in elective_templates]
+    else:
+        focus_topics = _split_csv_items([raw_topics])
 
-    selected: list[CourseTemplate] = get_major_templates(major, focus_topics)
-    output_fn("\n已匹配推荐课程清单（仅课程级）：")
+    selected: list[CourseTemplate] = list(get_cold_start_templates())
+    seen_ids = {t.course_id for t in selected}
+    for topic in focus_topics:
+        matched = find_template(topic)
+        if matched is not None and matched.course_id not in seen_ids:
+            selected.append(matched)
+            seen_ids.add(matched.course_id)
+
+    output_fn("\n已选课程清单（仅课程级自评）：")
     for idx, tpl in enumerate(selected, start=1):
-        output_fn(f"  [{idx}] [{tpl.discipline}] {tpl.name}（预设 {len(tpl.modules)} 个模块）")
+        concept_cnt = sum(len(m.concepts) for m in tpl.modules)
+        mode_hint = "冷启动/full" if tpl.default_origin == CourseOrigin.COLD_START else "自选/a2"
+        output_fn(
+            f"  [{idx}] [{tpl.discipline}] {tpl.name}（{mode_hint}，{len(tpl.modules)} 模块 / {concept_cnt} 预设知识点）"
+        )
 
     raw_remove = input_fn(
         "\n如需移除课程，请输入序号（逗号分隔）[留空保留全部]: "
@@ -213,7 +261,7 @@ def _run_interactive_init(
 
     custom_specs: list[tuple[str, str, list[str]]] = []
     raw_extra = input_fn(
-        "如需追加自定义课程/专题，请输入名称（逗号分隔）[留空跳过]: "
+        "如需追加自定义课程/专题，请输入名称（逗号分隔；更复杂课程推荐用 knowtree-curriculum 子 Skill 导入）[留空跳过]: "
     ).strip()
     for extra_name in _split_csv_items([raw_extra]):
         matched = find_template(extra_name)
@@ -241,19 +289,20 @@ def _run_interactive_init(
 
     courses: list[Course] = []
     for tpl in selected:
-        rating = _ask_course_rating(f"[{tpl.discipline}] {tpl.name}")
-        courses.append(build_cold_start_course(tpl, rating))
+        mode_tag = "冷启动/full" if tpl.default_origin == CourseOrigin.COLD_START else "自选/a2"
+        rating = _ask_course_rating(f"[{tpl.discipline}] {tpl.name} ({mode_tag})")
+        courses.append(build_course_from_template(tpl, rating))
 
     for discipline, cname, mods in custom_specs:
-        rating = _ask_course_rating(f"[{discipline}] {cname}")
+        rating = _ask_course_rating(f"[{discipline}] {cname} (自选/a2)")
         courses.append(
             build_custom_course(
                 discipline=discipline,
                 name=cname,
                 initial_rating=rating,
                 modules=mods,
-                origin=CourseOrigin.COLD_START,
-                ceiling_mode=CeilingMode.FULL,
+                origin=CourseOrigin.ADDED,
+                ceiling_mode=CeilingMode.A2,
             )
         )
 
@@ -372,7 +421,8 @@ def _build_summary_payload(
             touched = [
                 f"{m.name}:{m.computed_mastery}"
                 for m in course.modules
-                if m.children or m.computed_mastery != course.initial_rating
+                if any(lf.is_measured for lf in collect_leaves(m.children))
+                or m.computed_mastery != course.initial_rating
             ]
             mode_tag = "*" if course.ceiling_mode == CeilingMode.A2 else ""
             if touched:
@@ -400,7 +450,8 @@ def _build_summary_payload(
         touched_mods = {
             m.name: m.computed_mastery
             for m in course.modules
-            if m.children or m.computed_mastery != course.initial_rating
+            if any(lf.is_measured for lf in collect_leaves(m.children))
+            or m.computed_mastery != course.initial_rating
         }
         item_dict: dict[str, Any] = {
             "id": course.course_id,
@@ -505,6 +556,7 @@ def _serialize_knowledge_node(
             "last_applied_date": node.last_applied_date,
             "last_seen_at": node.last_seen_at,
             "evidence_count": node.evidence_count,
+            "is_measured": node.is_measured,
             "notes": list(node.notes),
             "related_ids": list(node.related_ids),
             "next_eligible_date": get_next_eligible_date(
@@ -552,6 +604,8 @@ def _serialize_module(
     depth: int | None,
 ) -> dict[str, Any]:
     mod_path = f"{course_name}/{module.name}"
+    mod_leaves = collect_leaves(module.children)
+    measured_cnt = sum(1 for lf in mod_leaves if lf.is_measured)
     mod_dict: dict[str, Any] = {
         "id": module.id,
         "name": module.name,
@@ -561,7 +615,9 @@ def _serialize_module(
         "computed_mastery": module.computed_mastery,
         "tier": get_mastery_tier(module.computed_mastery).value,
         "label": get_mastery_label(module.computed_mastery),
-        "has_measured_leaves": bool(module.children),
+        "has_measured_leaves": measured_cnt > 0,
+        "measured_leaf_count": measured_cnt,
+        "total_leaf_count": len(mod_leaves),
     }
     if depth is not None and depth <= 0:
         mod_dict["children_count"] = len(module.children)
@@ -865,19 +921,35 @@ def _cmd_add_course(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    modules: list[str | tuple[str, str]] = list(_split_csv_items(args.modules))
-    if not modules:
-        tpl = find_template(args.name)
-        if tpl is not None:
-            modules = list(tpl.modules)
+    modules: list[str | tuple[str, str] | dict[str, Any]] = list(
+        _split_csv_items(args.modules)
+    )
+    tpl = find_template(args.name)
+    sources: tuple[str, ...] = ()
+    discipline = args.discipline
+    course_id = args.course_id
+
+    if not modules and tpl is not None:
+        modules = [
+            {"id": m.id, "name": m.name, "concepts": list(m.concepts)}
+            for m in tpl.modules
+        ]
+        sources = tpl.sources
+        if not discipline:
+            discipline = tpl.discipline
+        if not course_id:
+            course_id = tpl.course_id
+    elif not discipline:
+        raise ValueError("--discipline is required when adding a non-template course")
 
     course = store.add_course(
-        discipline=args.discipline,
-        name=args.name,
+        discipline=discipline,
+        name=tpl.name if (tpl is not None and not args.modules) else args.name,
         initial_rating=args.rating,
         modules=modules,
-        course_id=args.course_id,
+        course_id=course_id,
         ceiling_mode=CeilingMode(args.ceiling_mode),
+        sources=sources,
         today=args.date,
     )
     payload = {
@@ -887,10 +959,52 @@ def _cmd_add_course(
     if args.json:
         output_fn(_dump_json(payload, compact=True))
     else:
+        leaf_cnt = sum(len(collect_leaves(m.children)) for m in course.modules)
         output_fn(
             f"已新增课程：{course.name} ({course.course_id})｜学科：{course.discipline}｜"
             f"初始分：{course.initial_rating}｜上限模式：{course.ceiling_mode.value}｜"
-            f"模块数：{len(course.modules)}"
+            f"模块数：{len(course.modules)}｜预设知识点：{leaf_cnt}"
+        )
+    return 0
+
+
+def _cmd_import_course(
+    args: argparse.Namespace,
+    store: KnowTreeStore,
+    *,
+    output_fn: Callable[[str], None],
+) -> int:
+    if args.spec == "-":
+        raw_text = sys.stdin.read()
+    else:
+        spec_path = Path(args.spec).expanduser()
+        if not spec_path.exists():
+            raise ValueError(f"Course spec file not found: {spec_path}")
+        raw_text = spec_path.read_text(encoding="utf-8")
+
+    spec = json.loads(raw_text)
+    course = store.import_course_spec(
+        spec,
+        rating_override=args.rating,
+        origin_override=args.origin,
+        ceiling_mode_override=args.ceiling_mode,
+        force=args.force,
+        today=args.date,
+    )
+    leaf_cnt = sum(len(collect_leaves(m.children)) for m in course.modules)
+    payload = {
+        "ok": True,
+        "course": course.to_dict(),
+        "module_count": len(course.modules),
+        "preset_leaf_count": leaf_cnt,
+    }
+    if args.json:
+        output_fn(_dump_json(payload, compact=True))
+    else:
+        output_fn(
+            f"已导入课程大纲：{course.name} ({course.course_id})｜学科：{course.discipline}｜"
+            f"初始分：{course.initial_rating}｜模式：{course.origin.value}/{course.ceiling_mode.value}｜"
+            f"模块：{len(course.modules)}｜预设知识点：{leaf_cnt}"
         )
     return 0
 
@@ -1205,9 +1319,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_add = subparsers.add_parser(
         "add-course",
         parents=[shared],
-        help="Add a new course or frontier topic (defaults to ceiling_mode=a2)",
+        help="Add a new course or built-in elective (e.g. CS336; defaults to ceiling_mode=a2)",
     )
-    p_add.add_argument("--discipline", required=True, help="L1 discipline name")
+    p_add.add_argument("--discipline", default=None, help="L1 discipline name (optional for built-in templates)")
     p_add.add_argument("--name", required=True, help="L2 course or topic name")
     p_add.add_argument(
         "--rating",
@@ -1230,6 +1344,39 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_add.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
     p_add.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    # import-course
+    p_import = subparsers.add_parser(
+        "import-course",
+        parents=[shared],
+        help="Validate and import a structured course curriculum spec JSON (used by knowtree-curriculum)",
+    )
+    p_import.add_argument(
+        "--spec",
+        required=True,
+        help="Path to course spec JSON file, or '-' to read from stdin",
+    )
+    p_import.add_argument(
+        "--rating",
+        default=None,
+        help="Optional course-level 5-tier rating override (0/10/30/60/90)",
+    )
+    p_import.add_argument(
+        "--origin",
+        choices=[o.value for o in CourseOrigin],
+        default=None,
+        help="Optional origin override: cold_start | added",
+    )
+    p_import.add_argument(
+        "--ceiling-mode",
+        dest="ceiling_mode",
+        choices=[m.value for m in CeilingMode],
+        default=None,
+        help="Optional ceiling_mode override: full | a2",
+    )
+    p_import.add_argument("--force", action="store_true", help="Overwrite if course_id already exists")
+    p_import.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
+    p_import.add_argument("--json", action="store_true", help="Emit JSON output")
 
     # review
     p_review = subparsers.add_parser(
@@ -1322,6 +1469,8 @@ def main(
             return _cmd_set(args, store, output_fn=out)
         if cmd == "add-course":
             return _cmd_add_course(args, store, output_fn=out)
+        if cmd == "import-course":
+            return _cmd_import_course(args, store, output_fn=out)
         if cmd == "review":
             return _cmd_review(args, store, output_fn=out)
         if cmd == "history":

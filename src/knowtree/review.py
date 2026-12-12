@@ -187,6 +187,9 @@ def build_review_report(
     for course in courses:
         for rec in iter_course_leaves(course):
             leaf = rec.leaf
+            # Preset syllabus leaves not yet touched in dialogue must not flood review
+            if not leaf.is_measured:
+                continue
             unseen_days = _days_since_seen(leaf, anchor)
 
             is_ready = is_a2_cooldown_ready(
@@ -284,6 +287,8 @@ def select_recent_weak_nodes(
     candidates: list[LeafRecord] = []
     for course in courses:
         for rec in iter_course_leaves(course):
+            if not rec.leaf.is_measured:
+                continue
             if rec.leaf.mastery <= SUMMARY_WEAK_MAX_MASTERY or rec.leaf.notes:
                 candidates.append(rec)
 

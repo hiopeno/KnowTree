@@ -20,10 +20,10 @@ description: >-
    knowtree summary --json --compact
    ```
    *(If `ERR_CONFIG_NOT_FOUND`, ask the user to run `knowtree init` first—course-level 5-tier rating only.)*
-2. When the user's prompt targets a specific course or module, fetch only that branch and check for existing synonyms before inventing a new path:
+2. When the user's prompt targets a specific course or module, fetch that branch first so you align directly to existing preset L4 leaf paths instead of inventing synonym duplicates:
    ```bash
-   knowtree get "操作系统/并发与同步" --json
-   knowtree search "lost wakeup" --json
+   knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json
+   knowtree search "FlashAttention" --json
    ```
 
 ## Step 2: Signal Classification (3-in-1) & Noise Firewall
@@ -58,21 +58,21 @@ Only when the queried branch contains a due node (`10 <= x <= 30` unseen `>= 5` 
 1. Before finishing the reply, commit 1–3 signals in one call (default `--non-leaf-policy fallback` safely redirects non-leaf targets to `<node>/基础概念` without harming child nodes):
    ```bash
    knowtree update --batch-json '[
-     {"path":"操作系统/并发与同步/锁/lost wakeup","signal":"unfamiliar","note":"询问条件变量为何会丢失唤醒"},
-     {"path":"大模型架构/注意力优化与 KV Cache/KV Cache","signal":"applied"}
+     {"path":"线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）","signal":"unfamiliar","note":"忘记右奇异向量与特征向量的对应关系"},
+     {"path":"CS336/GPU 硬件、内存层次与 Triton 算子/FlashAttention 在线 Softmax 与 IO 感知分块","signal":"applied"}
    ]' --json
    ```
 2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, and `after` from the CLI output (never invent numbers; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
    ```markdown
-   > 📊 **知识图谱更新**：`操作系统/并发与同步/锁/lost wakeup` `60 → 20`（陌生提问，记录误区）｜`大模型架构/注意力优化与 KV Cache/KV Cache` `60 → 70`（准确运用）
+   > 📊 **知识图谱更新**：`线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）` `60 → 20`（陌生提问，记录误区）｜`CS336/GPU 硬件、内存层次与 Triton 算子/FlashAttention 在线 Softmax 与 IO 感知分块` `0 → 10`（准确运用）
    ```
    - If `status == "skipped"`, honor the CLI reason (`daily_cap_reached`: 同日已加分 / `cooldown_anchored`: 已锚定冷却起点 / `cooldown_active`: 冷却中，可附 `next_eligible_date` / `already_mastered`: 已精通 `100`).
    - If `redirected_from` is non-null, display `resolved_path` (`<node>/基础概念`) faithfully.
 3. **Immediate User Override**: If the user disputes a score (e.g., "这个我其实很熟，调回 60"), immediately call `knowtree set` (accepts `0 ~ 100` multiples of `10`):
    ```bash
-   knowtree set --path "操作系统/并发与同步/锁/lost wakeup" --value 60 --note "用户手动纠偏" --json
+   knowtree set --path "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）" --value 60 --note "用户手动纠偏" --json
    ```
-4. **New Courses/Topics**: If the user starts studying a brand-new subject not in `summary`, run `knowtree add-course --discipline "<学科>" --name "<课程>" --rating <0|10|30|60|90> --modules "<模块1,模块2>" --json` (defaults to `a2` forgetting-curve mode).
+4. **New Courses/Topics**: If the user wants to add a brand-new subject not in `summary`, delegate to the **`knowtree-curriculum`** sub-skill (web-researched syllabus → user preview → `knowtree import-course --spec <file> --json`), or run `knowtree add-course --name "<课程>" --rating <0|10|30|60|90> [--discipline "<学科>" --modules "<模块1,模块2>"] --json` (defaults to `a2` forgetting-curve mode).
 
 ## On-Demand Review & History Commands
 

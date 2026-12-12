@@ -44,7 +44,12 @@ from knowtree.scoring import (
     initial_ceiling_and_stage,
     recompute_course_mastery,
 )
-from knowtree.templates import build_custom_course, make_unique_id, slugify_id
+from knowtree.templates import (
+    build_custom_course,
+    make_unique_id,
+    slugify_id,
+    validate_and_build_course_spec,
+)
 
 FALLBACK_LEAF_ID: str = "basic_concepts"
 ENV_KNOWTREE_HOME: str = "KNOWTREE_HOME"
@@ -446,7 +451,7 @@ class KnowTreeStore:
 
         self.save_config(config)
         for course in courses:
-            recompute_course_mastery(course, prior_weight=scoring_cfg.prior_weight)
+            recompute_course_mastery(course)
             self.save_course(course)
             init_ceiling, init_stage = initial_ceiling_and_stage(
                 course.initial_rating, course.ceiling_mode
@@ -525,10 +530,12 @@ class KnowTreeStore:
         discipline: str,
         name: str,
         initial_rating: int | str,
-        modules: Sequence[str | tuple[str, str]],
+        modules: Sequence[str | tuple[str, str] | dict[str, Any]],
         course_id: str | None = None,
         ceiling_mode: CeilingMode | str = CeilingMode.A2,
         origin: CourseOrigin | str = CourseOrigin.ADDED,
+        sources: Sequence[str] = (),
+        force: bool = False,
         today: date | str | None = None,
         now_iso: str | None = None,
     ) -> Course:
@@ -541,12 +548,56 @@ class KnowTreeStore:
             course_id=course_id,
             origin=origin,
             ceiling_mode=ceiling_mode,
+            sources=sources,
         )
-        if self.course_path(course.course_id).exists():
+        return self._persist_new_course(
+            course,
+            force=force,
+            today=today,
+            now_iso=now_iso,
+            note="新增课程",
+        )
+
+    def import_course_spec(
+        self,
+        spec: dict[str, Any],
+        *,
+        rating_override: int | str | None = None,
+        origin_override: CourseOrigin | str | None = None,
+        ceiling_mode_override: CeilingMode | str | None = None,
+        force: bool = False,
+        today: date | str | None = None,
+        now_iso: str | None = None,
+    ) -> Course:
+        """Validate a curriculum spec JSON (from `knowtree-curriculum`) and persist it."""
+        course = validate_and_build_course_spec(
+            spec,
+            rating_override=rating_override,
+            origin_override=origin_override,
+            ceiling_mode_override=ceiling_mode_override,
+        )
+        return self._persist_new_course(
+            course,
+            force=force,
+            today=today,
+            now_iso=now_iso,
+            note="导入课程大纲",
+        )
+
+    def _persist_new_course(
+        self,
+        course: Course,
+        *,
+        force: bool,
+        today: date | str | None,
+        now_iso: str | None,
+        note: str,
+    ) -> Course:
+        if self.course_path(course.course_id).exists() and not force:
             raise CourseAlreadyExistsError(course.course_id)
 
         scoring_cfg = self._load_scoring_config()
-        recompute_course_mastery(course, prior_weight=scoring_cfg.prior_weight)
+        recompute_course_mastery(course)
         self.save_course(course)
 
         _, today_str, ts_str = _now_iso_and_date(today, now_iso)
@@ -578,7 +629,7 @@ class KnowTreeStore:
                 stage_after=init_stage,
                 status=UpdateStatus.APPLIED,
                 skip_reason=None,
-                note="新增课程",
+                note=note,
                 course_mastery_after=course.computed_mastery,
             )
         )
@@ -1022,9 +1073,7 @@ class KnowTreeStore:
             )
 
         transition.source = resolved_source
-        course_mastery_after = recompute_course_mastery(
-            course, prior_weight=scoring_cfg.prior_weight
-        )
+        course_mastery_after = recompute_course_mastery(course)
         self.save_course(course)
 
         entry = ChangelogEntry(
@@ -1113,9 +1162,7 @@ class KnowTreeStore:
                 note=note,
             )
 
-        course_mastery_after = recompute_course_mastery(
-            course, prior_weight=scoring_cfg.prior_weight
-        )
+        course_mastery_after = recompute_course_mastery(course)
         self.save_course(course)
 
         entry = ChangelogEntry(

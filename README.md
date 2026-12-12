@@ -7,8 +7,10 @@ AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯�
 - **Phase 1**：项目脚手架、数据模型（`models.py`）与确定性纯整数 `0 ~ 100` 评分状态机（`scoring.py`）。
 - **Phase 2**：原子存储层、路径寻址、非叶子保护策略、变更日志（`storage.py`）与内置课程/科研专题模板库（`templates.py`）。
 - **Phase 3**：完整 9 命令 CLI 工具（`cli.py`）与复习/每日复盘引擎（`review.py`）。
-- **Phase 4**：伴随式学习 AI Skill（`skill/knowtree-learning/SKILL.md`）与多客户端挂载说明。
+- **Phase 4**：伴随式学习 AI Skill（`skill/knowtree-learning/SKILL.md`）+ 联网课程骨架构建子 Skill（`skill/knowtree-curriculum/SKILL.md`）与多客户端挂载说明。
 - **Phase 5**：零依赖纯静态单页可视化看板生成器（`viz.py`、`knowtree export-viz`）。
+
+> **内置精简课程模板**：冷启动默认仅包含 **`线性代数`**（7 模块 / 40 预设知识点，`full` 模式），自选新增默认仅包含 **`CS336`**（Stanford *Language Modeling from Scratch*，8 模块 / 48 预设知识点，`a2` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 联网检索权威大纲后经 `knowtree import-course` 导入。
 
 ## 1. 安装 CLI 与冷启动初始化
 
@@ -38,17 +40,15 @@ Skill 文件位于仓库内的 `skill/knowtree-learning/SKILL.md`。按所用客
 ### Antigravity / Codex / 兼容 `.agents/skills` 的客户端
 
 ```bash
-# 全局生效（推荐，跨所有项目共享个人知识图谱）
+# 全局生效（推荐，同时挂载日常伴随学习 Skill + 课程骨架构建子 Skill）
 mkdir -p ~/.agents/skills
 ln -s "$(pwd)/skill/knowtree-learning" ~/.agents/skills/knowtree-learning
+ln -s "$(pwd)/skill/knowtree-curriculum" ~/.agents/skills/knowtree-curriculum
 
 # 或者挂载到 Antigravity 全局配置目录
 mkdir -p ~/.gemini/config/skills
 ln -s "$(pwd)/skill/knowtree-learning" ~/.gemini/config/skills/knowtree-learning
-
-# 若仅希望在单个工作区生效，则链接到项目根目录的 .agents/skills/
-mkdir -p /path/to/your-project/.agents/skills
-ln -s "$(pwd)/skill/knowtree-learning" /path/to/your-project/.agents/skills/knowtree-learning
+ln -s "$(pwd)/skill/knowtree-curriculum" ~/.gemini/config/skills/knowtree-curriculum
 ```
 
 ### Claude Code
@@ -57,10 +57,7 @@ ln -s "$(pwd)/skill/knowtree-learning" /path/to/your-project/.agents/skills/know
 # 全局生效（推荐）
 mkdir -p ~/.claude/skills
 ln -s "$(pwd)/skill/knowtree-learning" ~/.claude/skills/knowtree-learning
-
-# 或仅在当前项目生效
-mkdir -p /path/to/your-project/.claude/skills
-ln -s "$(pwd)/skill/knowtree-learning" /path/to/your-project/.claude/skills/knowtree-learning
+ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
 ```
 
 ### 其他支持 `SKILL.md` 的 Agent 客户端
@@ -86,7 +83,8 @@ knowtree get "操作系统/并发与同步" --json            # 按需子树查�
 knowtree search "lost wakeup" --json                 # 跨课程模糊检索
 knowtree update --path "..." --signal applied --json # 确定性更新与回显
 knowtree set --path "..." --value 60 --json          # 人工纠偏
-knowtree add-course --discipline "..." --name "..." --rating 0 --modules "M1,M2"
+knowtree add-course --name "CS336" --rating 0        # 一键加入内置自选课 CS336（默认 a2）
+knowtree import-course --spec course_spec.json       # 校验并导入子 Skill 检索生成的课程大纲
 knowtree review --days 5 --format md                 # 生成 GitBook 风格复习清单
 knowtree history --days 7 --json                     # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html          # 导出纯静态单页可视化看板（双击浏览器即开）

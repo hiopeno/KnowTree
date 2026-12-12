@@ -798,7 +798,7 @@ class TestCeilingRollbackBehavior:
 
 
 # ---------------------------------------------------------------------------
-# 7. Criterion 6: Aggregation (0 leaves / 1 leaf / 10 leaves / w0=0 / L4->L1)
+# 7. Criterion 6: Aggregation (0 leaves / 1 leaf / 10 leaves / L4->L1)
 # ---------------------------------------------------------------------------
 
 
@@ -815,46 +815,21 @@ class TestHierarchicalAggregation:
         with pytest.raises(ValueError):
             round_half_up_div(10, 0)
 
-    def test_module_aggregation_four_required_cases(self) -> None:
-        # Case 1: 0 leaves -> equals prior
-        assert compute_module_mastery(prior=60, leaf_scores=[], prior_weight=3) == 60
-        assert compute_module_mastery(prior=0, leaf_scores=[], prior_weight=3) == 0
-        assert compute_module_mastery(prior=60, leaf_scores=[], prior_weight=0) == 60
+    def test_module_aggregation_pure_leaf_mean_and_empty_prior_fallback(self) -> None:
+        # 0 leaves -> falls back to module prior
+        assert compute_module_mastery(prior=60, leaf_scores=[]) == 60
+        assert compute_module_mastery(prior=0, leaf_scores=[]) == 0
 
-        # Case 2: 1 leaf -> (3*60 + 20) / (3 + 1) = 200 / 4 = 50 (Section 2.3 example!)
-        assert compute_module_mastery(prior=60, leaf_scores=[20], prior_weight=3) == 50
-        # Half-up check: (3*60 + 10) / 4 = 190 / 4 = 47.5 -> 48
-        assert compute_module_mastery(prior=60, leaf_scores=[10], prior_weight=3) == 48
-        # Half-up check: (3*0 + 10) / 4 = 2.5 -> 3
-        assert compute_module_mastery(prior=0, leaf_scores=[10], prior_weight=3) == 3
+        # 1 leaf -> equals exact leaf mastery
+        assert compute_module_mastery(prior=60, leaf_scores=[20]) == 20
+        assert compute_module_mastery(prior=90, leaf_scores=[10]) == 10
 
-        # Case 3: 10 leaves -> (3*60 + 10*20) / (3 + 10) = 380 / 13 = 29.23 -> 29
-        ten_leaves_low = [20] * 10
-        assert (
-            compute_module_mastery(prior=60, leaf_scores=ten_leaves_low, prior_weight=3)
-            == 29
-        )
-        # (3*0 + 10*100) / 13 = 1000 / 13 = 76.92 -> 77
-        ten_leaves_high = [100] * 10
-        assert (
-            compute_module_mastery(prior=0, leaf_scores=ten_leaves_high, prior_weight=3)
-            == 77
-        )
-
-        # Case 4: w0 = 0 -> strictly pure arithmetic mean of leaves (ignores prior)
-        assert compute_module_mastery(prior=90, leaf_scores=[20], prior_weight=0) == 20
-        assert (
-            compute_module_mastery(prior=90, leaf_scores=[10, 20, 40], prior_weight=0)
-            == 23
-        )
-        assert (
-            compute_module_mastery(prior=0, leaf_scores=[10, 20, 50], prior_weight=0)
-            == 27
-        )
-        assert (
-            compute_module_mastery(prior=90, leaf_scores=ten_leaves_low, prior_weight=0)
-            == 20
-        )
+        # Multiple leaves -> pure integer half-up arithmetic mean
+        assert compute_module_mastery(prior=90, leaf_scores=[10, 20, 40]) == 23
+        assert compute_module_mastery(prior=0, leaf_scores=[10, 20, 50]) == 27
+        assert compute_module_mastery(prior=60, leaf_scores=[20, 60, 60, 60, 60, 60]) == 53
+        assert compute_module_mastery(prior=60, leaf_scores=[20] * 10) == 20
+        assert compute_module_mastery(prior=0, leaf_scores=[100] * 10) == 100
 
     def test_nested_l4_to_l3_to_l2_to_l1_recomputation(self) -> None:
         # L4 group `lock` contains leaf (20) AND nested L5 group with two leaves (80, 80)
@@ -875,14 +850,14 @@ class TestHierarchicalAggregation:
             children=[leaf_lw, sub_group],
         )
 
-        # Module 1: prior=60, 3 leaves [20, 80, 80] -> (3*60 + 180) / 6 = 360 / 6 = 60
+        # Module 1: 3 leaves [20, 80, 80] -> mean = 60
         mod_conc = ModuleNode.from_prior(
             id="concurrency",
             name="并发与同步",
             prior=60,
             children=[lock_group],
         )
-        # Module 2: prior=60, 1 leaf [20] -> (3*60 + 20) / 4 = 50
+        # Module 2: 1 leaf [20] -> mean = 20
         mod_mem = ModuleNode.from_prior(
             id="memory",
             name="内存管理",
@@ -891,7 +866,7 @@ class TestHierarchicalAggregation:
                 LeafNode(id="paging", name="分页", mastery=20, ceiling=100, stage=10)
             ],
         )
-        # Module 3: prior=60, 0 leaves -> 60 (pure prior)
+        # Module 3: 0 leaves -> 60 (prior fallback)
         mod_fs = ModuleNode.from_prior(id="fs", name="文件系统", prior=60)
 
         os_course = Course(
@@ -905,25 +880,16 @@ class TestHierarchicalAggregation:
             modules=[mod_conc, mod_mem, mod_fs],
         )
 
-        # Recompute with default w0=3
-        course_score = recompute_course_mastery(os_course, prior_weight=3)
+        course_score = recompute_course_mastery(os_course)
         assert sub_group.computed_mastery == 80
         assert lock_group.computed_mastery == 60
-        assert mod_conc.computed_mastery == 60
-        assert mod_mem.computed_mastery == 50
-        assert mod_fs.computed_mastery == 60
-        # Course = round((60 + 50 + 60) / 3) = round(170 / 3) = 57
-        assert course_score == 57
-        assert os_course.computed_mastery == 57
-        assert type(os_course.computed_mastery) is int
-
-        # Recompute with w0=0 -> mod_mem becomes 20 (pure leaf mean), mod_fs stays 60
-        course_score_w0 = recompute_course_mastery(os_course, prior_weight=0)
         assert mod_conc.computed_mastery == 60
         assert mod_mem.computed_mastery == 20
         assert mod_fs.computed_mastery == 60
         # Course = round((60 + 20 + 60) / 3) = round(140 / 3) = 47
-        assert course_score_w0 == 47
+        assert course_score == 47
+        assert os_course.computed_mastery == 47
+        assert type(os_course.computed_mastery) is int
 
         # L1 discipline aggregation across multiple courses
         ds_course = Course.create_cold_start(
@@ -940,11 +906,9 @@ class TestHierarchicalAggregation:
             initial_rating=30,
             module_specs=[("eigen", "特征值")],
         )
-        # Re-establish os_course at 57 (w0=3)
-        recompute_course_mastery(os_course, prior_weight=3)
         disciplines = compute_discipline_mastery([os_course, ds_course, math_course])
-        # 计算机科学: round((57 + 90) / 2) = round(73.5) = 74
-        assert disciplines == {"计算机科学": 74, "数学基础": 30}
+        # 计算机科学: round((47 + 90) / 2) = round(68.5) = 69
+        assert disciplines == {"计算机科学": 69, "数学基础": 30}
         assert all(type(v) is int for v in disciplines.values())
 
     def test_recompute_empty_group_and_empty_course(self) -> None:
@@ -965,9 +929,9 @@ class TestHierarchicalAggregation:
         assert recompute_course_mastery(empty_course) == 30
 
     def test_module_recompute_prevents_leaf_heavy_module_dominating_course(self) -> None:
-        # Module 1 has 10 leaves all at 100 -> module mastery = round((3*60+1000)/13) = 91
+        # Module 1 has 10 leaves all at 100 -> module mastery = 100
         # Module 2 has 0 leaves, prior = 0 -> module mastery = 0
-        # Course mastery = round((91 + 0) / 2) = 46 (balanced per module, not 10:1)
+        # Course mastery = round((100 + 0) / 2) = 50 (balanced per module, not 10:1)
         m1 = ModuleNode.from_prior(
             id="m1",
             name="高频模块",
@@ -988,8 +952,8 @@ class TestHierarchicalAggregation:
             computed_mastery=60,
             modules=[m1, m2],
         )
-        assert recompute_module_mastery(m1) == 91
-        assert recompute_course_mastery(course) == 46
+        assert recompute_module_mastery(m1) == 100
+        assert recompute_course_mastery(course) == 50
 
 
 # ---------------------------------------------------------------------------
@@ -1074,7 +1038,6 @@ class TestSchemaSerializationAndInvariants:
                 "focus_topics": ["大模型架构", "Agent Harness"],
             },
             "scoring": {
-                "prior_weight": 3,
                 "daily_applied_cap": 1,
                 "a2_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90],
             },

@@ -21,7 +21,6 @@ MIN_STAGE: int = 1
 MAX_STAGE: int = 10
 STAGE_STEP: int = 10
 
-DEFAULT_PRIOR_WEIGHT: int = 3
 DEFAULT_DAILY_APPLIED_CAP: int = 1
 A2_COOLDOWN_DAYS: tuple[int, ...] = (1, 1, 2, 3, 8, 15, 30, 30, 90)
 MAX_NOTES_PER_NODE: int = 5
@@ -229,12 +228,10 @@ class UserProfile:
 class ScoringConfig:
     """Scoring parameters in config.json (Section 2.2)."""
 
-    prior_weight: int = DEFAULT_PRIOR_WEIGHT
     daily_applied_cap: int = DEFAULT_DAILY_APPLIED_CAP
     a2_cooldown_days: list[int] = field(default_factory=lambda: list(A2_COOLDOWN_DAYS))
 
     def __post_init__(self) -> None:
-        validate_non_negative_int(self.prior_weight, "prior_weight")
         cap = _require_strict_int(self.daily_applied_cap, "daily_applied_cap")
         if cap < 1:
             raise ValueError(f"daily_applied_cap must be >= 1, got {cap}")
@@ -256,7 +253,6 @@ class ScoringConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "prior_weight": self.prior_weight,
             "daily_applied_cap": self.daily_applied_cap,
             "a2_cooldown_days": list(self.a2_cooldown_days),
         }
@@ -264,7 +260,6 @@ class ScoringConfig:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ScoringConfig:
         return cls(
-            prior_weight=data.get("prior_weight", DEFAULT_PRIOR_WEIGHT),
             daily_applied_cap=data.get("daily_applied_cap", DEFAULT_DAILY_APPLIED_CAP),
             a2_cooldown_days=list(data.get("a2_cooldown_days", A2_COOLDOWN_DAYS)),
         )
@@ -333,6 +328,11 @@ class LeafNode:
     @property
     def is_leaf(self) -> bool:
         return True
+
+    @property
+    def is_measured(self) -> bool:
+        """True once this leaf has at least one real dialogue or manual record."""
+        return self.evidence_count > 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -421,7 +421,7 @@ def knowledge_node_from_dict(data: dict[str, Any]) -> KnowledgeNode:
 
 @dataclass
 class ModuleNode:
-    """L3 core module node with Bayesian prior and child L4+ nodes (Section 2.3)."""
+    """L3 core module node with initial prior and child L4+ nodes (Section 2.3)."""
 
     id: str
     name: str
@@ -490,6 +490,7 @@ class Course:
     initial_rating: int
     computed_mastery: int
     modules: list[ModuleNode] = field(default_factory=list)
+    sources: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _require_non_empty_str(self.course_id, "course_id")
@@ -499,6 +500,7 @@ class Course:
         self.ceiling_mode = CeilingMode(self.ceiling_mode)
         validate_initial_rating(self.initial_rating, "initial_rating")
         validate_mastery(self.computed_mastery, "computed_mastery")
+        self.sources = [str(s).strip() for s in self.sources if str(s).strip()]
 
     @classmethod
     def create_cold_start(
@@ -508,6 +510,8 @@ class Course:
         name: str,
         initial_rating: int,
         module_specs: Sequence[tuple[str, str]],
+        *,
+        sources: Sequence[str] = (),
     ) -> Course:
         """Create a cold-start course (origin='cold_start', ceiling_mode='full').
 
@@ -527,6 +531,7 @@ class Course:
             initial_rating=rating,
             computed_mastery=rating,
             modules=modules,
+            sources=list(sources),
         )
 
     @classmethod
@@ -538,6 +543,8 @@ class Course:
         initial_rating: int,
         module_specs: Sequence[tuple[str, str]],
         ceiling_mode: CeilingMode = CeilingMode.A2,
+        *,
+        sources: Sequence[str] = (),
     ) -> Course:
         """Create a newly added course/topic (origin='added', default ceiling_mode='a2')."""
         rating = validate_initial_rating(initial_rating, "initial_rating")
@@ -555,10 +562,11 @@ class Course:
             initial_rating=rating,
             computed_mastery=rating,
             modules=modules,
+            sources=list(sources),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "course_id": self.course_id,
             "discipline": self.discipline,
             "name": self.name,
@@ -568,6 +576,9 @@ class Course:
             "computed_mastery": self.computed_mastery,
             "modules": [module.to_dict() for module in self.modules],
         }
+        if self.sources:
+            data["sources"] = list(self.sources)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Course:
@@ -581,6 +592,7 @@ class Course:
             initial_rating=initial_rating,
             computed_mastery=data.get("computed_mastery", initial_rating),
             modules=[ModuleNode.from_dict(m) for m in data.get("modules", [])],
+            sources=list(data.get("sources", [])),
         )
 
 

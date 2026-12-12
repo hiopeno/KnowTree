@@ -6,7 +6,7 @@ Implements Chapter 3 of PROJECT_DEV_PLAN.md:
 - 3 cognitive signals (misconception / unfamiliar / applied) with unified +10 step,
   daily anti-farming cap, and dual ceiling modes (`full` vs `a2` forgetting curve)
   (Section 3.3)
-- Bottom-up integer aggregation (L4+ -> L3 Bayesian smoothing -> L2 -> L1)
+- Bottom-up integer aggregation (L4+ -> L3 arithmetic mean -> L2 -> L1)
   (Section 3.4)
 """
 
@@ -20,7 +20,6 @@ from knowtree.models import (
     CeilingMode,
     ChangeSource,
     Course,
-    DEFAULT_PRIOR_WEIGHT,
     GroupNode,
     INITIAL_RATING_MAP,
     INITIAL_RATING_TIER_MAP,
@@ -288,7 +287,9 @@ def _apply_transition(
     node.last_seen_at = timestamp_str
     if is_new:
         node.evidence_count = 1
-    elif status == UpdateStatus.APPLIED:
+    elif status == UpdateStatus.APPLIED or (
+        node.evidence_count == 0 and skip_reason == SkipReason.COOLDOWN_ANCHORED
+    ):
         node.evidence_count += 1
 
     return TransitionResult(
@@ -586,29 +587,21 @@ def recompute_group_mastery(group: GroupNode) -> int:
 def compute_module_mastery(
     prior: int,
     leaf_scores: Sequence[int],
-    prior_weight: int = DEFAULT_PRIOR_WEIGHT,
 ) -> int:
-    """Compute L3 module mastery via Bayesian smoothing (Section 3.4).
+    """Compute L3 module mastery as integer arithmetic mean of leaves (Section 3.4).
 
-    score(L3) = round((w0 * prior + sum(s_i)) / (w0 + n)), or `prior` when n == 0.
-    Setting `prior_weight=0` strictly reduces to the pure arithmetic mean of leaves.
+    Returns `prior` when the module has no leaves, otherwise `round(sum(s_i) / n)`.
     """
     checked_prior = validate_mastery(prior, "prior")
-    checked_w0 = validate_non_negative_int(prior_weight, "prior_weight")
     if not leaf_scores:
         return checked_prior
     total_leaves = 0
     for score in leaf_scores:
         total_leaves += validate_mastery(score, "leaf_score")
-    numerator = checked_w0 * checked_prior + total_leaves
-    denominator = checked_w0 + len(leaf_scores)
-    return round_half_up_div(numerator, denominator)
+    return round_half_up_div(total_leaves, len(leaf_scores))
 
 
-def recompute_module_mastery(
-    module: ModuleNode,
-    prior_weight: int = DEFAULT_PRIOR_WEIGHT,
-) -> int:
+def recompute_module_mastery(module: ModuleNode) -> int:
     """Recompute all L4+ groups inside `module` and update `module.computed_mastery`."""
     for child in module.children:
         if isinstance(child, GroupNode):
@@ -617,18 +610,14 @@ def recompute_module_mastery(
     module.computed_mastery = compute_module_mastery(
         module.prior,
         [leaf.mastery for leaf in leaves],
-        prior_weight=prior_weight,
     )
     return module.computed_mastery
 
 
-def recompute_course_mastery(
-    course: Course,
-    prior_weight: int = DEFAULT_PRIOR_WEIGHT,
-) -> int:
+def recompute_course_mastery(course: Course) -> int:
     """Recompute L4+ -> L3 -> L2 mastery across the entire course tree."""
     for module in course.modules:
-        recompute_module_mastery(module, prior_weight=prior_weight)
+        recompute_module_mastery(module)
     if not course.modules:
         course.computed_mastery = course.initial_rating
         return course.computed_mastery

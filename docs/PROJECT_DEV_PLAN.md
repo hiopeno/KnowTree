@@ -48,7 +48,7 @@ knowtree/
 │       ├── __init__.py
 │       ├── cli.py                  # CLI 命令入口（argparse / typer）
 │       ├── models.py               # 数据结构定义（dataclass / pydantic）
-│       ├── scoring.py              # 6 档语义、3 信号转移、A2 遗忘曲线上限、平滑聚合核心算法
+│       ├── scoring.py              # 6 档语义、3 信号转移、A2 遗忘曲线上限、层级均值聚合核心算法
 │       ├── storage.py              # 课程 JSON 与 changelog.jsonl 的原子读写
 │       ├── templates.py            # 按学历/专业内置的课程与 L3 模块骨架模板
 │       ├── review.py               # 到期复习/待巩固节点检索与每日复盘导出
@@ -57,7 +57,7 @@ knowtree/
 │   └── knowtree-learning/
 │       └── SKILL.md                # 可直接挂载到 agent‘ / Claude Code 等客户端的 Skill 文件
 ├── data/                           # 运行时生成（建议独立 Git 追踪或默认位于 ~/.knowtree/）
-│   ├── config.json                 # 用户画像、聚合权重 w0、A2 遗忘间隔等配置
+│   ├── config.json                 # 用户画像、单日防刷上限、A2 遗忘间隔等配置
 │   ├── courses/
 │   │   ├── cs_os.json              # 每门课程/专题一个独立树状 JSON 文件
 │   │   ├── cs_ds.json
@@ -82,7 +82,6 @@ knowtree/
     "focus_topics": ["大模型架构", "Agent Harness"]
   },
   "scoring": {
-    "prior_weight": 3,
     "daily_applied_cap": 1,
     "a2_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90]
   },
@@ -108,7 +107,7 @@ knowtree/
       "id": "concurrency",
       "name": "并发与同步",
       "prior": 60,
-      "computed_mastery": 50,
+      "computed_mastery": 20,
       "children": [
         {
           "id": "lock",
@@ -278,8 +277,8 @@ knowtree/
 1. **L4+ 中间分组节点**（有子节点的 L4+ 节点）：取其子树下所有实际叶子节点 `mastery` 的算术平均。
 2. **L3 核心模块节点**：
    - 若该模块下**尚无**任何 L4+ 叶子节点：`computed_mastery = prior`（前端可视化标记为“仅先验估算”）。
-   - 若该模块下有 $n \ge 1$ 个实际叶子节点 $\{s_1, \dots, s_n\}$，使用贝叶斯平滑公式（默认 $w_0 = 3$，在 `config.json` 中设为 `0` 即严格退化为纯叶子算术平均）：
-     $$\text{score}(L3) = \text{round}\left(\frac{w_0 \cdot \text{prior} + \sum_{i=1}^{n} s_i}{w_0 + n}\right)$$
+   - 若该模块下有 $n \ge 1$ 个实际叶子节点 $\{s_1, \dots, s_n\}$，直接取所有叶子节点的整数算术平均（四舍五入）：
+     $$\text{score}(L3) = \text{round}\left(\frac{\sum_{i=1}^{n} s_i}{n}\right)$$
 3. **L2 课程节点**：取其所有 L3 模块 `computed_mastery` 的算术平均（避免单个高频聊天的模块长出大量叶子后淹没其余模块）。
 4. **L1 学科汇总**（查询/可视化时实时聚合）：取该学科下所有 L2 课程 `computed_mastery` 的算术平均。
 
@@ -387,14 +386,14 @@ agent‘ 需在 `skill/knowtree-learning/SKILL.md` 中落地一份精炼、高�
   - 定义所有数据模型与 6 档语义映射函数、5 档初始化评分映射（`0 / 10 / 30 / 60 / 90`）；
   - 实现 3 大信号（`misconception` / `unfamiliar` / `applied`）的纯整数 `0 ~ 100` 状态机（全局统一 `+10` 步长）；
   - 实现单日防刷校验、`ceiling_mode="full"`（冷启动课程上限直达 `100`）与 `ceiling_mode="a2"`（第一天开放 `10`，按 A2 遗忘曲线 9 阶冷却数组 `[1, 1, 2, 3, 8, 15, 30, 30, 90]` 依次开放 `+10` 至 `100`，降分时上限同步回落）双模式；
-  - 实现 L4+ $\rightarrow$ L3（贝叶斯平滑 $w_0=3$，支持 `w0=0` 退化纯均值）$\rightarrow$ L2 $\rightarrow$ L1 的聚合重算。
+  - 实现 L4+ $\rightarrow$ L3（纯叶子算术平均，无叶子回退 `prior`）$\rightarrow$ L2 $\rightarrow$ L1 的聚合重算。
 - **验收标准（必须覆盖的单元测试）**：
   1. 新建节点与已有节点分别触发 3 类信号的精确分数断言；
   2. 同日多次 `applied` 仅第一次生效，其余返回 `daily_cap_reached`；
   3. **冷启动课程节点（`ceiling_mode="full"`）**：从 `60` 连续 4 个不同自然日触发 `applied`，不受冷却限制、精确按 `70 → 80 → 90 → 100` 递增；
   4. **新增课程节点（`ceiling_mode="a2"`）**：新节点第 0 天触发 `applied` 由 `0 → 10`，随后严格按第 `1, 2, 4, 7, 15, 30, 60, 90, 180` 天连续巩固精确依次升至 `20 → ... → 100`；提前 1 天触发必被 `cooldown_active` 拦截，且跨越 365 天触发一次也只解锁 `+10`、绝不跳级；
   5. `a2` 模式下 `50` 分节点触发 `misconception` 降为 `30` 且 `ceiling=30, stage=3`；触发 `unfamiliar` 降为 `20` 且 `ceiling=20, stage=2`；`full` 模式下同样扣分但 `ceiling` 保持 `100`、`stage` 保持 `10`；
-  6. 聚合分数在“无叶子 / 1 个叶子 / 10 个叶子 / `w0=0`”四种情形下精确无误。
+  6. 聚合分数在“无叶子 / 1 个叶子 / 多叶子（含四舍五入）”情形下精确无误。
 
 ### Phase 2：存储层、模板库与冷启动初始化
 - **目标文件**：`src/knowtree/storage.py`, `src/knowtree/templates.py`, `tests/test_storage.py`
@@ -441,7 +440,7 @@ agent‘ 需在 `skill/knowtree-learning/SKILL.md` 中落地一份精炼、高�
 你可以直接按 Phase 复制以下指令指挥 agent‘ 逐步实现与验收：
 
 ### 启动指令（Phase 1）
-> 请先完整阅读 `PROJECT_DEV_PLAN.md`。现在我们开始执行 **Phase 1**：初始化 `knowtree` Python 项目脚手架，并严格按照第 2、3 章规范实现 `models.py` 和 `scoring.py`（全链路采用 `0 ~ 100` 整数百分制，严格实现 6 档语义、5 档冷启动初值 `0 / 10 / 30 / 60 / 90`、3 类信号、全局统一 `+10` 步长、单日防刷、冷启动课程置顶上限 `ceiling_mode="full"` 与新增课程 A2 遗忘曲线 `10 → 100` 冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]` 双模式，以及贝叶斯平滑聚合）。完成后编写 `tests/test_scoring.py` 覆盖第 8 章列出的全部边界用例，运行 `pytest` 确保 100% 通过后再向我汇报。
+> 请先完整阅读 `PROJECT_DEV_PLAN.md`。现在我们开始执行 **Phase 1**：初始化 `knowtree` Python 项目脚手架，并严格按照第 2、3 章规范实现 `models.py` 和 `scoring.py`（全链路采用 `0 ~ 100` 整数百分制，严格实现 6 档语义、5 档冷启动初值 `0 / 10 / 30 / 60 / 90`、3 类信号、全局统一 `+10` 步长、单日防刷、冷启动课程置顶上限 `ceiling_mode="full"` 与新增课程 A2 遗忘曲线 `10 → 100` 冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]` 双模式，以及层级算术均值聚合）。完成后编写 `tests/test_scoring.py` 覆盖第 8 章列出的全部边界用例，运行 `pytest` 确保 100% 通过后再向我汇报。
 
 ### 续作指令（Phase 2 ~ 5）
 > Phase 1 验收通过。现在继续按 `PROJECT_DEV_PLAN.md` 执行 **Phase 2**（或 Phase 3 / 4 / 5），保持所有接口字段与文档契约完全一致，补齐对应单元测试并运行全量 `pytest`，确保已有测试全部通过且无回归。

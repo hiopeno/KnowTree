@@ -1,5 +1,5 @@
-"""Phase 4 tests: SKILL.md specification compliance, README mounting docs, and
-automated 5-scenario dialogue smoke tests against the real `knowtree` CLI.
+"""Phase 4 tests: SKILL.md & knowtree-curriculum SKILL.md contract compliance,
+README mounting docs, and 5-scenario dialogue smoke tests against the real CLI.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from knowtree.storage import KnowTreeStore
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_MD = REPO_ROOT / "skill" / "knowtree-learning" / "SKILL.md"
+CURRICULUM_SKILL_MD = REPO_ROOT / "skill" / "knowtree-curriculum" / "SKILL.md"
 README_MD = REPO_ROOT / "README.md"
 
 
@@ -50,23 +51,21 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
                 fm[key] = val.strip("\"'")
                 current_key = key
         elif current_key is not None and raw.startswith(" "):
-            joined = (fm[current_key] + " " + raw.strip()).strip()
-            fm[current_key] = joined
+            fm[current_key] = (fm[current_key] + " " + raw.strip()).strip()
     body = "\n".join(lines[end_idx + 1 :])
     return fm, body
 
 
 # ---------------------------------------------------------------------------
-# 1. SKILL.md & README.md Contract Compliance
+# 1. SKILL.md, knowtree-curriculum/SKILL.md & README.md Contract Compliance
 # ---------------------------------------------------------------------------
 
 
 class TestSkillDocumentContract:
-    def test_skill_frontmatter_and_line_budget(self) -> None:
+    def test_learning_skill_frontmatter_and_line_budget(self) -> None:
         assert SKILL_MD.exists(), f"Missing {SKILL_MD}"
         text = SKILL_MD.read_text(encoding="utf-8")
         line_count = len(text.splitlines())
-        # Phase 4 spec: 80 ~ 120 lines
         assert 80 <= line_count <= 120, f"Expected 80..120 lines, got {line_count}"
 
         fm, body = _parse_frontmatter(text)
@@ -74,7 +73,6 @@ class TestSkillDocumentContract:
         assert fm.get("description") and len(fm["description"]) >= 40
         assert "knowtree" in fm["description"]
 
-        # Required architectural rules, 5 steps, signals, firewall, depth tiers, commands, echo
         required_tokens = [
             "LLM Classifies, Python Computes",
             "Step 1",
@@ -98,6 +96,8 @@ class TestSkillDocumentContract:
             "knowtree update --batch-json",
             "knowtree set",
             "knowtree add-course",
+            "knowtree-curriculum",
+            "knowtree import-course",
             "knowtree review",
             "knowtree history",
             "知识图谱更新",
@@ -111,11 +111,36 @@ class TestSkillDocumentContract:
         assert "比较熟悉" not in text
         assert "非常熟悉" not in text
 
+    def test_curriculum_subskill_frontmatter_and_anti_drift_guardrails(self) -> None:
+        assert CURRICULUM_SKILL_MD.exists(), f"Missing {CURRICULUM_SKILL_MD}"
+        text = CURRICULUM_SKILL_MD.read_text(encoding="utf-8")
+        line_count = len(text.splitlines())
+        assert 60 <= line_count <= 120, f"Expected 60..120 lines, got {line_count}"
+
+        fm, body = _parse_frontmatter(text)
+        assert fm.get("name") == "knowtree-curriculum"
+        assert fm.get("description") and "import-course" in fm["description"]
+
+        for token in (
+            "LLM Researches & Structures, Python Validates & Persists",
+            "knowtree import-course",
+            "Conceptual, NEVER Chronological",
+            "MECE",
+            "Week 1",
+            "Lecture 3",
+            "较为了解",
+            "掌握",
+            "evidence_count = 0",
+        ):
+            assert token in body, f"Curriculum SKILL.md missing guardrail: {token!r}"
+        assert "比较熟悉" not in text
+        assert "非常熟悉" not in text
+
     def test_skill_batch_json_example_executes_cleanly_against_cli(
         self,
         tmp_path: Path,
     ) -> None:
-        """Verify the exact `--batch-json` snippet in SKILL.md works verbatim with `knowtree`."""
+        """Verify the exact `--batch-json` snippet in SKILL.md works verbatim with built-in templates."""
         text = SKILL_MD.read_text(encoding="utf-8")
         match = re.search(
             r"knowtree update --batch-json '(\[.*?\])' --json",
@@ -135,11 +160,11 @@ class TestSkillDocumentContract:
                     "user": {
                         "education": "研究生一年级",
                         "major": "计算机科学与技术",
-                        "focus_topics": ["大模型架构"],
+                        "focus_topics": ["CS336"],
                     },
                     "courses": [
-                        {"course_id": "cs_os", "rating": 60},
-                        {"course_id": "topic_llm_arch", "rating": 60},
+                        {"course_id": "math_linear_algebra", "rating": 60},
+                        {"course_id": "cs336_llm_scratch", "rating": 0},
                     ],
                 },
                 ensure_ascii=False,
@@ -176,18 +201,24 @@ class TestSkillDocumentContract:
         payload = json.loads(out)
         assert payload["ok"] is True
         assert payload["count"] == 2
+        # Both hit existing preset L4 LeafNodes cleanly (no duplicate nodes created!)
+        assert payload["updates"][0]["created_node"] is False
         assert payload["updates"][0]["before"] == 60
         assert payload["updates"][0]["after"] == 20
-        assert payload["updates"][1]["before"] == 60
-        assert payload["updates"][1]["after"] == 70
+        assert payload["updates"][1]["created_node"] is False
+        assert payload["updates"][1]["before"] == 0
+        assert payload["updates"][1]["after"] == 10
 
-    def test_readme_documents_skill_mounting_and_smoke_tests(self) -> None:
+    def test_readme_documents_both_skills_and_smoke_tests(self) -> None:
         text = README_MD.read_text(encoding="utf-8")
         for token in (
             "skill/knowtree-learning/SKILL.md",
+            "skill/knowtree-curriculum/SKILL.md",
             "~/.agents/skills/knowtree-learning",
+            "~/.agents/skills/knowtree-curriculum",
             "~/.claude/skills/knowtree-learning",
-            "~/.gemini/config/skills/knowtree-learning",
+            "~/.claude/skills/knowtree-curriculum",
+            "knowtree import-course",
             "Smoke Test",
             "knowtree set",
         ):
@@ -209,11 +240,11 @@ class TestFiveDialogueSmokeScenarios:
                     "user": {
                         "education": "研究生一年级",
                         "major": "计算机科学与技术",
-                        "focus_topics": ["大模型架构", "Agent Harness"],
+                        "focus_topics": ["CS336"],
                     },
                     "courses": [
-                        {"course_id": "cs_os", "rating": 60},
-                        {"course_id": "topic_llm_arch", "rating": 0},
+                        {"course_id": "math_linear_algebra", "rating": 60},
+                        {"course_id": "cs336_llm_scratch", "rating": 0},
                     ],
                 },
                 ensure_ascii=False,
@@ -244,9 +275,11 @@ class TestFiveDialogueSmokeScenarios:
             ["summary", "--data-dir", str(data_dir), "--json", "--compact"]
         )
         assert code == 0, err
-        assert "操作系统:60" in json.loads(out_sum)["courses"]
+        sum_courses = json.loads(out_sum)["courses"]
+        assert "线性代数:60" in sum_courses
+        assert "CS336*:0" in sum_courses
 
-        # Scenario (1): User exposes a clear misconception
+        # Scenario (1): User exposes a clear misconception on a preset leaf
         code, out_s1, err = _run_cli(
             [
                 "update",
@@ -256,9 +289,9 @@ class TestFiveDialogueSmokeScenarios:
                 json.dumps(
                     [
                         {
-                            "path": "操作系统/并发与同步/条件变量/虚假唤醒",
+                            "path": "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
                             "signal": "misconception",
-                            "note": "误以为条件变量只需 if 判断一次而无需 while 循环",
+                            "note": "误以为只有方阵才能做奇异值分解",
                         }
                     ],
                     ensure_ascii=False,
@@ -272,21 +305,21 @@ class TestFiveDialogueSmokeScenarios:
         u1 = json.loads(out_s1)["updates"][0]
         assert u1["signal"] == Signal.MISCONCEPTION.value
         assert u1["before"] == 60
-        assert u1["after"] == 10
-        assert u1["note"] == "误以为条件变量只需 if 判断一次而无需 while 循环"
+        assert u1["after"] == 40
+        assert u1["note"] == "误以为只有方阵才能做奇异值分解"
 
-        # Scenario (2): Zero-background unfamiliar question (prior = 0 -> 10)
+        # Scenario (2): Zero-background unfamiliar question on CS336 (prior = 0 -> 10)
         code, out_s2, err = _run_cli(
             [
                 "update",
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "大模型架构/注意力优化与 KV Cache/KV Cache",
+                "CS336/推理系统、评测与后训练对齐/KV Cache 显存管理与 PagedAttention",
                 "--signal",
                 "unfamiliar",
                 "--note",
-                "初次提问 KV Cache 原理",
+                "初次提问 PagedAttention 分页机制",
                 "--date",
                 "2026-12-12",
                 "--json",
@@ -305,7 +338,7 @@ class TestFiveDialogueSmokeScenarios:
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "操作系统/内存管理与虚拟内存/TLB Shootdown",
+                "线性代数/特征值与特征向量/实对称矩阵与谱定理",
                 "--signal",
                 "applied",
                 "--date",
@@ -325,7 +358,7 @@ class TestFiveDialogueSmokeScenarios:
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "操作系统/内存管理与虚拟内存/TLB Shootdown",
+                "线性代数/特征值与特征向量/实对称矩阵与谱定理",
                 "--signal",
                 "applied",
                 "--date",
@@ -341,14 +374,13 @@ class TestFiveDialogueSmokeScenarios:
 
         # Scenario (4): Pasted stack trace / log with dense jargon -> Noise Firewall triggers ZERO writes
         logs_before = store.read_changelog()
-        os_snapshot_before = store.course_path("cs_os").read_text(encoding="utf-8")
-        # Read-only lookup allowed, zero `update` calls invoked
+        la_snapshot_before = store.course_path("math_linear_algebra").read_text(encoding="utf-8")
         code, _, err = _run_cli(
-            ["search", "CUDA", "--data-dir", str(data_dir), "--json"]
+            ["search", "Triton", "--data-dir", str(data_dir), "--json"]
         )
         assert code == 0, err
         assert len(store.read_changelog()) == len(logs_before)
-        assert store.course_path("cs_os").read_text(encoding="utf-8") == os_snapshot_before
+        assert store.course_path("math_linear_algebra").read_text(encoding="utf-8") == la_snapshot_before
 
         # Scenario (5): User disputes AI judgment -> immediate `knowtree set` override
         code, out_s5, err = _run_cli(
@@ -357,11 +389,11 @@ class TestFiveDialogueSmokeScenarios:
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "操作系统/并发与同步/条件变量/虚假唤醒",
+                "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
                 "--value",
                 "60",
                 "--note",
-                "用户反驳：该概念实际已熟悉，手动调回 60",
+                "用户反驳：SVD 其实已熟悉，手动调回 60",
                 "--date",
                 "2026-12-12",
                 "--json",
@@ -370,14 +402,13 @@ class TestFiveDialogueSmokeScenarios:
         assert code == 0, err
         u5 = json.loads(out_s5)["update"]
         assert u5["source"] == ChangeSource.MANUAL.value
-        assert u5["before"] == 10
+        assert u5["before"] == 40
         assert u5["after"] == 60
 
-        # Confirm persisted state reflects override
         code, out_get, err = _run_cli(
             [
                 "get",
-                "操作系统/并发与同步/条件变量/虚假唤醒",
+                "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
                 "--data-dir",
                 str(data_dir),
                 "--json",
@@ -387,3 +418,4 @@ class TestFiveDialogueSmokeScenarios:
         leaf_state: dict[str, Any] = json.loads(out_get)
         assert leaf_state["mastery"] == 60
         assert leaf_state["label"] == "熟悉"
+        assert leaf_state["is_measured"] is True
