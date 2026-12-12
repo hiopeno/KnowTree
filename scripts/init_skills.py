@@ -106,8 +106,10 @@ from knowtree.storage import (  # noqa: E402
     resolve_data_dir,
 )
 from knowtree.templates import (  # noqa: E402
+    CMU_11768_TEMPLATE,
     CS336_TEMPLATE,
     CourseTemplate,
+    LEARN_CLAUDE_CODE_TEMPLATE,
     LINEAR_ALGEBRA_TEMPLATE,
     find_template,
     validate_and_build_course_spec,
@@ -365,8 +367,8 @@ def build_curriculum_prompt(
         "3. 执行要求：",
         f"   - **最新学期/版本优先（强制）**：必须先显式带上最新年份与 `latest` 关键词联网检索该课程**最新一期/最新年份**的官方主页、最新学期大纲（如 `{course_entry['name']} {current_year} syllabus`、`{course_entry['name']} spring {current_year}` / `fall {current_year}`、官方 GitHub 组织最新仓库或最新版教材目录），核实是否有更新一期课程（例如 CS336 需优先查找 2026 春季等最新学期官方内容，切勿直接停留在 2024/2025 等旧年份归档）；仅当确认最新年份尚未发布新大纲时，才回退到最近一期已发布版本。",
         "   - 在 `sources` 中填入 1~3 个最新一期权威来源的真实原始 `https://...` URL（严禁出现 `grounding-api-redirect` 等跳转链接）。",
-        "   - 按**概念知识域**组织为 5~10 个 L3 核心模块（严禁 `Week N`/`Lecture N`/`第 N 讲`/`Assignment` 等时序或行政名称），每个模块 4~8 个原子级 L4 核心知识点，总计 25~65 个知识点，跨模块 MECE 去重，单个知识点 <= 48 字。",
-        "   - 严禁在 `discipline`、`name`、`module.name`、`concept` 中出现 `/` 字符（`/` 为路径分隔符，请改用 `与`、`、` 或空格）。",
+        "   - **忠于课程官方目录优先（强制）**：若官网、官方仓库或权威教材有明确的官方章节/分节/主题目录（如 `s00`~`s20`、教材章目录、官方 Syllabus 主题单元），**必须按原课程的官方分节、编号前缀与先后顺序一一映射为 L3 模块**（最高支持 30 个 L3 模块、每模块 3~8 个 / 上限 12 个 L4 原子知识点、总计上限 200 个知识点），**严禁擅自把清晰官方目录强行压缩改写成少数几个 Agent 自行总结的大类**；仅剔除纯行政日程项（`Course Logistics`/`Midterm`/`Final Exam`/`Assignment`），并将纯日历前缀（`Week N`/`Lecture N`）替换为对应官方主题名。**只有在确实找不到明确官方目录时**，才允许由 Agent 自行归纳为 5~10 个概念模块。",
+        "   - 所有 L4 知识点须跨模块 MECE 去重，单个知识点 <= 48 字，严禁在 `discipline`、`name`、`module.name`、`concept` 中出现 `/` 字符（`/` 为路径分隔符，请改用 `与`、`、` 或空格）。",
         f"   - 将严格符合 Skill 中 JSON Schema 的结构化课程大纲直接写入文件：`{spec_path}`（确保父目录存在，UTF-8 JSON 格式）。",
         "   - **不要**手动编辑 `courses/*.json` 或运行 `knowtree import-course`——调用脚本会在你写完结构化大纲文件后自动执行确定性校验与原子导入。",
         "   - 写入完成后，简短回复确认所采用的最新学期/版本、写入的文件路径与模块/知识点数量即可。",
@@ -1334,6 +1336,10 @@ def collect_init_plan(
         focus_topics: list[str] = []
         if not args.no_cs336:
             focus_topics.append(CS336_TEMPLATE.name)
+        if not args.no_lcc:
+            focus_topics.append(LEARN_CLAUDE_CODE_TEMPLATE.name)
+        if not args.no_cmu11768:
+            focus_topics.append(CMU_11768_TEMPLATE.name)
         if args.focus_topics:
             for t in _split_csv(args.focus_topics):
                 if t not in focus_topics:
@@ -1380,6 +1386,40 @@ def collect_init_plan(
             )
             entries.append(e_cs)
             seen_ids.add(e_cs["course_id"])
+
+        if not args.no_lcc:
+            lcc_rating = resolve_initial_rating(
+                args.lcc_rating if args.lcc_rating is not None else 0
+            )
+            e_lcc = _make_course_plan_entry(
+                name=LEARN_CLAUDE_CODE_TEMPLATE.name,
+                course_id=LEARN_CLAUDE_CODE_TEMPLATE.course_id,
+                rating=lcc_rating,
+                origin=CourseOrigin.ADDED,
+                ceiling_mode=CeilingMode.A2,
+                source_kind="builtin" if use_builtin else "agent",
+                curriculum_dir=curriculum_dir,
+                template_id=LEARN_CLAUDE_CODE_TEMPLATE.course_id,
+            )
+            entries.append(e_lcc)
+            seen_ids.add(e_lcc["course_id"])
+
+        if not args.no_cmu11768:
+            cmu_rating = resolve_initial_rating(
+                args.cmu11768_rating if args.cmu11768_rating is not None else 0
+            )
+            e_cmu = _make_course_plan_entry(
+                name=CMU_11768_TEMPLATE.name,
+                course_id=CMU_11768_TEMPLATE.course_id,
+                rating=cmu_rating,
+                origin=CourseOrigin.ADDED,
+                ceiling_mode=CeilingMode.A2,
+                source_kind="builtin" if use_builtin else "agent",
+                curriculum_dir=curriculum_dir,
+                template_id=CMU_11768_TEMPLATE.course_id,
+            )
+            entries.append(e_cmu)
+            seen_ids.add(e_cmu["course_id"])
 
         for raw_c in args.courses or []:
             c_name, c_rating, c_origin, c_mode = _parse_course_arg(raw_c)
@@ -1456,9 +1496,43 @@ def collect_init_plan(
             )
             focus_topics.append(CS336_TEMPLATE.name)
 
+    if not args.no_lcc:
+        lcc_ans = input_fn(
+            "5. 是否加载自选前沿课《Learn Claude Code》（新学课程 / a2 遗忘曲线模式）？[Y/n]: "
+        ).strip().lower()
+        if lcc_ans not in {"n", "no"}:
+            pending_selections.append(
+                (
+                    LEARN_CLAUDE_CODE_TEMPLATE.name,
+                    LEARN_CLAUDE_CODE_TEMPLATE.course_id,
+                    CourseOrigin.ADDED,
+                    CeilingMode.A2,
+                    0,
+                    "builtin" if use_builtin else "agent",
+                )
+            )
+            focus_topics.append(LEARN_CLAUDE_CODE_TEMPLATE.name)
+
+    if not args.no_cmu11768:
+        cmu_ans = input_fn(
+            "6. 是否加载自选前沿课《CMU 11-768》（AI Agents，新学课程 / a2 遗忘曲线模式）？[Y/n]: "
+        ).strip().lower()
+        if cmu_ans not in {"n", "no"}:
+            pending_selections.append(
+                (
+                    CMU_11768_TEMPLATE.name,
+                    CMU_11768_TEMPLATE.course_id,
+                    CourseOrigin.ADDED,
+                    CeilingMode.A2,
+                    0,
+                    "builtin" if use_builtin else "agent",
+                )
+            )
+            focus_topics.append(CMU_11768_TEMPLATE.name)
+
     if not use_builtin:
         raw_extra_courses = input_fn(
-            "5. 是否还要用 Neon High 动态检索建树其他课程（逗号分隔课程名，如 概率论, MIT 6.S081，留空跳过）: "
+            "7. 是否还要用 Neon High 动态检索建树其他课程（逗号分隔课程名，如 概率论, MIT 6.S081，留空跳过）: "
         ).strip()
         for cname in _split_csv(raw_extra_courses):
             if "/" in cname:
@@ -1488,7 +1562,7 @@ def collect_init_plan(
         )
 
     raw_topics = input_fn(
-        "6. 其他关注专题标签（逗号分隔，仅记录于用户画像，留空跳过）: "
+        "8. 其他关注专题标签（逗号分隔，仅记录于用户画像，留空跳过）: "
     ).strip()
     for t in _split_csv(raw_topics):
         if t not in focus_topics:
@@ -1905,8 +1979,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--focus-topics", default=None, help="附加主攻专题标签（逗号分隔）")
     parser.add_argument("--la-rating", default=None, help="非交互模式下《线性代数》自评（0/10/30/60/90，默认 60）")
     parser.add_argument("--cs336-rating", default=None, help="非交互模式下《CS336》自评（0/10/30/60/90，默认 0）")
+    parser.add_argument("--lcc-rating", default=None, help="非交互模式下《Learn Claude Code》自评（0/10/30/60/90，默认 0）")
+    parser.add_argument("--cmu11768-rating", default=None, help="非交互模式下《CMU 11-768》自评（0/10/30/60/90，默认 0）")
     parser.add_argument("--no-la", action="store_true", help="不加载默认的《线性代数》冷启动课程")
     parser.add_argument("--no-cs336", action="store_true", help="不加载默认的《CS336》自选课程")
+    parser.add_argument("--no-lcc", action="store_true", help="不加载默认的《Learn Claude Code》自选课程")
+    parser.add_argument("--no-cmu11768", action="store_true", help="不加载默认的《CMU 11-768》自选课程")
     parser.add_argument(
         "--course",
         dest="courses",

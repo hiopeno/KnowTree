@@ -479,13 +479,15 @@ class TestInteractiveInitAndGuardrails:
         answers = [
             "研究生一年级",  # education
             "计算机科学与技术",  # major
-            "",             # default elective -> CS336
-            "",             # keep both
+            "",             # default electives -> CS336, Learn Claude Code, CMU 11-768
+            "",             # keep all 4
             "",             # no extra custom
             "100",          # invalid (rejected!)
             "精通",         # invalid (rejected!)
             "熟悉",         # 线性代数 -> 60 (full)
             "没有印象",     # CS336 -> 0 (a2)
+            "略有印象",     # Learn Claude Code -> 10 (a2)
+            "没有印象",     # CMU 11-768 -> 0 (a2)
         ]
         code, out, err = _run_cli(
             ["init", "--data-dir", str(data_dir), "--date", "2026-12-12"],
@@ -499,13 +501,22 @@ class TestInteractiveInitAndGuardrails:
 
         store = KnowTreeStore(data_dir)
         courses = {c.name: c for c in store.list_courses()}
-        assert set(courses.keys()) == {"线性代数", "CS336"}
+        assert set(courses.keys()) == {
+            "线性代数",
+            "CS336",
+            "Learn Claude Code",
+            "CMU 11-768",
+        }
         assert courses["线性代数"].origin == CourseOrigin.COLD_START
         assert courses["线性代数"].ceiling_mode == CeilingMode.FULL
         assert courses["线性代数"].initial_rating == 60
         assert courses["CS336"].origin == CourseOrigin.ADDED
         assert courses["CS336"].ceiling_mode == CeilingMode.A2
         assert courses["CS336"].initial_rating == 0
+        assert courses["Learn Claude Code"].ceiling_mode == CeilingMode.A2
+        assert courses["Learn Claude Code"].initial_rating == 10
+        assert courses["CMU 11-768"].ceiling_mode == CeilingMode.A2
+        assert courses["CMU 11-768"].initial_rating == 0
 
     def test_import_course_rejects_chronological_spec_via_cli(self, tmp_path: Path) -> None:
         bad_spec = _write_json(

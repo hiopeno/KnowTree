@@ -80,10 +80,12 @@ from knowtree.storage import (
 )
 from knowtree.templates import (
     ALL_BUILTIN_TEMPLATES,
+    CMU_11768_TEMPLATE,
     COLD_START_TEMPLATES,
     CS336_TEMPLATE,
     CourseTemplate,
     ELECTIVE_TEMPLATES,
+    LEARN_CLAUDE_CODE_TEMPLATE,
     LINEAR_ALGEBRA_TEMPLATE,
     ModuleTemplate,
     build_cold_start_course,
@@ -113,6 +115,7 @@ __all__ = [
     "A2_COOLDOWN_DAYS",
     "ALL_BUILTIN_TEMPLATES",
     "AlreadyInitializedError",
+    "CMU_11768_TEMPLATE",
     "COLD_START_TEMPLATES",
     "CS336_TEMPLATE",
     "CeilingMode",
@@ -139,6 +142,7 @@ __all__ = [
     "KnowTreeError",
     "KnowTreeStore",
     "KnowledgeNode",
+    "LEARN_CLAUDE_CODE_TEMPLATE",
     "LINEAR_ALGEBRA_TEMPLATE",
     "LeafNode",
     "LeafRecord",

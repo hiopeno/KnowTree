@@ -243,10 +243,14 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert cfg.user.education == "博士一年级"
     assert cfg.user.major == "人工智能"
     assert "CS336" in cfg.user.focus_topics
+    assert "Learn Claude Code" in cfg.user.focus_topics
+    assert "CMU 11-768" in cfg.user.focus_topics
     courses = {c.course_id: c for c in store.list_courses()}
     assert set(courses.keys()) == {
         "math_linear_algebra",
         "cs336_llm_scratch",
+        "learn_claude_code",
+        "cmu_11768_ai_agents",
         "mit_6s081",
     }
     assert courses["math_linear_algebra"].origin == CourseOrigin.COLD_START
@@ -255,6 +259,10 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert courses["cs336_llm_scratch"].origin == CourseOrigin.ADDED
     assert courses["cs336_llm_scratch"].ceiling_mode == CeilingMode.A2
     assert courses["cs336_llm_scratch"].initial_rating == 10
+    assert courses["learn_claude_code"].ceiling_mode == CeilingMode.A2
+    assert courses["learn_claude_code"].initial_rating == 0
+    assert courses["cmu_11768_ai_agents"].ceiling_mode == CeilingMode.A2
+    assert courses["cmu_11768_ai_agents"].initial_rating == 0
     assert courses["mit_6s081"].initial_rating == 30
 
     # Re-running without --force-data preserves existing tree and skips existing symlinks
@@ -303,11 +311,15 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         "计算机科学与技术",  # major
         "y",            # include 线性代数
         "y",            # include CS336
+        "y",            # include Learn Claude Code
+        "y",            # include CMU 11-768
         "强化学习",     # extra focus topic tag
         "100",          # invalid -> re-prompt
         "精通",         # invalid -> re-prompt
         "较为了解",     # 线性代数 -> 30
         "0",            # CS336 -> 0
+        "10",           # Learn Claude Code -> 10
+        "0",            # CMU 11-768 -> 0
     ]
     ans_iter = iter(answers)
     out.clear()
@@ -330,9 +342,16 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "无效输入" in "\n".join(out)
     assert "uv tool install" in "\n".join(out)
     int_store = KnowTreeStore(interactive_data)
-    assert int_store.load_config().user.focus_topics == ["CS336", "强化学习"]
+    assert int_store.load_config().user.focus_topics == [
+        "CS336",
+        "Learn Claude Code",
+        "CMU 11-768",
+        "强化学习",
+    ]
     assert int_store.load_course("math_linear_algebra").initial_rating == 30
     assert int_store.load_course("cs336_llm_scratch").initial_rating == 0
+    assert int_store.load_course("learn_claude_code").initial_rating == 10
+    assert int_store.load_course("cmu_11768_ai_agents").initial_rating == 0
 
     # 6. Conflict protection without --force vs overwrite with --force --copy --skip-data
     conflict_dir = tmp_path / "conflict_skills"
@@ -393,6 +412,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         assert model == "gemini-4-neon-high"
         assert "knowtree-curriculum/SKILL.md" in prompt
         assert "最新一期/最新年份" in prompt
+        assert "忠于课程官方目录优先" in prompt
         assert "2026" in prompt
         assert spec_path.parent == (tmp_path / "custom_curriculum").resolve()
 
@@ -454,6 +474,8 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
             "60",
             "--cs336-rating",
             "0",
+            "--no-lcc",
+            "--no-cmu11768",
             "--course",
             "概率论与数理统计:30:cold_start",
             "--date",
@@ -537,6 +559,8 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
             "60",
             "--cs336-rating",
             "10",
+            "--no-lcc",
+            "--no-cmu11768",
             "--export-viz",
             str(viz_out),
             "--date",
@@ -723,6 +747,8 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
             "--restart",
             "--force-data",
             "--no-cs336",
+            "--no-lcc",
+            "--no-cmu11768",
             "--la-rating",
             "90",
             "--data-dir",

@@ -31,15 +31,18 @@ Search the web for the requested course's official structure following this **st
 
 Collect **1–3 canonical original `https://...` URLs** (preferring the latest-term official page) into `sources` (NEVER paste search-engine redirect links like `grounding-api-redirect`). Never fabricate modules or concepts unsupported by retrieved sources.
 
-## Step 3: Anti-Drift Tree Structuring Rules (Mandatory Guardrails)
+## Step 3: Course-Faithful Directory & Anti-Drift Structuring Rules
 
-Transform the raw syllabus into a clean 2-level curriculum (**L3 Modules → L4 Atomic Leaf Concepts**) obeying every constraint below (enforced deterministically by `knowtree import-course`):
+Transform the retrieved curriculum into a clean 2-level tree (**L3 Modules → L4 Atomic Leaf Concepts**) obeying every constraint below (enforced deterministically by `knowtree import-course`):
 
+- **Course-Faithful Official Directory First (Mandatory Priority)**:
+  1. **When the course has an explicit official directory** (e.g., an official GitHub session/chapter tree like `s00`–`s20`, textbook chapters, or official syllabus topic units): **faithfully preserve the course's original unit boundaries, official prefix/numbering (`s00`, `s01`, `Ch1`, etc.), and ordering as L3 modules.** Do **NOT** arbitrarily collapse or rewrite the course's official chapters into a few agent-summarized buckets!
+  2. Strip only pure administrative/calendar noise (**forbidden module names**: `Week 1`, `Lecture 3`, `第 2 周`, `Assignment 1`, `Homework 2`, `Midterm`, `Final Exam`, `Guest Lecture`, `Course Logistics`). If an official schedule uses calendar labels like `Week 1: Tokenization`, drop the `Week 1` prefix and keep the actual official topic title in original order.
+  3. **Agent Synthesis Fallback ONLY**: Only when no clear official TOC/syllabus directory exists (e.g., an open-ended self-study topic assembled from scattered blogs) should you synthesize `5–10` conceptual L3 modules yourself.
 - **Discipline Reuse (Prevent L1 Fragmentation)**: Reuse an existing `discipline` name from Step 1 `summary` whenever it fits; for a brand-new domain, pick a stable 4–8 character category (e.g., `数学基础`, `计算机系统`, `大模型与系统前沿`).
-- **Conceptual, NEVER Chronological**: Reorganize lectures into stable thematic modules. **Forbidden module names**: `Week 1`, `Lecture 3`, `第 2 周`, `Assignment 1`, `Homework 2`, `Midterm`, `Final Exam`, `Guest Lecture`, `Course Logistics`.
-- **Module & Concept Budget**: **5–10** L3 modules per course (hard cap `12`); **4–8** atomic L4 concepts per module, **25–65** total concepts per course (hard caps `12` per module / `100` total).
+- **Module & Concept Budget**: Follow the official directory count up to hard cap **`30`** L3 modules (`5–10` only in fallback synthesis); `3–8` atomic L4 concepts per module (hard caps **`12`** per module / **`200`** total per course).
 - **Path-Safe Naming & IDs**: **NEVER use `/`** inside `discipline`, `course.name`, `module.name`, or any `concept` (since `/` is KnowTree's path separator; use `与`、`、` or spaces instead). Keep every concept concise (`≤ 48` chars, standard terminology, no full sentences). Use unique ASCII `snake_case` for `course_id` and `module.id`.
-- **MECE Deduplication**: Each concept belongs to **exactly one** primary L3 module. Exclude administrative noise (setup, grading, deadlines).
+- **MECE Deduplication**: Each concept belongs to **exactly one** primary L3 module. Exclude administrative noise (setup-only logistics, grading, deadlines).
 
 ## Step 4: Human-in-the-Loop Preview & Course-Level Self-Assessment
 

@@ -124,8 +124,8 @@ class TestSkillDocumentContract:
         for token in (
             "LLM Researches & Structures, Python Validates & Persists",
             "Recency First",
+            "Course-Faithful Official Directory First",
             "knowtree import-course",
-            "Conceptual, NEVER Chronological",
             "Discipline Reuse",
             "NEVER use `/`",
             "grounding-api-redirect",

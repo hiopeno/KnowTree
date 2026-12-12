@@ -46,9 +46,11 @@ from knowtree.storage import (
 )
 from knowtree.templates import (
     ALL_BUILTIN_TEMPLATES,
+    CMU_11768_TEMPLATE,
     COLD_START_TEMPLATES,
     CS336_TEMPLATE,
     ELECTIVE_TEMPLATES,
+    LEARN_CLAUDE_CODE_TEMPLATE,
     LINEAR_ALGEBRA_TEMPLATE,
     build_cold_start_course,
     build_cold_start_courses,
@@ -111,10 +113,14 @@ def _init_os_store(
 
 
 class TestTemplatesAndCurriculumImport:
-    def test_builtin_templates_only_keep_linear_algebra_and_cs336(self) -> None:
+    def test_builtin_templates_keep_four_default_courses(self) -> None:
         assert [t.course_id for t in COLD_START_TEMPLATES] == ["math_linear_algebra"]
-        assert [t.course_id for t in ELECTIVE_TEMPLATES] == ["cs336_llm_scratch"]
-        assert len(ALL_BUILTIN_TEMPLATES) == 2
+        assert [t.course_id for t in ELECTIVE_TEMPLATES] == [
+            "cs336_llm_scratch",
+            "learn_claude_code",
+            "cmu_11768_ai_agents",
+        ]
+        assert len(ALL_BUILTIN_TEMPLATES) == 4
 
         # Old 17 courses were cleanly removed
         for removed in ("cs_os", "cs_ds", "cs_net", "ai_dl", "topic_llm_agents"):
@@ -125,21 +131,38 @@ class TestTemplatesAndCurriculumImport:
         assert find_template("Linear Algebra") == LINEAR_ALGEBRA_TEMPLATE
         assert find_template("CS336") == CS336_TEMPLATE
         assert find_template("Stanford CS336") == CS336_TEMPLATE
+        assert find_template("learn claude code") == LEARN_CLAUDE_CODE_TEMPLATE
+        assert find_template("CMU 11768") == CMU_11768_TEMPLATE
+        assert find_template("CMU 11-768") == CMU_11768_TEMPLATE
 
-        # Both built-in templates have rich L3 modules and atomic L4 concepts
+        # All 4 built-in templates have rich L3 modules and atomic L4 concepts
         assert len(LINEAR_ALGEBRA_TEMPLATE.modules) == 7
         assert sum(len(m.concepts) for m in LINEAR_ALGEBRA_TEMPLATE.modules) == 40
         assert len(CS336_TEMPLATE.modules) == 8
         assert sum(len(m.concepts) for m in CS336_TEMPLATE.modules) == 48
         assert len(CS336_TEMPLATE.sources) >= 2
+        assert len(LEARN_CLAUDE_CODE_TEMPLATE.modules) == 17
+        assert sum(len(m.concepts) for m in LEARN_CLAUDE_CODE_TEMPLATE.modules) == 69
+        assert len(LEARN_CLAUDE_CODE_TEMPLATE.sources) >= 2
+        assert len(CMU_11768_TEMPLATE.modules) == 22
+        assert sum(len(m.concepts) for m in CMU_11768_TEMPLATE.modules) == 88
+        assert len(CMU_11768_TEMPLATE.sources) >= 2
 
         # get_major_templates returns only cold-start + requested electives
         assert [t.course_id for t in get_major_templates("计算机科学与技术")] == [
             "math_linear_algebra"
         ]
         assert [
-            t.course_id for t in get_major_templates("计算机科学与技术", ["CS336"])
-        ] == ["math_linear_algebra", "cs336_llm_scratch"]
+            t.course_id
+            for t in get_major_templates(
+                "计算机科学与技术", ["CS336", "learn claude code", "CMU 11768"]
+            )
+        ] == [
+            "math_linear_algebra",
+            "cs336_llm_scratch",
+            "learn_claude_code",
+            "cmu_11768_ai_agents",
+        ]
 
     def test_direct_preset_leaves_inherit_ceiling_and_start_unmeasured(
         self,
@@ -284,11 +307,23 @@ class TestTemplatesAndCurriculumImport:
         with pytest.raises(ValueError, match="48"):
             validate_and_build_course_spec(bad_long)
 
-        # Too many modules (> 12) rejected
+        # Official numbered session directories (e.g. s00..s20, 21 modules) are faithfully allowed!
+        faithful_21 = dict(
+            valid_spec,
+            course_id="faithful_sessions",
+            modules=[
+                {"id": f"s{i:02d}_unit", "name": f"s{i:02d} 官方模块{i}", "concepts": [f"核心概念{i}"]}
+                for i in range(21)
+            ],
+        )
+        built_21 = validate_and_build_course_spec(faithful_21)
+        assert len(built_21.modules) == 21
+
+        # Too many modules (> 30) rejected
         bad_many_mods = dict(
             valid_spec,
             course_id="bad_mods",
-            modules=[{"name": f"主题模块{i}", "concepts": [f"概念{i}"]} for i in range(13)],
+            modules=[{"name": f"主题模块{i}", "concepts": [f"概念{i}"]} for i in range(31)],
         )
         with pytest.raises(ValueError, match="Too many L3 modules"):
             validate_and_build_course_spec(bad_many_mods)

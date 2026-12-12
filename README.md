@@ -10,7 +10,7 @@ AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯�
 - **Phase 4**：伴随式学习 AI Skill（`skill/knowtree-learning/SKILL.md`）+ 联网课程骨架构建子 Skill（`skill/knowtree-curriculum/SKILL.md`）与多客户端挂载说明。
 - **Phase 5**：零依赖纯静态单页可视化看板生成器（`viz.py`、`knowtree export-viz`）。
 
-> **内置精简课程模板**：冷启动默认仅包含 **`线性代数`**（7 模块 / 40 预设知识点，`full` 模式），自选新增默认仅包含 **`CS336`**（Stanford *Language Modeling from Scratch*，8 模块 / 48 预设知识点，`a2` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 联网检索权威大纲后经 `knowtree import-course` 导入。
+> **内置精简默认课程**：冷启动默认包含 **`线性代数`**（7 模块 / 40 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，8 模块 / 48 预设知识点，`a2` 模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 69 预设知识点，`a2` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 22 模块 / 88 预设知识点，`a2` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/curriculum/` 并经 `knowtree import-course` 导入。
 
 ## 1. 安装 CLI 与冷启动初始化
 

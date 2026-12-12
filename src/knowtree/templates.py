@@ -3,9 +3,13 @@
 Built-in templates are intentionally minimal and high-signal:
 - Cold-start default (`origin="cold_start", ceiling_mode="full"`):
   - `线性代数` (`math_linear_algebra`) — 7 L3 modules, 40 L4 leaf concepts
-- Elective / self-selected default (`origin="added", ceiling_mode="a2"`):
+- Elective / self-selected defaults (`origin="added", ceiling_mode="a2"`):
   - `CS336` (`cs336_llm_scratch`, Stanford CS336: Language Modeling from Scratch) —
     8 L3 modules, 48 L4 leaf concepts
+  - `Learn Claude Code` (`learn_claude_code`, shareAI-lab/learn-claude-code) —
+    17 L3 modules (`s01`–`s17`), 69 L4 leaf concepts
+  - `CMU 11-768` (`cmu_11768_ai_agents`, CMU 11-768: AI Agents) —
+    22 L3 modules (official Fall 2026 topics), 88 L4 leaf concepts
 
 All other courses are designed to be researched online by the
 `knowtree-curriculum` sub-skill and imported deterministically via
@@ -30,9 +34,9 @@ from knowtree.models import (
 )
 from knowtree.scoring import initial_ceiling_and_stage, resolve_initial_rating
 
-MAX_SPEC_MODULES: int = 12
+MAX_SPEC_MODULES: int = 30
 MAX_CONCEPTS_PER_MODULE: int = 12
-MAX_TOTAL_CONCEPTS: int = 100
+MAX_TOTAL_CONCEPTS: int = 200
 MAX_CONCEPT_NAME_LEN: int = 48
 
 _CHRONOLOGICAL_MODULE_RE = re.compile(
@@ -285,8 +289,445 @@ CS336_TEMPLATE = CourseTemplate(
     ),
 )
 
+LEARN_CLAUDE_CODE_TEMPLATE = CourseTemplate(
+    course_id="learn_claude_code",
+    discipline="大模型与系统前沿",
+    name="Learn Claude Code",
+    default_origin=CourseOrigin.ADDED,
+    default_ceiling_mode=CeilingMode.A2,
+    aliases=(
+        "learn claude code",
+        "learn-claude-code",
+        "shareAI-lab/learn-claude-code",
+        "LCC",
+    ),
+    sources=(
+        "https://github.com/shareAI-lab/learn-claude-code",
+        "https://learn.shareai.run/",
+    ),
+    modules=(
+        ModuleTemplate(
+            id="s01_agent_loop",
+            name="s01 智能体核心循环（Agent Loop）",
+            concepts=(
+                "单一主循环与模型驱动哲学（Model + Harness）",
+                "停止原因判定（stop_reason 与 tool_use 分支）",
+                "消息历史追加与工具结果回灌（tool_result）",
+                "极简 Bash 工具执行与输出截断控制",
+            ),
+        ),
+        ModuleTemplate(
+            id="s02_tool_use",
+            name="s02 工具调用与分发（Tool Use）",
+            concepts=(
+                "统一工具分发映射表（TOOL_HANDLERS）",
+                "循环不变性与增量工具注册扩展模式",
+                "原生文件读写与精确编辑工具原语",
+                "工具参数校验与工作区路径安全解析",
+            ),
+        ),
+        ModuleTemplate(
+            id="s03_permission",
+            name="s03 权限边界与审批（Permission）",
+            concepts=(
+                "工具权限规则表与分级放行策略（PermissionRule）",
+                "双层权限校验闸门（路径边界与高危命令拦截）",
+                "敏感操作人工审批流程（Approval Gate）",
+                "只读约束与最小权限边界设计",
+            ),
+        ),
+        ModuleTemplate(
+            id="s04_hooks",
+            name="s04 生命周期钩子（Hooks）",
+            concepts=(
+                "外围挂钩与主循环零侵入设计原则",
+                "工具调用前后回调（PreToolUse 与 PostToolUse）",
+                "钩子按注册顺序链式执行与短路拦截",
+                "基于钩子的日志审计与输入输出校验注入",
+            ),
+        ),
+        ModuleTemplate(
+            id="s05_todo_write",
+            name="s05 显式待办规划（TodoWrite）",
+            concepts=(
+                "显式待办清单（TodoWrite）与防注意力漂移",
+                "任务状态机与单进行中约束（in_progress）",
+                "未更新计划自动提醒机制（Nag Reminder）",
+                "先规划后执行的渐进式步骤推进",
+            ),
+        ),
+        ModuleTemplate(
+            id="s06_subagent",
+            name="s06 子智能体与上下文隔离（Subagent）",
+            concepts=(
+                "子智能体独立消息数组与上下文隔离",
+                "探索型子任务委派与最终摘要单条回传",
+                "父子智能体工具集裁剪与递归深度控制",
+                "主上下文抗污染与子对话生命周期回收",
+            ),
+        ),
+        ModuleTemplate(
+            id="s07_skill_loading",
+            name="s07 技能按需加载（Skill Loading）",
+            concepts=(
+                "两层按需技能加载架构（目录索引与正文分离）",
+                "SKILL.md 与 YAML Frontmatter 元数据扫描",
+                "工具结果注入式知识按需挂载",
+                "系统提示词瘦身与领域能力动态扩展",
+            ),
+        ),
+        ModuleTemplate(
+            id="s08_context_compact",
+            name="s08 上下文压缩（Context Compact）",
+            concepts=(
+                "单条工具输出预算控制（tool_result_budget）",
+                "结构锚点保留式历史裁剪（snip_compact）",
+                "轮前静默微压缩（micro_compact 占位替换）",
+                "阈值触发自动摘要压缩与完整转录落盘",
+            ),
+        ),
+        ModuleTemplate(
+            id="s09_memory",
+            name="s09 跨会话持久记忆（Memory）",
+            concepts=(
+                "会话外文件化持久记忆与索引目录设计",
+                "相关记忆按需检索与选择性召回（Selection）",
+                "交互事实抽取与偏好沉淀（Extraction）",
+                "记忆去重、过期淘汰与定期整合（Consolidation）",
+            ),
+        ),
+        ModuleTemplate(
+            id="s10_task_system",
+            name="s10 持久化任务图系统（Task System）",
+            concepts=(
+                "文件持久化任务记录（TaskRecord）与 CRUD 操作",
+                "有向任务依赖图（blockedBy 与 blocks 关系）",
+                "任务负责人归属（owner）与状态流转持久化",
+                "前置任务完成后下游依赖自动解锁",
+            ),
+        ),
+        ModuleTemplate(
+            id="s11_background_tasks",
+            name="s11 后台异步任务（Background Tasks）",
+            concepts=(
+                "耗时命令守护线程化与非阻塞并发执行",
+                "线程安全后台任务状态表与输出捕获",
+                "异步完成通知队列（Notification Queue）",
+                "新一轮推理前自动排空通知并注入上下文",
+            ),
+        ),
+        ModuleTemplate(
+            id="s12_cron_scheduler",
+            name="s12 定时任务调度器（Cron Scheduler）",
+            concepts=(
+                "进程内五段 Cron 表达式解析与时间触发",
+                "持久化定时计划队列与会话级触发上限",
+                "空闲窗口安全唤醒与提示词自动注入主循环",
+                "定时作业生命周期管理（创建、列举与取消）",
+            ),
+        ),
+        ModuleTemplate(
+            id="s13_agent_teams",
+            name="s13 多智能体团队协同（Agent Teams）",
+            concepts=(
+                "持久化团队成员（Teammate）与角色分工拓扑",
+                "基于 JSONL 收件箱（Inbox）的异步消息总线",
+                "类型化协商协议（优雅关闭与计划审批握手）",
+                "空闲轮询与基于任务看板的原子任务认领",
+                "任务标识绑定 Git Worktree 的并行目录隔离",
+            ),
+        ),
+        ModuleTemplate(
+            id="s14_mcp_plugin",
+            name="s14 模型上下文协议与插件（MCP Plugin）",
+            concepts=(
+                "MCP 客户端接入与外部服务器工具动态发现",
+                "多服务命名空间隔离与工具名冲突消解",
+                "外部工具统一汇入工具池与权限钩子复用",
+                "插件化能力封装与多传输通道路由",
+            ),
+        ),
+        ModuleTemplate(
+            id="s15_integrated_harness",
+            name="s15 统一集成框架（Integrated Harness）",
+            concepts=(
+                "多子系统收束于单一主循环的集成架构",
+                "统一运行时上下文（Runtime Context）状态装配",
+                "权限、钩子、压缩、记忆与任务协同调度",
+                "团队、定时任务与 MCP 工具端到端闭环运转",
+            ),
+        ),
+        ModuleTemplate(
+            id="s16_workflow_runtime",
+            name="s16 工作流运行时（Workflow Runtime）",
+            concepts=(
+                "代码化固定编排与模型单步决策职责解耦",
+                "工作流生命周期事件与进度可观测机制",
+                "可持久化执行日志（Journal）与断点恢复",
+                "面向服务化与后台宿主的可嵌入运行时接口",
+            ),
+        ),
+        ModuleTemplate(
+            id="s17_goal_loop",
+            name="s17 目标收口循环（Goal Loop）",
+            concepts=(
+                "单轮停机与任务目标真正达成之差异辨析",
+                "会话级停机钩子（Stop Hook）与目标闸门",
+                "独立评估器（Evaluator）对话审查与自动续跑",
+                "目标达成清空、不可达判定与失败超限止损",
+            ),
+        ),
+    ),
+)
+
+CMU_11768_TEMPLATE = CourseTemplate(
+    course_id="cmu_11768_ai_agents",
+    discipline="大模型与系统前沿",
+    name="CMU 11-768",
+    default_origin=CourseOrigin.ADDED,
+    default_ceiling_mode=CeilingMode.A2,
+    aliases=(
+        "CMU 11768",
+        "CMU 11-768",
+        "11-768",
+        "11768",
+        "CMU AI Agents",
+        "cmu-agents",
+    ),
+    sources=(
+        "https://www.cmu-agents.com/",
+        "https://github.com/cmu-agents",
+    ),
+    modules=(
+        ModuleTemplate(
+            id="agent_foundations_and_loop",
+            name="智能体基础与执行循环（What Is an Agent）",
+            concepts=(
+                "智能体定义与环境状态观测动作奖励建模",
+                "ReAct 观察推理行动循环与终止条件",
+                "模型训练路径与执行框架工程（Harness）权衡",
+                "智能体系统栈（执行框架、沙箱与评测器）",
+            ),
+        ),
+        ModuleTemplate(
+            id="tool_use",
+            name="语言模型工具调用（Tool Use）",
+            concepts=(
+                "函数调用接口定义与结构化参数解析",
+                "语法约束解码与工具调用格式可靠性",
+                "OpenAPI 规范、REST 接口与命令行工具封装",
+                "模型上下文协议（MCP）宿主与服务器集成",
+            ),
+        ),
+        ModuleTemplate(
+            id="context_management",
+            name="长上下文建模与上下文管理（Context Management）",
+            concepts=(
+                "多步轨迹上下文膨胀与长程注意力退化",
+                "KV 缓存前缀复用与长上下文推理效率",
+                "上下文压缩（Compaction）与历史轨迹摘要",
+                "稀疏注意力、线性注意力与窗口预算管理",
+            ),
+        ),
+        ModuleTemplate(
+            id="skills_and_memory",
+            name="记忆架构与可复用技能（Skills & Memory）",
+            concepts=(
+                "短期工作记忆与跨任务长期记忆分层",
+                "程序化技能封装（说明书、脚本与参考文档）",
+                "渐进式披露（Progressive Disclosure）按需加载",
+                "经验归纳与自演化智能体技能自主编写",
+            ),
+        ),
+        ModuleTemplate(
+            id="planning_and_decomposition",
+            name="任务规划、分解与协同（Planning & Decomposition）",
+            concepts=(
+                "显式可修订计划（文本、代码与依赖图表示）",
+                "目标层级分解与规划器执行器解耦架构",
+                "基于环境反馈的动态重规划与错误恢复",
+                "子任务委派与多角色工作流协调机制",
+            ),
+        ),
+        ModuleTemplate(
+            id="coding_agents",
+            name="软件工程与编程智能体（Coding Agents）",
+            concepts=(
+                "多文件代码库理解与定位编辑验证闭环",
+                "终端交互、补丁生成与自动化单元测试回归",
+                "编程模型中训练（代码填充与跨文件长上下文）",
+                "只读规划模式（Plan Mode）与人工审查执行流",
+            ),
+        ),
+        ModuleTemplate(
+            id="computer_use_gui_agents",
+            name="计算机操作与 GUI 智能体（Computer Use Agents）",
+            concepts=(
+                "视觉语言界面感知与 GUI 元素坐标接地",
+                "屏幕截图、无障碍树与混合观测空间表示",
+                "跨应用鼠标键盘动作空间与操作系统级控制",
+                "长时程桌面网页任务状态追踪与恢复",
+            ),
+        ),
+        ModuleTemplate(
+            id="deep_research_agents",
+            name="深度研究智能体（Deep Research Agents）",
+            concepts=(
+                "开放域复杂问题分解与多轮迭代网络检索",
+                "跨网页多文档阅读、证据提取与信息去重",
+                "不确定性感知与自适应查询改写策略",
+                "长篇研究报告结构化综合与细粒度引文溯源",
+            ),
+        ),
+        ModuleTemplate(
+            id="agent_evaluation",
+            name="智能体评测与验证器设计（Agent Evaluation）",
+            concepts=(
+                "交互式环境基准打包与可复现任务封装（Harbor）",
+                "确定性规则验证器与模型裁判（LLM-as-a-Judge）",
+                "多模态结果产物校验与轨迹错误家族归因",
+                "评测对齐指标与马修斯相关系数（MCC）",
+            ),
+        ),
+        ModuleTemplate(
+            id="supervised_fine_tuning",
+            name="智能体监督微调（Supervised Fine-Tuning）",
+            concepts=(
+                "多步轨迹示范数据构建与动作观测序列格式化",
+                "拒绝采样与成功轨迹过滤合成微调数据",
+                "行为克隆中的分布偏移与曝光偏差问题",
+                "仅对助手动作词元计算损失的掩码微调",
+            ),
+        ),
+        ModuleTemplate(
+            id="rl_basics",
+            name="智能体强化学习基础（RL Basics）",
+            concepts=(
+                "从离线监督微调到在线策略强化学习的演进",
+                "策略梯度估计器（REINFORCE）与基线方差缩减",
+                "强化自训练（ReST）与迭代离线在线采样",
+                "群组相对策略优化（GRPO）基础目标与优势估计",
+            ),
+        ),
+        ModuleTemplate(
+            id="advanced_rl_algorithms",
+            name="进阶智能体强化学习算法（Advanced RL）",
+            concepts=(
+                "稀疏任务结果奖励与稠密过程信用分配",
+                "多轮工具轨迹的 PPO 价值函数与策略更新",
+                "奖励黑客、探索坍缩与在线分布漂移防治",
+                "重要性采样裁剪、课程学习与在线策略蒸馏",
+            ),
+        ),
+        ModuleTemplate(
+            id="rl_systems",
+            name="强化学习训练系统与基础设施（RL Systems）",
+            concepts=(
+                "推理采样引擎与策略训练引擎解耦架构",
+                "群组采样前缀共享（RadixAttention 与 APC）",
+                "迭代级连续批处理与异步环境并行采样",
+                "动态策略下的投机解码衰减与激活检查点权衡",
+            ),
+        ),
+        ModuleTemplate(
+            id="safety_sandboxing_credentials",
+            name="智能体安全、沙箱与凭证管理（Safety & Sandboxing）",
+            concepts=(
+                "直接与间接提示词注入攻击面与防御边界",
+                "容器与微虚拟机（Firecracker）执行隔离沙箱",
+                "最小权限凭证代理与作用域令牌安全管理",
+                "运行时动作护栏与高风险操作人工审批触发器",
+            ),
+        ),
+        ModuleTemplate(
+            id="openhands_framework",
+            name="OpenHands 智能体平台与架构实践",
+            concepts=(
+                "事件流架构与动作观测异步状态机设计",
+                "可插拔容器化运行时与多工具执行沙箱集成",
+                "OpenHands 智能体执行循环与工程落地教训",
+                "基于 OpenHands 的开放安全评测（OpenAgentSafety）",
+            ),
+        ),
+        ModuleTemplate(
+            id="langgraph_framework",
+            name="LangGraph 状态图编排框架",
+            concepts=(
+                "有向图节点边建模与显式状态机工作流",
+                "条件分支路由与有界循环控制流编排",
+                "状态检查点持久化、断点续跑与时间回溯",
+                "图执行中断机制与人机协同状态恢复",
+            ),
+        ),
+        ModuleTemplate(
+            id="observability_and_monitoring",
+            name="可观测性与在线监控（Observability & Monitoring）",
+            concepts=(
+                "多步智能体轨迹全链路追踪与结构化遥测",
+                "词元成本、延迟瓶颈与工具调用失败剖析",
+                "在线异常行为检测与生产级运行监控告警",
+                "线上失败轨迹回放、错误聚类与迭代调试",
+            ),
+        ),
+        ModuleTemplate(
+            id="agents_and_future_of_work",
+            name="智能体与未来工作形态（Future of Work）",
+            concepts=(
+                "真实职场任务基准与实验室评测差距（TheAgentCompany）",
+                "工作流自动化替代与人机能力增强边界",
+                "知识工作任务可委派性评估与组织流程重构",
+                "智能体大规模部署的经济效率与劳动力影响",
+            ),
+        ),
+        ModuleTemplate(
+            id="multi_agent_interaction",
+            name="多智能体交互与博弈（Multi-Agent Interaction）",
+            concepts=(
+                "多智能体通信协议与信息共享拓扑结构",
+                "合作、竞争与混合动机下的策略博弈动态",
+                "多智能体辩论、交叉审查与集体推理增益",
+                "群体交互中的级联误差与涌现协调行为",
+            ),
+        ),
+        ModuleTemplate(
+            id="human_agent_interaction",
+            name="人机协同与交互范式（Human-Agent Interaction）",
+            concepts=(
+                "混合主动交互与不确定场景下的主动澄清",
+                "人在回路（Human-in-the-Loop）干预与控制权交接",
+                "用户意图对齐、偏好学习与实时反馈融合",
+                "智能体自主权分级、可解释性与委托信任校准",
+            ),
+        ),
+        ModuleTemplate(
+            id="reranking_and_critic_models",
+            name="候选重排序与评判模型（Reranking & Critic Models）",
+            concepts=(
+                "测试时算力缩放与多轨迹重复采样策略",
+                "结果验证器与过程评判模型（Critic）设计",
+                "多候选轨迹重排序与最佳样本选择（Best-of-N）",
+                "过程奖励模型与步级轨迹打分校准",
+            ),
+        ),
+        ModuleTemplate(
+            id="tree_search",
+            name="推理时树搜索（Tree Search for Agents）",
+            concepts=(
+                "基于环境状态建模的智能体搜索空间构建",
+                "最佳优先搜索与蒙特卡洛树搜索（MCTS）",
+                "思维树（ToT）与搜索流（Stream of Search）",
+                "价值函数引导的分支扩展、回溯与剪枝策略",
+            ),
+        ),
+    ),
+)
+
 COLD_START_TEMPLATES: tuple[CourseTemplate, ...] = (LINEAR_ALGEBRA_TEMPLATE,)
-ELECTIVE_TEMPLATES: tuple[CourseTemplate, ...] = (CS336_TEMPLATE,)
+ELECTIVE_TEMPLATES: tuple[CourseTemplate, ...] = (
+    CS336_TEMPLATE,
+    LEARN_CLAUDE_CODE_TEMPLATE,
+    CMU_11768_TEMPLATE,
+)
 ALL_BUILTIN_TEMPLATES: tuple[CourseTemplate, ...] = (
     COLD_START_TEMPLATES + ELECTIVE_TEMPLATES
 )
@@ -327,7 +768,7 @@ def get_cold_start_templates() -> list[CourseTemplate]:
 
 
 def get_elective_templates() -> list[CourseTemplate]:
-    """Return default self-selected/elective course templates (`CS336`)."""
+    """Return default self-selected/elective course templates (`CS336`, `Learn Claude Code`, `CMU 11-768`)."""
     return list(ELECTIVE_TEMPLATES)
 
 
@@ -586,8 +1027,9 @@ def validate_and_build_course_spec(
     """Strictly validate a web-researched course curriculum spec and build a Course.
 
     Anti-drift guardrails enforced deterministically in Python:
-    - 1..12 conceptual L3 modules (rejects chronological Week/Lecture/Assignment names)
-    - 1..12 atomic L4 concepts per module, <= 100 concepts per course, <= 48 chars each
+    - 1..30 L3 modules faithfully aligned to the course's official directory (rejects
+      calendar/administrative noise like Week/Lecture/Assignment/Midterm)
+    - 1..12 atomic L4 concepts per module, <= 200 concepts per course, <= 48 chars each
     - Cross-module MECE deduplication (no duplicate concept names across modules)
     - Course-level 5-tier rating only (0/10/30/60/90; rejects 100/精通)
     """
@@ -645,7 +1087,7 @@ def validate_and_build_course_spec(
     if len(raw_modules) > MAX_SPEC_MODULES:
         raise ValueError(
             f"Too many L3 modules ({len(raw_modules)} > {MAX_SPEC_MODULES}); "
-            "consolidate into 5~10 conceptual themes"
+            "follow the course's official chapter/session directory within 30 modules"
         )
 
     seen_module_names: set[str] = set()
@@ -715,7 +1157,7 @@ def validate_and_build_course_spec(
     if total_concepts > MAX_TOTAL_CONCEPTS:
         raise ValueError(
             f"Course has {total_concepts} concepts (max {MAX_TOTAL_CONCEPTS}); "
-            "trim to 25~65 high-signal core concepts"
+            "keep concise high-signal core concepts per module"
         )
 
     raw_sources = spec.get("sources", [])
