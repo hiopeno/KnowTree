@@ -111,7 +111,9 @@ knowtree review --format md                                            # 生成 
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html                            # 导出纯静态单页可视化看板
 python3 scripts/open_dashboard.py                                      # 一键重新生成并自动在浏览器打开可视化知识树看板
-python3 scripts/clean_local_data.py --dry-run                          # 预览/清理本地加载的课程、curriculum、知识树与看板
+python3 scripts/clean_local_data.py                                    # 交互式选择：仅清理交互痕迹（保留初始化知识图）或清理全部本地数据
+python3 scripts/clean_local_data.py --mode interactions --dry-run      # 预览仅清理用户与 Agent 交互痕迹（保留配置、curriculum 与初始图）
+python3 scripts/clean_local_data.py --mode all --dry-run               # 预览清理全部本地数据（课程、curriculum、知识树与看板）
 python3 scripts/remove_skills.py --dry-run                             # 预览/移除各 Agent 客户端中已挂载的 KnowTree Skills
 python3 scripts/init_skills.py --skip-data --install-sticky-rule # 初始化默认注册 MCP；加 --skip-mcp 可跳过
 ```

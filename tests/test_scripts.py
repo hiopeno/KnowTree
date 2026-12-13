@@ -1134,3 +1134,143 @@ def test_remove_empty_installation_returns_without_confirmation(tmp_path: Path) 
                          input_fn=should_not_prompt, output_fn=output.append)
     assert result == 0
     assert "未发现可卸载内容" in "\n".join(output)
+
+
+def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Path) -> None:
+    from knowtree.models import Signal, UserProfile
+    from knowtree.templates import build_custom_course
+
+    mod = _load_clean_script()
+    fake_home_data = tmp_path / "home_knowtree"
+    fake_workspace = tmp_path / "workspace"
+    ws_curriculum = fake_workspace / "data" / "curriculum"
+    ws_curriculum.mkdir(parents=True)
+
+    spec_data = _sample_spec(
+        course_id="cs_sample",
+        discipline="工程",
+        name="示例课程",
+        origin="added",
+        ceiling_mode="ebbinghaus",
+        initial_rating=0,
+    )
+    (ws_curriculum / "cs_sample.json").write_text(
+        json.dumps(spec_data, ensure_ascii=False), encoding="utf-8"
+    )
+    (fake_home_data / "unrelated_note.txt").parent.mkdir(parents=True, exist_ok=True)
+    (fake_home_data / "unrelated_note.txt").write_text("keep me", encoding="utf-8")
+
+    store = KnowTreeStore(fake_home_data)
+    store.initialize_cold_start(
+        user=UserProfile(education="研究生", major="计算机", focus_topics=["示例课程"]),
+        courses=[
+            build_custom_course(
+                course_id="math_keep",
+                discipline="数学",
+                name="线性代数",
+                initial_rating=60,
+                modules=[{"id": "m1", "name": "基础", "concepts": ["矩阵"]}],
+                origin=CourseOrigin.COLD_START,
+                ceiling_mode=CeilingMode.FULL,
+            )
+        ],
+        today="2026-12-10",
+    )
+    store.import_course_spec(spec_data, today="2026-12-10")
+    store.update_node(
+        "示例课程/核心基础/核心概念甲",
+        Signal.UNFAMILIAR,
+        note="第一次接触",
+        today="2026-12-11",
+    )
+    store.update_node(
+        "示例课程/核心基础/核心概念甲/子概念一",
+        Signal.UNFAMILIAR,
+        today="2026-12-11",
+    )
+    store.update_node(
+        "通用工程基础/编程语言与运行时/REPL",
+        Signal.UNFAMILIAR,
+        today="2026-12-11",
+    )
+    stale_board = fake_workspace / "dashboard.html"
+    stale_board.write_text("<html>stale</html>", encoding="utf-8")
+
+    # 1. --mode interactions --dry-run previews without modifying anything
+    out: list[str] = []
+    code = mod.main(
+        ["--data-dir", str(fake_home_data), "--mode", "interactions", "--dry-run"],
+        workspace_root=fake_workspace,
+        output_fn=out.append,
+    )
+    assert code == 0
+    preview_text = "\n".join(out)
+    assert "归档大纲还原" in preview_text
+    assert "通用工程基础" in preview_text
+    assert "dry-run" in preview_text
+    assert store.course_path("general_foundations").exists()
+    assert stale_board.exists()
+
+    # 2. Interactive choice: pick '1' (interactions) then confirm 'y'
+    out.clear()
+    answers = iter(["1", "y"])
+    code = mod.main(
+        ["--data-dir", str(fake_home_data)],
+        workspace_root=fake_workspace,
+        input_fn=lambda _: next(answers),
+        output_fn=out.append,
+    )
+    assert code == 0
+    assert "交互痕迹清理完成" in "\n".join(out)
+    assert not store.course_path("general_foundations").exists()
+    assert not stale_board.exists()
+    assert (fake_home_data / "config.json").exists()
+    assert (fake_home_data / "unrelated_note.txt").exists()
+    assert (ws_curriculum / "cs_sample.json").exists()
+    reloaded = store.load_course("cs_sample")
+    assert [c.name for c in reloaded.modules[0].children] == ["核心概念甲", "核心概念乙"]
+    assert all(c.is_leaf and c.evidence_count == 0 and not c.notes for c in reloaded.modules[0].children)
+    assert len(store.read_changelog()) == 2
+
+    # 3. Running interactions mode again reports already clean without prompting
+    out.clear()
+
+    def _must_not_prompt(_: str) -> str:
+        raise AssertionError("already clean interactions mode should not prompt")
+
+    code = mod.main(
+        ["--data-dir", str(fake_home_data), "--reset-interactions"],
+        workspace_root=fake_workspace,
+        input_fn=_must_not_prompt,
+        output_fn=out.append,
+    )
+    assert code == 0
+    assert "已处于干净状态" in "\n".join(out)
+
+    # 4. Conflicting options fail cleanly with exit code 1
+    out.clear()
+    assert mod.main(
+        ["--data-dir", str(fake_home_data), "--reset-interactions", "--mode", "all"],
+        workspace_root=fake_workspace,
+        output_fn=out.append,
+    ) == 1
+    assert mod.main(
+        ["--data-dir", str(fake_home_data), "--mode", "interactions", "--keep-config"],
+        workspace_root=fake_workspace,
+        output_fn=out.append,
+    ) == 1
+
+    # 5. Interactive choice: pick '2' (all) then confirm 'y' wipes everything
+    out.clear()
+    answers_all = iter(["2", "y"])
+    code = mod.main(
+        ["--data-dir", str(fake_home_data)],
+        workspace_root=fake_workspace,
+        input_fn=lambda _: next(answers_all),
+        output_fn=out.append,
+    )
+    assert code == 0
+    assert not (fake_home_data / "config.json").exists()
+    assert not (fake_home_data / "courses").exists()
+    assert not ws_curriculum.exists()
+    assert (fake_home_data / "unrelated_note.txt").exists()

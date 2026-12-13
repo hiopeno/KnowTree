@@ -1014,3 +1014,176 @@ class TestChangelogSearchAndEdgeCases:
             store.update_node("不存在的课/模块/节点", Signal.APPLIED, today="2026-12-11")
         with pytest.raises(PathNotFoundError):
             store.resolve_path("操作系统/并发与同步/不存在")
+
+    def test_reset_interactions_restores_spec_and_tree_while_keeping_init_graph(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        store = KnowTreeStore(tmp_path / "data")
+        spec_dir = tmp_path / "curriculum"
+        spec_dir.mkdir()
+
+        # Course 1: imported from archived curriculum spec (ebbinghaus, rating=0)
+        spec_a = {
+            "course_id": "course_spec",
+            "discipline": "工程",
+            "name": "系统专项",
+            "origin": "added",
+            "ceiling_mode": "ebbinghaus",
+            "initial_rating": 0,
+            "sources": ["https://example.edu/spec"],
+            "modules": [
+                {"id": "ctx", "name": "上下文管理", "concepts": ["上下文压缩", "前缀缓存"]},
+            ],
+        }
+        (spec_dir / "course_spec.json").write_text(
+            json.dumps(spec_a, ensure_ascii=False), encoding="utf-8"
+        )
+        # Course 2: built-in style without archived spec (cold_start, rating=60)
+        course_b = build_custom_course(
+            course_id="course_plain",
+            discipline="数学",
+            name="基础数学",
+            initial_rating=60,
+            modules=[{"id": "linalg", "name": "矩阵", "concepts": ["SVD", "特征值"]}],
+            origin=CourseOrigin.COLD_START,
+            ceiling_mode=CeilingMode.FULL,
+        )
+        # Course 3: untouched course should remain unchanged
+        course_c = build_custom_course(
+            course_id="course_clean",
+            discipline="基础",
+            name="干净课程",
+            initial_rating=30,
+            modules=[{"id": "m1", "name": "模块一", "concepts": ["概念一"]}],
+            origin=CourseOrigin.COLD_START,
+            ceiling_mode=CeilingMode.FULL,
+        )
+        store.initialize_cold_start(
+            user=UserProfile(education="研究生", major="计算机", focus_topics=["系统"]),
+            courses=[course_b, course_c],
+            today="2026-12-10",
+        )
+        store.import_course_spec(spec_a, today="2026-12-10")
+
+        # Simulate rich user/agent interactions across courses + general inbox
+        store.update_node(
+            "系统专项/上下文管理/上下文压缩",
+            Signal.UNFAMILIAR,
+            note="初学压缩",
+            today="2026-12-11",
+        )
+        store.update_node(
+            "系统专项/上下文管理/上下文压缩/REPL 变量外部输入",
+            Signal.UNFAMILIAR,
+            note="动态展开的 L5 子概念",
+            today="2026-12-11",
+        )
+        store.update_node(
+            "系统专项/临时扩模块/交互新概念",
+            Signal.UNFAMILIAR,
+            allow_new_module=True,
+            today="2026-12-11",
+        )
+        store.update_node(
+            "基础数学/矩阵/SVD",
+            Signal.MISCONCEPTION,
+            note="奇异值误解",
+            today="2026-12-11",
+        )
+        store.update_node(
+            "基础数学/矩阵/SVD/右奇异向量",
+            Signal.UNFAMILIAR,
+            today="2026-12-11",
+        )
+        store.update_node(
+            "基础数学/矩阵/动态新增L4",
+            Signal.UNFAMILIAR,
+            today="2026-12-11",
+        )
+        store.set_node("基础数学/矩阵/特征值", 90, today="2026-12-11")
+        store.update_node(
+            "通用工程基础/编程语言与运行时/REPL",
+            Signal.UNFAMILIAR,
+            today="2026-12-11",
+        )
+
+        # Dry-run leaves disk untouched
+        dry = store.reset_interactions(spec_dirs=[spec_dir], dry_run=True)
+        assert dry["changed"] is True
+        assert {c["course_id"] for c in dry["courses_reset"]} == {"course_spec", "course_plain"}
+        assert dry["courses_unchanged"] == ["干净课程"]
+        assert dry["removed_general_inbox"]["course_id"] == "general_foundations"
+        assert dry["changelog_kept"] == 3
+        assert dry["changelog_removed"] >= 8
+        assert store.course_path("general_foundations").exists()
+
+        # Execute actual reset
+        done = store.reset_interactions(spec_dirs=[spec_dir], dry_run=False)
+        assert done["changed"] is True
+        assert not store.course_path("general_foundations").exists()
+        assert store.load_config().user.major == "计算机"
+
+        # Course 1 (spec restore): back to 1 module, 2 pristine leaves, mastery=0
+        reloaded_a = store.load_course("course_spec")
+        assert len(reloaded_a.modules) == 1
+        assert [c.name for c in reloaded_a.modules[0].children] == ["上下文压缩", "前缀缓存"]
+        assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and c.mastery == 0 and not c.notes
+                   for c in reloaded_a.modules[0].children)
+        assert reloaded_a.computed_mastery == 0
+
+        # Course 2 (tree reset without spec): promoted SVD demoted back to leaf, 动态新增L4 removed
+        reloaded_b = store.load_course("course_plain")
+        assert [c.name for c in reloaded_b.modules[0].children] == ["SVD", "特征值"]
+        assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and c.mastery == 60 and not c.notes
+                   for c in reloaded_b.modules[0].children)
+        assert reloaded_b.computed_mastery == 60
+
+        # Changelog keeps only original INIT entries (no general_foundations / skill / manual)
+        entries = store.read_changelog()
+        assert len(entries) == 3
+        assert all(e.source == ChangeSource.INIT for e in entries)
+        assert all(e.course_id != "general_foundations" for e in entries)
+
+        # Running reset again is an idempotent no-op
+        second = store.reset_interactions(spec_dirs=[spec_dir], dry_run=True)
+        assert second["changed"] is False
+
+    def test_reset_interactions_ignores_mismatched_archived_spec(self, tmp_path: Path) -> None:
+        store = KnowTreeStore(tmp_path / "data")
+        spec_dir = tmp_path / "curriculum"
+        spec_dir.mkdir()
+        # Write a different spec sharing the same course_id
+        (spec_dir / "cs_demo.json").write_text(
+            json.dumps({
+                "course_id": "cs_demo",
+                "discipline": "工程",
+                "name": "示例课",
+                "modules": [
+                    {"id": "totally_different_mod", "name": "完全不同模块", "concepts": ["A", "B"]},
+                ],
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        course = build_custom_course(
+            course_id="cs_demo",
+            discipline="工程",
+            name="示例课",
+            initial_rating=30,
+            modules=[{"id": "original_mod", "name": "原模块", "concepts": ["原概念"]}],
+            origin=CourseOrigin.COLD_START,
+            ceiling_mode=CeilingMode.FULL,
+        )
+        store.initialize_cold_start(
+            user=UserProfile(education="本科", major="计算机"),
+            courses=[course],
+            today="2026-12-10",
+        )
+        store.update_node("示例课/原模块/原概念", Signal.APPLIED, today="2026-12-11")
+
+        result = store.reset_interactions(spec_dirs=[spec_dir], dry_run=False)
+        assert result["courses_reset"][0]["restore_source"] == "tree_reset"
+        reloaded = store.load_course("cs_demo")
+        assert [m.id for m in reloaded.modules] == ["original_mod"]
+        assert [c.name for c in reloaded.modules[0].children] == ["原概念"]
+        assert reloaded.computed_mastery == 30

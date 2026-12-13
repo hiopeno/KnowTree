@@ -6,7 +6,7 @@ Non-Leaf Protection Policy) of PROJECT_DEV_PLAN.md.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import json
@@ -46,6 +46,7 @@ from knowtree.models import (
 from knowtree.scoring import (
     apply_manual_set,
     apply_signal,
+    collect_leaves,
     initial_ceiling_and_stage,
     make_leaf,
     recompute_course_mastery,
@@ -1416,3 +1417,275 @@ class KnowTreeStore:
                     continue
                 entries.append(entry)
         return entries
+
+    # -- Reset User/Agent Interactions (Keep Initialized Knowledge Graph) --
+
+    @staticmethod
+    def _spec_matches_course_skeleton(
+        spec_course: Course, current_course: Course
+    ) -> bool:
+        """Verify that `spec_course` is a genuine ancestor skeleton of `current_course`."""
+        if spec_course.course_id != current_course.course_id:
+            return False
+        current_modules = {m.id: m for m in current_course.modules}
+        for spec_mod in spec_course.modules:
+            cur_mod = current_modules.get(spec_mod.id)
+            if cur_mod is None:
+                return False
+            cur_child_ids = {child.id for child in cur_mod.children}
+            for spec_child in spec_mod.children:
+                if spec_child.id not in cur_child_ids:
+                    return False
+        return True
+
+    def _try_rebuild_course_from_spec(
+        self,
+        course: Course,
+        spec_dirs: Sequence[Path],
+    ) -> Course | None:
+        """Rebuild a pristine initial course from an archived curriculum spec if available."""
+        seen_dirs: set[Path] = set()
+        candidates: list[Path] = []
+        for raw_dir in (self.data_dir / "curriculum", *spec_dirs):
+            resolved = raw_dir.expanduser().resolve()
+            if resolved not in seen_dirs:
+                seen_dirs.add(resolved)
+                candidates.append(resolved)
+
+        for directory in candidates:
+            spec_file = directory / f"{course.course_id}.json"
+            if not spec_file.is_file():
+                continue
+            try:
+                spec_data = json.loads(spec_file.read_text(encoding="utf-8"))
+                rebuilt = validate_and_build_course_spec(
+                    spec_data,
+                    rating_override=course.initial_rating,
+                    origin_override=course.origin,
+                    ceiling_mode_override=course.ceiling_mode,
+                )
+                recompute_course_mastery(rebuilt)
+            except Exception:
+                continue
+            if self._spec_matches_course_skeleton(rebuilt, course):
+                return rebuilt
+        return None
+
+    @staticmethod
+    def _reset_course_from_tree(
+        course: Course,
+        created_paths: set[tuple[str, ...]],
+    ) -> Course:
+        """Strip interaction-added nodes and reset remaining L4 concepts to initial state."""
+        reset_modules: list[ModuleNode] = []
+        for module in course.modules:
+            mod_key = normalize_key(module.name)
+            reset_children: list[KnowledgeNode] = []
+            for child in module.children:
+                child_key = (mod_key, normalize_key(child.name))
+                if child_key in created_paths:
+                    continue
+                reset_children.append(
+                    make_leaf(
+                        node_id=child.id,
+                        name=child.name,
+                        prior=course.initial_rating,
+                        ceiling_mode=course.ceiling_mode,
+                    )
+                )
+            reset_modules.append(
+                ModuleNode.from_prior(
+                    id=module.id,
+                    name=module.name,
+                    prior=course.initial_rating,
+                    children=reset_children,
+                )
+            )
+        rebuilt = Course(
+            course_id=course.course_id,
+            discipline=course.discipline,
+            name=course.name,
+            origin=course.origin,
+            ceiling_mode=course.ceiling_mode,
+            initial_rating=course.initial_rating,
+            computed_mastery=course.initial_rating,
+            modules=reset_modules,
+            sources=list(course.sources),
+        )
+        recompute_course_mastery(rebuilt)
+        return rebuilt
+
+    @staticmethod
+    def _leaf_has_interaction(
+        leaf: LeafNode, initial_rating: int, ceiling_mode: CeilingMode
+    ) -> bool:
+        init_ceiling, init_stage = initial_ceiling_and_stage(
+            initial_rating, ceiling_mode
+        )
+        return (
+            leaf.evidence_count > 0
+            or bool(leaf.notes)
+            or leaf.last_seen_at is not None
+            or leaf.last_applied_date is not None
+            or leaf.mastery != initial_rating
+            or leaf.ceiling != init_ceiling
+            or leaf.stage != init_stage
+        )
+
+    def reset_interactions(
+        self,
+        *,
+        spec_dirs: Sequence[Path] = (),
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Clear user/agent interaction traces while preserving initialized graphs.
+
+        Preserves `config.json`, `curriculum/` archives, and initialized course
+        skeletons (with their original `initial_rating`, `origin`, and `ceiling_mode`).
+        Removes the lazy `general_foundations` inbox, restores modified/expanded nodes
+        back to their post-init state, and trims non-`init` entries from `changelog.jsonl`.
+        """
+        lock_ctx = nullcontext() if dry_run else self._write_lock()
+        with lock_ctx:
+            kept_changelog: list[ChangelogEntry] = []
+            removed_changelog_count = 0
+            created_paths_by_course: dict[str, set[tuple[str, ...]]] = {}
+
+            if self.changelog_path.is_file():
+                with self.changelog_path.open("r", encoding="utf-8") as handle:
+                    for raw_line in handle:
+                        stripped = raw_line.strip()
+                        if not stripped:
+                            continue
+                        try:
+                            entry = ChangelogEntry.from_json_line(stripped)
+                        except Exception:
+                            removed_changelog_count += 1
+                            continue
+                        if (
+                            entry.source == ChangeSource.INIT
+                            and entry.course_id != GENERAL_FOUNDATIONS_TEMPLATE.course_id
+                        ):
+                            kept_changelog.append(entry)
+                        else:
+                            removed_changelog_count += 1
+                            if (
+                                entry.source != ChangeSource.INIT
+                                and entry.created_node
+                            ):
+                                try:
+                                    segs = parse_path(entry.resolved_path)
+                                except InvalidPathError:
+                                    continue
+                                if len(segs) >= 3:
+                                    rel_key = tuple(
+                                        normalize_key(seg) for seg in segs[1:]
+                                    )
+                                    created_paths_by_course.setdefault(
+                                        entry.course_id, set()
+                                    ).add(rel_key)
+
+            removed_general_inbox: dict[str, Any] | None = None
+            courses_reset: list[dict[str, Any]] = []
+            courses_unchanged: list[str] = []
+
+            if self.courses_dir.is_dir():
+                for path in sorted(self.courses_dir.glob("*.json")):
+                    try:
+                        raw = json.loads(path.read_text(encoding="utf-8"))
+                        course = Course.from_dict(raw)
+                    except Exception:
+                        continue
+
+                    if course.course_id == GENERAL_FOUNDATIONS_TEMPLATE.course_id:
+                        inbox_leaves = sum(
+                            len(collect_leaves(m.children)) for m in course.modules
+                        )
+                        removed_general_inbox = {
+                            "course_id": course.course_id,
+                            "name": course.name,
+                            "path": str(path),
+                            "leaf_count": inbox_leaves,
+                        }
+                        if not dry_run:
+                            path.unlink()
+                        continue
+
+                    rebuilt = self._try_rebuild_course_from_spec(course, spec_dirs)
+                    restore_source = "curriculum_spec"
+                    if rebuilt is None:
+                        rebuilt = self._reset_course_from_tree(
+                            course,
+                            created_paths_by_course.get(course.course_id, set()),
+                        )
+                        restore_source = "tree_reset"
+
+                    if course.to_dict() == rebuilt.to_dict():
+                        courses_unchanged.append(course.name)
+                        continue
+
+                    before_leaves = [
+                        leaf
+                        for mod in course.modules
+                        for leaf in collect_leaves(mod.children)
+                    ]
+                    after_leaves = [
+                        leaf
+                        for mod in rebuilt.modules
+                        for leaf in collect_leaves(mod.children)
+                    ]
+                    measured_count = sum(
+                        1
+                        for leaf in before_leaves
+                        if self._leaf_has_interaction(
+                            leaf, course.initial_rating, course.ceiling_mode
+                        )
+                    )
+                    promoted_groups = sum(
+                        1
+                        for mod in course.modules
+                        for child in mod.children
+                        if isinstance(child, GroupNode)
+                    )
+                    courses_reset.append(
+                        {
+                            "course_id": course.course_id,
+                            "name": course.name,
+                            "path": str(path),
+                            "restore_source": restore_source,
+                            "mastery_before": course.computed_mastery,
+                            "mastery_after": rebuilt.computed_mastery,
+                            "leaves_before": len(before_leaves),
+                            "leaves_after": len(after_leaves),
+                            "measured_leaves_reset": measured_count,
+                            "promoted_groups_restored": promoted_groups,
+                        }
+                    )
+                    if not dry_run:
+                        self.save_course(rebuilt)
+
+            if removed_changelog_count > 0 and not dry_run:
+                if kept_changelog:
+                    content = (
+                        "\n".join(entry.to_json_line() for entry in kept_changelog)
+                        + "\n"
+                    )
+                    atomic_write_text(self.changelog_path, content)
+                elif self.changelog_path.exists():
+                    self.changelog_path.unlink()
+
+            changed = bool(
+                courses_reset
+                or removed_general_inbox is not None
+                or removed_changelog_count > 0
+            )
+            return {
+                "data_dir": str(self.data_dir),
+                "dry_run": dry_run,
+                "changed": changed,
+                "courses_reset": courses_reset,
+                "courses_unchanged": courses_unchanged,
+                "removed_general_inbox": removed_general_inbox,
+                "changelog_removed": removed_changelog_count,
+                "changelog_kept": len(kept_changelog),
+            }
