@@ -1,8 +1,4 @@
-"""Atomic JSON storage, canonical path addressing, non-leaf protection, and changelog.
-
-Implements Chapter 2 (Storage Layout & Schema) and Chapter 3 (Path Addressing &
-Non-Leaf Protection Policy) of PROJECT_DEV_PLAN.md.
-"""
+"""Atomic JSON storage, canonical path addressing, non-leaf protection, and changelog."""
 
 from __future__ import annotations
 
@@ -131,11 +127,16 @@ class InvalidPathError(KnowTreeError):
 
 
 class PathNotFoundError(KnowTreeError):
-    def __init__(self, path: str) -> None:
+    def __init__(
+        self, path: str, *, extra_details: dict[str, Any] | None = None
+    ) -> None:
+        details: dict[str, Any] = {"path": path}
+        if extra_details:
+            details.update(extra_details)
         super().__init__(
             f"Path not found: {path!r}",
             code="ERR_PATH_NOT_FOUND",
-            details={"path": path},
+            details=details,
         )
 
 
@@ -561,24 +562,6 @@ class KnowTreeStore:
             *(normalize_key(alias) for alias in GENERAL_FOUNDATIONS_TEMPLATE.aliases),
         }
 
-    def ensure_general_inbox(self, *, today: date | str | None = None) -> Course:
-        """Create the empty, four-bucket general concepts course on first use."""
-        with self._write_lock():
-            try:
-                return self.load_course(GENERAL_FOUNDATIONS_TEMPLATE.course_id)
-            except CourseNotFoundError:
-                return self.add_course(
-                    course_id=GENERAL_FOUNDATIONS_TEMPLATE.course_id,
-                    discipline=GENERAL_FOUNDATIONS_TEMPLATE.discipline,
-                    name=GENERAL_FOUNDATIONS_TEMPLATE.name,
-                    initial_rating=0,
-                    modules=[{"id": module.id, "name": module.name, "concepts": []}
-                             for module in GENERAL_FOUNDATIONS_TEMPLATE.modules],
-                    origin=CourseOrigin.ADDED,
-                    ceiling_mode=CeilingMode.EBBINGHAUS,
-                    today=today,
-                )
-
     @staticmethod
     def _new_general_inbox_course() -> Course:
         return build_custom_course(
@@ -770,7 +753,14 @@ class KnowTreeStore:
             None,
         )
         if module is None:
-            raise PathNotFoundError(path)
+            raise PathNotFoundError(
+                path,
+                extra_details={
+                    "course": course.name,
+                    "missing_module": segments[1],
+                    "available_modules": [m.name for m in course.modules],
+                },
+            )
 
         path_parts = [course.name, module.name]
         if len(segments) == 2:

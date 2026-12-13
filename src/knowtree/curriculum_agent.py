@@ -34,9 +34,15 @@ DEFAULT_CURRICULUM_SKILL_PATH = (
     DEFAULT_REPO_ROOT / "skill" / "knowtree-curriculum" / "SKILL.md"
 )
 
+ENV_KNOWTREE_MODEL = "KNOWTREE_MODEL"
 DEFAULT_MODEL = "gemini-4-neon-high"
 DEFAULT_PRINT_TIMEOUT = "15m"
 DEFAULT_MAX_RETRIES = 2
+
+
+def resolve_default_model() -> str:
+    """Resolve default curriculum agent model (env `KNOWTREE_MODEL` overrides fallback)."""
+    return os.environ.get(ENV_KNOWTREE_MODEL, "").strip() or DEFAULT_MODEL
 
 # AgentRunner signature:
 #   (prompt, spec_path, course_entry, model, data_dir) -> tuple[int, str, str]
@@ -45,11 +51,11 @@ AgentRunner = Callable[[str, Path, Mapping[str, Any], str, Path], tuple[int, str
 _SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
 
 
-def _default_output(msg: str) -> None:
+def default_output(msg: str) -> None:
     print(msg, flush=True)
 
 
-def _format_elapsed(seconds: float) -> str:
+def format_elapsed(seconds: float) -> str:
     total = max(0, int(seconds))
     mins, secs = divmod(total, 60)
     hours, mins = divmod(mins, 60)
@@ -58,7 +64,7 @@ def _format_elapsed(seconds: float) -> str:
     return f"{mins:02d}:{secs:02d}"
 
 
-def _format_progress_bar(done: int, total: int, width: int = 10) -> str:
+def format_progress_bar(done: int, total: int, width: int = 10) -> str:
     if total <= 0:
         return "[" + "█" * width + "] 0/0 (100%)"
     ratio = min(1.0, max(0.0, done / total))
@@ -129,6 +135,51 @@ def _parse_timeout_seconds(raw: str) -> float | None:
     return val
 
 
+def _load_skill_rules(skill_path: Path) -> str:
+    """Extract non-interactive curriculum research, structuring, and schema rules from `SKILL.md`.
+
+    Intentionally excludes interactive-only sections (`Step 1` / `Step 4` human-in-the-loop
+    preview and `Step 5`'s manual `knowtree import-course` command) so automated prompts stay
+    single-source-of-truth without internal instruction conflicts.
+    """
+    if not skill_path.is_file():
+        return ""
+    text = skill_path.read_text(encoding="utf-8").strip()
+    if text.startswith("---"):
+        parts = text.split("---", 2)
+        if len(parts) == 3:
+            text = parts[2].strip()
+
+    sections: list[tuple[str, str]] = []
+    current_heading = ""
+    current_lines: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if current_heading or current_lines:
+                sections.append((current_heading, "\n".join(current_lines).strip()))
+            current_heading = line
+            current_lines = [line]
+        else:
+            current_lines.append(line)
+    if current_heading or current_lines:
+        sections.append((current_heading, "\n".join(current_lines).strip()))
+
+    selected: list[str] = []
+    for heading, body in sections:
+        if heading.startswith("## Step 2:") or heading.startswith("## Step 3:"):
+            selected.append(body)
+        elif heading.startswith("## Step 5:"):
+            schema_match = re.search(
+                r"\*\*Required Spec JSON Schema\*\*:\s*```json.*?```",
+                body,
+                flags=re.DOTALL,
+            )
+            if schema_match:
+                selected.append(schema_match.group(0).strip())
+
+    return "\n\n".join(selected) if selected else text
+
+
 def build_curriculum_prompt(
     *,
     course_entry: Mapping[str, Any],
@@ -139,7 +190,7 @@ def build_curriculum_prompt(
     today_date: str | None = None,
     previous_error: str | None = None,
 ) -> str:
-    """构造非交互式课程检索与防漂移建树 Prompt。"""
+    """构造非交互式课程检索与防漂移建树 Prompt（研究与建树规则直接提取自 `SKILL.md`）。"""
     resolved_today = today_date or datetime.now().strftime("%Y-%m-%d")
     current_year = resolved_today.split("-")[0]
     disciplines_hint = (
@@ -156,7 +207,7 @@ def build_curriculum_prompt(
     lines = [
         "你正在执行 KnowTree 的自动化课程大纲检索与建树任务（非交互模式，请勿向用户提问或停下来等待确认）。",
         "",
-        f"1. 请先完整阅读本地 Skill 规范文件：`{skill_path}`，并严格遵守其中的全部防漂移约束。",
+        f"1. 唯一规范来源：`{skill_path}`（下方已自动摘录研究、目录建树与 JSON Schema 约束，已剔除人工交互预览与手动 CLI 导入步骤）。",
         "2. 课程目标与已由用户确认的锁定参数：",
         f"   - 课程名称：`{course_entry['name']}`",
         f"   - 建议 course_id：`{course_entry['course_id']}`（仅限小写 ASCII、数字与下划线）",
@@ -165,15 +216,15 @@ def build_curriculum_prompt(
         f"   - 学习者画像：{user.education} · {user.major}",
         f"   - 当前知识树已有学科分类（优先复用）：{disciplines_hint}",
         f"   - 当前日期：`{resolved_today}`（{current_year} 年）",
-        "3. 执行要求：",
-        f"   - **最新学期/版本优先（强制）**：必须先显式带上最新年份与 `latest` 关键词联网检索该课程**最新一期/最新年份**的官方主页、最新学期大纲（如 `{course_entry['name']} {current_year} syllabus`、`{course_entry['name']} spring {current_year}` / `fall {current_year}`、官方 GitHub 组织最新仓库或最新版教材目录），核实是否有更新一期课程（例如 CS336 需优先查找 2026 春季等最新学期官方内容，切勿直接停留在 2024/2025 等旧年份归档）；仅当确认最新年份尚未发布新大纲时，才回退到最近一期已发布版本。",
-        "   - 在 `sources` 中填入 1~3 个最新一期权威来源的真实原始 `https://...` URL（严禁出现 `grounding-api-redirect` 等跳转链接）。",
-        "   - **忠于课程官方目录优先（强制）**：若官网、官方仓库或权威教材有明确的官方章节/分节/主题目录（如 `s00`~`s20`、教材章目录、官方 Syllabus 主题单元），**必须按原课程的官方分节、编号前缀与先后顺序一一映射为 L3 模块**（最高支持 30 个 L3 模块、每模块 3~8 个 / 上限 12 个 L4 原子知识点、总计上限 200 个知识点），**严禁擅自把清晰官方目录强行压缩改写成少数几个 Agent 自行总结的大类**；仅剔除纯行政日程项（`Course Logistics`/`Midterm`/`Final Exam`/`Assignment`），并将纯日历前缀（`Week N`/`Lecture N`）替换为对应官方主题名。**只有在确实找不到明确官方目录时**，才允许由 Agent 自行归纳为 5~10 个概念模块。",
-        "   - 所有 L4 知识点须跨模块 MECE 去重，单个知识点 <= 48 字，严禁在 `discipline`、`name`、`module.name`、`concept` 中出现 `/` 字符（`/` 为路径分隔符，请改用 `与`、`、` 或空格）。",
-        f"   - 将严格符合 Skill 中 JSON Schema 的结构化课程大纲直接写入文件：`{spec_path}`（确保父目录存在，UTF-8 JSON 格式）。",
-        "   - **不要**手动编辑 `courses/*.json` 或运行 `knowtree import-course`——调用脚本会在你写完结构化大纲文件后自动执行确定性校验与原子导入。",
+        "3. 非交互执行约定：",
+        f"   - 直接按以上锁定参数与最新一期（{current_year} 年优先）权威官方目录输出结构化 Spec JSON 到：`{spec_path}`（UTF-8，自动创建父目录）。",
+        "   - **不要**向用户提问，**不要**手动编辑 `courses/*.json`，也**不要**运行导入命令——调用脚本会在你写完 Spec JSON 后自动执行确定性校验与原子导入。",
         "   - 写入完成后，简短回复确认所采用的最新学期/版本、写入的文件路径与模块/知识点数量即可。",
     ]
+
+    skill_rules = _load_skill_rules(skill_path)
+    if skill_rules:
+        lines.extend(["", "---", "## 检索、建树与 Schema 约束（摘自 knowtree-curriculum/SKILL.md）", "", skill_rules])
 
     if previous_error:
         lines.extend(
@@ -187,7 +238,7 @@ def build_curriculum_prompt(
     return "\n".join(lines)
 
 
-def _extract_json_object_from_text(text: str) -> dict[str, Any] | None:
+def extract_json_object_from_text(text: str) -> dict[str, Any] | None:
     """当 Agent 未写文件而是将 Spec JSON 直接输出到 stdout 时的兜底提取器。"""
     stripped = text.strip()
     if not stripped:
@@ -232,7 +283,7 @@ def format_stream_event(
     - `next_phase`: 更新等待动画（spinner）显示的当前阶段文案
     - `final_result`: 若为 `result` 事件，返回其 payload 字典
     """
-    ts = _format_elapsed(elapsed_sec)
+    ts = format_elapsed(elapsed_sec)
     ev_type = str(event.get("event", ""))
 
     if ev_type == "init":
@@ -471,7 +522,7 @@ def _run_subprocess_streaming(
         nonlocal spinner_idx, spinner_visible
         frame = _SPINNER_FRAMES[spinner_idx % len(_SPINNER_FRAMES)]
         spinner_idx += 1
-        line = f"    {frame} [{_format_elapsed(elapsed)}] {current_phase}"
+        line = f"    {frame} [{format_elapsed(elapsed)}] {current_phase}"
         sys.stdout.write("\r\x1b[2K" + line)
         sys.stdout.flush()
         spinner_visible = True
@@ -501,7 +552,7 @@ def _run_subprocess_streaming(
                     _render_spinner(elapsed)
                 elif now - last_heartbeat_ts >= heartbeat_interval_sec:
                     last_heartbeat_ts = now
-                    _emit_line(f"    [{_format_elapsed(elapsed)}] ⏳ {current_phase}")
+                    _emit_line(f"    [{format_elapsed(elapsed)}] ⏳ {current_phase}")
                 continue
 
             if item is None:
@@ -560,14 +611,14 @@ def make_agy_runner(
     agy_bin: str,
     print_timeout: str = DEFAULT_PRINT_TIMEOUT,
     cwd: Path = DEFAULT_REPO_ROOT,
-    output_fn: Callable[[str], None] = _default_output,
+    output_fn: Callable[[str], None] = default_output,
     use_tty_spinner: bool | None = None,
 ) -> AgentRunner:
     """构造基于 Antigravity CLI (`agy`) 的默认 AgentRunner（支持实时 stream-json 进度流）。"""
     timeout_sec = _parse_timeout_seconds(print_timeout)
     hard_timeout = (timeout_sec + 30.0) if timeout_sec is not None else None
     tty_enabled = (
-        (output_fn is _default_output and sys.stdout.isatty())
+        (output_fn is default_output and sys.stdout.isatty())
         if use_tty_spinner is None
         else use_tty_spinner
     )
@@ -618,7 +669,7 @@ def make_custom_cmd_runner(
     *,
     print_timeout: str = DEFAULT_PRINT_TIMEOUT,
     cwd: Path = DEFAULT_REPO_ROOT,
-    output_fn: Callable[[str], None] = _default_output,
+    output_fn: Callable[[str], None] = default_output,
     use_tty_spinner: bool | None = None,
 ) -> AgentRunner:
     """构造基于自定义命令模板（`--agent-cmd`）的 AgentRunner。
@@ -627,7 +678,7 @@ def make_custom_cmd_runner(
     """
     timeout_sec = _parse_timeout_seconds(print_timeout)
     tty_enabled = (
-        (output_fn is _default_output and sys.stdout.isatty())
+        (output_fn is default_output and sys.stdout.isatty())
         if use_tty_spinner is None
         else use_tty_spinner
     )

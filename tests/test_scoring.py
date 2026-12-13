@@ -1,8 +1,4 @@
-"""Comprehensive unit tests for KnowTree Phase 1 models and scoring engine.
-
-Covers all Chapter 2, Chapter 3, Chapter 8 (Phase 1), and Chapter 9 checkpoints
-from PROJECT_DEV_PLAN.md.
-"""
+"""Comprehensive unit tests for KnowTree models and deterministic scoring engine."""
 
 from __future__ import annotations
 
@@ -624,7 +620,7 @@ class TestFullCeilingMode:
 
 
 # ---------------------------------------------------------------------------
-# 5. Criterion 4: Added course (ceiling_mode="a2") full 10-stage A2 curve
+# 5. Criterion 4: Added course (ceiling_mode="ebbinghaus") full 10-stage curve
 # ---------------------------------------------------------------------------
 
 
@@ -748,7 +744,7 @@ class TestA2ForgettingCurveMode:
 
 
 # ---------------------------------------------------------------------------
-# 6. Criterion 5: Ceiling rollback in a2 vs preserved 100 in full
+# 6. Criterion 5: Ceiling rollback in ebbinghaus vs preserved 100 in full
 # ---------------------------------------------------------------------------
 
 
@@ -1152,7 +1148,7 @@ class TestManualSet:
 
 
 # ---------------------------------------------------------------------------
-# 9. Chapter 2 Schema Exact JSON Round-Trip & Invariant Checks
+# 9. Schema Exact JSON Round-Trip & Invariant Checks
 # ---------------------------------------------------------------------------
 
 
@@ -1173,18 +1169,6 @@ class TestSchemaSerializationAndInvariants:
         }
         cfg = KnowTreeConfig.from_dict(raw)
         assert cfg.to_dict() == raw
-        assert "daily_applied_cap" not in cfg.to_dict()["scoring"]
-
-        # Legacy config files containing `daily_applied_cap` still deserialize cleanly
-        legacy_raw = {
-            **raw,
-            "scoring": {
-                "daily_applied_cap": 1,
-                "ebbinghaus_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90],
-            },
-        }
-        legacy_cfg = KnowTreeConfig.from_dict(legacy_raw)
-        assert legacy_cfg.to_dict() == raw
 
     def test_course_json_exact_round_trip(self) -> None:
         raw = {

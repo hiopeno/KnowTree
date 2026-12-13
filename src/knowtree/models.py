@@ -1,8 +1,6 @@
 """Data models, enums, constants, and JSON serialization for KnowTree.
 
-Strictly follows Chapter 2 (Data Schema) and Chapter 3 (Scoring Spec) of
-PROJECT_DEV_PLAN.md. All mastery, prior, ceiling, and delta values are pure
-integers in the 0 ~ 100 range.
+All mastery, prior, ceiling, and delta values are pure integers in the 0 ~ 100 range.
 """
 
 from __future__ import annotations
@@ -32,7 +30,7 @@ ERR_MODULE_NOT_FOUND: str = "ERR_MODULE_NOT_FOUND"
 
 
 class MasteryTier(StrEnum):
-    """Six-tier mastery semantics (Section 3.1)."""
+    """Six-tier mastery semantics."""
 
     NONE = "NONE"
     VAGUE = "VAGUE"
@@ -83,7 +81,7 @@ class CeilingMode(StrEnum):
 
 
 class Signal(StrEnum):
-    """Three deterministic cognitive signals (Section 3.3)."""
+    """Three deterministic cognitive signals."""
 
     MISCONCEPTION = "misconception"
     UNFAMILIAR = "unfamiliar"
@@ -91,7 +89,7 @@ class Signal(StrEnum):
 
 
 class ChangeSource(StrEnum):
-    """Origin of a changelog record (Section 2.4)."""
+    """Origin of a changelog record."""
 
     SKILL = "skill"
     MANUAL = "manual"
@@ -99,14 +97,14 @@ class ChangeSource(StrEnum):
 
 
 class UpdateStatus(StrEnum):
-    """Outcome status of a state transition (Section 2.4)."""
+    """Outcome status of a state transition."""
 
     APPLIED = "applied"
     SKIPPED = "skipped"
 
 
 class SkipReason(StrEnum):
-    """Reason why an applied signal did not increase mastery (Section 3.3)."""
+    """Reason why an applied signal did not increase mastery."""
 
     DAILY_CAP_REACHED = "daily_cap_reached"
     COOLDOWN_ANCHORED = "cooldown_anchored"
@@ -197,7 +195,7 @@ def _require_non_empty_str(value: str, field_name: str) -> str:
 
 @dataclass
 class UserProfile:
-    """User background in config.json (Section 2.2)."""
+    """User background in config.json."""
 
     education: str
     major: str
@@ -226,7 +224,7 @@ class UserProfile:
 
 @dataclass
 class ScoringConfig:
-    """Scoring parameters in config.json (Section 2.2)."""
+    """Scoring parameters in config.json."""
 
     ebbinghaus_cooldown_days: list[int] = field(
         default_factory=lambda: list(EBBINGHAUS_COOLDOWN_DAYS)
@@ -265,7 +263,7 @@ class ScoringConfig:
 
 @dataclass
 class KnowTreeConfig:
-    """Root config.json model (Section 2.2)."""
+    """Root config.json model."""
 
     user: UserProfile
     scoring: ScoringConfig = field(default_factory=ScoringConfig)
@@ -295,7 +293,7 @@ class KnowTreeConfig:
 
 @dataclass
 class LeafNode:
-    """L4+ concrete knowledge leaf holding independent mastery state (Section 2.3)."""
+    """L4+ concrete knowledge leaf holding independent mastery state."""
 
     id: str
     name: str
@@ -415,7 +413,7 @@ def knowledge_node_from_dict(data: dict[str, Any]) -> KnowledgeNode:
 
 @dataclass
 class ModuleNode:
-    """L3 core module node with initial prior and child L4+ nodes (Section 2.3)."""
+    """L3 core module node with initial prior and child L4+ nodes."""
 
     id: str
     name: str
@@ -474,7 +472,7 @@ class ModuleNode:
 
 @dataclass
 class Course:
-    """L2 course knowledge tree root (courses/<course_id>.json, Section 2.3)."""
+    """L2 course knowledge tree root (courses/<course_id>.json)."""
 
     course_id: str
     discipline: str
@@ -529,7 +527,7 @@ class Course:
 
 @dataclass
 class ChangelogEntry:
-    """Append-only changelog record (changelog.jsonl, Section 2.4)."""
+    """Append-only changelog record (changelog.jsonl)."""
 
     timestamp: str
     date: str

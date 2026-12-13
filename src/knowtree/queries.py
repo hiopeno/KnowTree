@@ -129,13 +129,13 @@ def _serialize_node(
                 "ceiling": node.ceiling,
             }
             if node.is_measured:
-                payload["measured"] = True
+                payload["is_measured"] = True
             if node.notes:
                 payload["notes"] = list(node.notes)
             if cooldown_ready:
                 payload["cooldown_ready"] = True
             elif next_eligible is not None:
-                payload["next_eligible"] = next_eligible
+                payload["next_eligible_date"] = next_eligible
             return payload
         return {
             "id": node.id,
@@ -159,8 +159,8 @@ def _serialize_node(
     if compact:
         payload = {
             "path": path,
-            "kind": "group",
-            "mastery": node.computed_mastery,
+            "node_kind": "group",
+            "computed_mastery": node.computed_mastery,
         }
     else:
         payload = {
@@ -207,9 +207,9 @@ def _serialize_module(
     if compact:
         payload: dict[str, Any] = {
             "path": path,
-            "kind": "module",
-            "mastery": module.computed_mastery,
-            "mode": mode.value,
+            "node_kind": "module",
+            "computed_mastery": module.computed_mastery,
+            "ceiling_mode": mode.value,
             "measured": f"{measured}/{len(leaves)}",
         }
     else:
@@ -272,9 +272,9 @@ def build_get_payload(
             payload: dict[str, Any] = {
                 "name": course.name,
                 "path": course.name,
-                "kind": "course",
-                "mode": course.ceiling_mode.value,
-                "mastery": course.computed_mastery,
+                "node_kind": "course",
+                "ceiling_mode": course.ceiling_mode.value,
+                "computed_mastery": course.computed_mastery,
             }
         else:
             payload = {

@@ -46,16 +46,18 @@ KnowTree/
 │   ├── storage.py                       # 原子 JSON/JSONL 读写、flock 写锁、真原子批量更新、L3 防漂移与 L4→L5 升格
 │   ├── templates.py                     # 4 门内置默认课程模板与防漂移课程 Spec 校验构建器
 │   ├── review.py                        # 遗忘曲线冷却到期解锁筛选、薄弱节点提取与 Markdown 导出
-│   ├── curriculum_agent.py              # `agy` 调用、stream-json 实时进度流、防漂移 Prompt 与 Spec 校验
-│   ├── onboarding.py                    # 统一初始化与引导引擎（Skill 挂载、内置向导、断点续传与课程编排）
-│   ├── cli.py                           # 11 个核心子命令 CLI（三层渐进式披露）
-│   ├── queries.py                       # CLI 与 MCP 共用的 summary/get/search/history payload
+│   ├── curriculum_agent.py              # `agy` 调用、stream-json 实时进度流、动态加载 SKILL.md 的 Prompt 与 Spec 校验
+│   ├── integrations.py                  # 客户端集成统一管理（Skill 挂载/卸载、Sticky Rule、MCP 配置与客户端映射）
+│   ├── onboarding.py                    # 统一初始化与引导引擎（内置向导、数据驱动课程规划、断点续传与课程编排）
+│   ├── cli.py                           # 11 个核心子命令 CLI（两步语义路由检索 + 确定性更新）
+│   ├── queries.py                       # CLI 与 MCP 共用的 summary/get/batch-get/search/history payload
 │   ├── mcp_server.py                    # stdlib MCP JSON-RPC 2.0 stdio 适配器
 │   └── viz.py                           # 零依赖纯静态单页 HTML 看板生成器
 └── tests/
     ├── test_scoring.py
     ├── test_storage.py
     ├── test_cli.py
+    ├── test_mcp.py
     ├── test_skill.py
     ├── test_viz.py
     └── test_scripts.py
@@ -71,7 +73,7 @@ KnowTree/
 - `knowtree search <kw1> [kw2 ...]` 支持多关键词 OR 检索、关键词命中数排序和跨课程轮询。
 - `通用工程基础`（`general_foundations`）是懒创建的独立学科，含 4 个空 L3 分类桶；首次写入通用概念时创建，不进入其他专业课均分。
 - `knowtree-mcp` 通过标准库实现 stdio MCP，暴露 summary/get/search/update/set/review/history 七个领域工具；所有持久化仍由 `KnowTreeStore` 完成。
-- 初始化按 `--target` 注册对应 MCP（默认 `agents` 对应 Codex，`all` 包含 Codex 与 Antigravity）；`--skip-skills` 时需显式 `--install-mcp`。Sticky Rule 与 MCP 配置由 `onboarding.py` 幂等管理，卸载脚本按目标客户端移除对应项并保留其他用户配置。
+- 初始化按 `--target` 注册对应 MCP（默认 `agents` 对应 Codex，`all` 包含 Codex 与 Antigravity）；`--skip-skills` 时需显式 `--install-mcp`。Skill 挂载卸载、Sticky Rule 与 MCP 配置统一由 `integrations.py` 幂等管理，卸载脚本按目标客户端移除对应项并保留其他用户配置。
 
 ### 2.2 `config.json` Schema
 ```json

@@ -9,7 +9,7 @@ import sys
 from types import ModuleType
 from typing import Any, Mapping
 
-from knowtree import curriculum_agent, onboarding
+from knowtree import curriculum_agent, integrations, onboarding
 from knowtree.models import CeilingMode, CourseOrigin
 from knowtree.storage import KnowTreeStore
 
@@ -207,10 +207,10 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
             "博士一年级",
             "--major",
             "人工智能",
-            "--la-rating",
-            "熟悉",
-            "--cs336-rating",
-            "略有印象",
+            "--course",
+            "线性代数:熟悉",
+            "--course",
+            "CS336:略有印象",
             "--extra-spec",
             str(extra_spec),
             "--export-viz",
@@ -394,8 +394,11 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         )
         assert model == "gemini-4-neon-high"
         assert "knowtree-curriculum/SKILL.md" in prompt
-        assert "最新一期/最新年份" in prompt
-        assert "忠于课程官方目录优先" in prompt
+        assert "Recency First" in prompt
+        assert "Course-Faithful Official Directory First" in prompt
+        assert "Required Spec JSON Schema" in prompt
+        assert "Human-in-the-Loop Preview" not in prompt
+        assert "knowtree import-course --spec" not in prompt
         assert "2026" in prompt
         assert spec_path.parent == (tmp_path / "custom_curriculum").resolve()
 
@@ -453,12 +456,12 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
             str(data_dir),
             "--curriculum-dir",
             str(curriculum_dir),
-            "--la-rating",
-            "60",
-            "--cs336-rating",
-            "0",
-            "--no-lcc",
-            "--no-cmu11768",
+            "--course",
+            "线性代数:60",
+            "--course",
+            "CS336:0",
+            "--skip-course",
+            "Learn Claude Code,CMU 11-768",
             "--course",
             "概率论与数理统计:30:cold_start",
             "--date",
@@ -538,12 +541,12 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
             "研究生二年级",
             "--major",
             "软件工程",
-            "--la-rating",
-            "60",
-            "--cs336-rating",
-            "10",
-            "--no-lcc",
-            "--no-cmu11768",
+            "--course",
+            "线性代数:60",
+            "--course",
+            "CS336:10",
+            "--skip-course",
+            "Learn Claude Code,CMU 11-768",
             "--export-viz",
             str(viz_out),
             "--date",
@@ -729,11 +732,10 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
             "--use-builtin",
             "--restart",
             "--force-data",
-            "--no-cs336",
-            "--no-lcc",
-            "--no-cmu11768",
-            "--la-rating",
-            "90",
+            "--skip-course",
+            "CS336,Learn Claude Code,CMU 11-768",
+            "--course",
+            "线性代数:90",
             "--data-dir",
             str(data_dir),
         ],
@@ -976,14 +978,14 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     codex = home / ".codex" / "AGENTS.md"
     codex.parent.mkdir(parents=True)
     codex.write_text("# My rules\nKeep this.\n", encoding="utf-8")
-    antigravity = onboarding.get_rule_target_files(home)["antigravity"]
+    antigravity = integrations.get_rule_target_files(home)["antigravity"]
     claude = home / ".claude" / "CLAUDE.md"
 
-    first = onboarding.install_sticky_rule([codex, antigravity, claude])
-    second = onboarding.install_sticky_rule([codex, antigravity, claude])
+    first = integrations.install_sticky_rule([codex, antigravity, claude])
+    second = integrations.install_sticky_rule([codex, antigravity, claude])
     assert first[0][1] == "installed"
     assert all(state == "already_installed" for _, state in second)
-    assert codex.read_text(encoding="utf-8").count(onboarding.STICKY_START) == 1
+    assert codex.read_text(encoding="utf-8").count(integrations.STICKY_START) == 1
     assert antigravity.read_text(encoding="utf-8") == codex.read_text(encoding="utf-8").split("\n\n", 1)[1]
     assert "always_on" not in antigravity.read_text(encoding="utf-8")
     assert codex.read_text(encoding="utf-8").startswith("# My rules\nKeep this.")
@@ -995,10 +997,10 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     (home / ".gemini" / "config" / "mcp_config.json").write_text(
         json.dumps({"other": {"enabled": True}}), encoding="utf-8"
     )
-    onboarding.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
-                                  antigravity_path="/bin/knowtree-mcp")
-    onboarding.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
-                                  antigravity_path="/bin/knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
+                                    antigravity_path="/bin/knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
+                                    antigravity_path="/bin/knowtree-mcp")
     toml = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
     assert "model = 'keep'" in toml and "[mcp_servers.other]" in toml
     assert toml.count("[mcp_servers.knowtree]") == 1
@@ -1006,8 +1008,8 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     assert mcp_json["other"]["enabled"] is True
     assert mcp_json["mcpServers"]["knowtree"]["command"] == "/bin/knowtree-mcp"
 
-    onboarding.remove_sticky_rule([codex, antigravity, claude])
-    onboarding.remove_mcp_config(home_dir=home)
+    integrations.remove_sticky_rule([codex, antigravity, claude])
+    integrations.remove_mcp_config(home_dir=home)
     assert codex.read_text(encoding="utf-8") == "# My rules\nKeep this.\n"
     assert not antigravity.exists() and not claude.exists()
     assert "model = 'keep'" in (home / ".codex" / "config.toml").read_text(encoding="utf-8")
@@ -1019,7 +1021,7 @@ def test_mcp_config_accepts_empty_antigravity_placeholder(tmp_path: Path) -> Non
     gemini = home / ".gemini" / "config" / "mcp_config.json"
     gemini.parent.mkdir(parents=True)
     gemini.write_text("", encoding="utf-8")
-    onboarding.install_mcp_config(home_dir=home, codex_path="knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, codex_path="knowtree-mcp")
     config = json.loads(gemini.read_text(encoding="utf-8"))
     assert config["mcpServers"]["knowtree"]["command"] == "knowtree-mcp"
 
@@ -1030,11 +1032,11 @@ def test_mcp_binary_prefers_global_tool_and_install_can_target_one_client(tmp_pa
     global_binary.parent.mkdir(parents=True)
     global_binary.write_text("#!/bin/sh\n", encoding="utf-8")
     global_binary.chmod(0o755)
-    assert onboarding.find_knowtree_mcp_binary(
+    assert integrations.find_knowtree_mcp_binary(
         home_dir=home, which_fn=lambda _: "/repo/.venv/bin/knowtree-mcp"
     ) == str(global_binary)
 
-    paths = onboarding.install_mcp_config(
+    paths = integrations.install_mcp_config(
         home_dir=home, codex_path=str(global_binary), clients=("codex",)
     )
     assert len(paths) == 1 and paths[0][0].name == "config.toml"
@@ -1051,11 +1053,11 @@ def test_remove_skills_also_removes_registered_companion_integrations(tmp_path: 
     spec.loader.exec_module(module)
     home = tmp_path / "home"
     codex_rule, antigravity_rule, claude_rule = (
-        onboarding.get_rule_target_files(home)[name]
+        integrations.get_rule_target_files(home)[name]
         for name in ("codex", "antigravity", "claude")
     )
-    onboarding.install_sticky_rule([codex_rule, antigravity_rule, claude_rule])
-    onboarding.install_mcp_config(home_dir=home)
+    integrations.install_sticky_rule([codex_rule, antigravity_rule, claude_rule])
+    integrations.install_mcp_config(home_dir=home)
     output: list[str] = []
     result = module.main(["--yes"], home_dir=home, output_fn=output.append)
     assert result == 0
@@ -1108,7 +1110,7 @@ def test_remove_skills_target_only_removes_matching_mcp_client(tmp_path: Path) -
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     home = tmp_path / "home"
-    onboarding.install_mcp_config(home_dir=home)
+    integrations.install_mcp_config(home_dir=home)
     assert module.main(["--target", "agents", "--yes"], home_dir=home,
                        output_fn=lambda _: None) == 0
     assert not (home / ".codex" / "config.toml").exists()
@@ -1274,3 +1276,18 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert not (fake_home_data / "courses").exists()
     assert not ws_curriculum.exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
+
+
+def test_curriculum_model_env_override_and_unified_client_mapping(monkeypatch: Any) -> None:
+    monkeypatch.delenv("KNOWTREE_MODEL", raising=False)
+    assert curriculum_agent.resolve_default_model() == curriculum_agent.DEFAULT_MODEL
+    monkeypatch.setenv("KNOWTREE_MODEL", "custom-model-v2")
+    assert curriculum_agent.resolve_default_model() == "custom-model-v2"
+
+    assert integrations.resolve_clients_for_targets(["agents"], None) == ("codex",)
+    assert integrations.resolve_clients_for_targets(["all"], None) == (
+        "codex",
+        "antigravity",
+        "claude",
+    )
+    assert integrations.resolve_clients_for_targets(None, ["/tmp/custom"]) == ()

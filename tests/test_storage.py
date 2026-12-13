@@ -1,9 +1,9 @@
-"""Comprehensive unit tests for KnowTree Phase 2 (storage.py & templates.py).
+"""Comprehensive unit tests for KnowTree storage (`storage.py`) and templates (`templates.py`).
 
-Covers minimal built-in templates (`线性代数` + `CS336`), direct L4 preset leaf
-creation (`evidence_count=0`, `is_measured=False`), anti-drift curriculum spec
-validation (`import_course_spec`), atomic writes, dynamic 6-level growth,
-non-leaf protection (`fallback` vs `reject`), and changelog parsing.
+Covers built-in templates, direct L4 preset leaf creation (`evidence_count=0`,
+`is_measured=False`), anti-drift curriculum spec validation (`import_course_spec`),
+atomic writes, dynamic 6-level growth, non-leaf protection (`fallback` vs `reject`),
+multi-keyword search, interaction reset, and changelog parsing.
 """
 
 from __future__ import annotations
@@ -207,7 +207,7 @@ class TestTemplatesAndCurriculumImport:
         # 6 leaves [20, 60, 60, 60, 60, 60] -> pure arithmetic mean round(320/6) = 53
         assert res_la.module.computed_mastery == 53
 
-        # Updating a preset CS336 leaf in a2 mode: 0 -> 10 on day 0, 10 -> 20 on day 1
+        # Updating a preset CS336 leaf in ebbinghaus mode: 0 -> 10 on day 0, 10 -> 20 on day 1
         res_cs0 = store.update_node(
             "CS336/GPU 硬件、内存层次与 Triton 算子/FlashAttention 在线 Softmax 与 IO 感知分块",
             Signal.APPLIED,

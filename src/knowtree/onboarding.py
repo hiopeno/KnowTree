@@ -15,31 +15,43 @@ import argparse
 from datetime import datetime
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
 import signal
 import time
-import tomllib
 from typing import Any, Callable, Mapping, Sequence
 
 from knowtree.curriculum_agent import (
     AgentRunner,
     DEFAULT_CURRICULUM_SKILL_PATH,
     DEFAULT_MAX_RETRIES,
-    DEFAULT_MODEL,
     DEFAULT_PRINT_TIMEOUT,
     DEFAULT_REPO_ROOT,
-    _default_output,
-    _extract_json_object_from_text,
-    _format_elapsed,
-    _format_progress_bar,
     build_curriculum_prompt,
+    default_output,
+    extract_json_object_from_text,
     find_agy_binary,
+    format_elapsed,
+    format_progress_bar,
     make_agy_runner,
     make_custom_cmd_runner,
+    resolve_default_model,
     validate_agent_spec_file,
+)
+from knowtree.integrations import (
+    ALL_RULE_CLIENTS,
+    DEFAULT_SKILLS_SOURCE_DIR,
+    STICKY_START,
+    discover_skills,
+    find_knowtree_mcp_binary,
+    get_preset_targets,
+    get_rule_target_files,
+    install_mcp_config,
+    install_skill,
+    install_sticky_rule,
+    requested_mcp_clients,
+    resolve_target_dirs,
 )
 from knowtree.models import (
     CeilingMode,
@@ -54,344 +66,28 @@ from knowtree.scoring import (
 from knowtree.storage import (
     KnowTreeStore,
     atomic_write_json,
-    atomic_write_text,
     resolve_data_dir,
 )
 from knowtree.templates import (
-    CMU_11768_TEMPLATE,
     COLD_START_TEMPLATES,
-    CS336_TEMPLATE,
     CourseTemplate,
     ELECTIVE_TEMPLATES,
-    LEARN_CLAUDE_CODE_TEMPLATE,
-    LINEAR_ALGEBRA_TEMPLATE,
     build_course_from_template,
     build_custom_course,
     find_template,
     validate_and_build_course_spec,
 )
+from knowtree.utils import normalize_key
 from knowtree.viz import export_dashboard
 
-DEFAULT_SKILLS_SOURCE_DIR = DEFAULT_REPO_ROOT / "skill"
 DEFAULT_CURRICULUM_DIR = DEFAULT_REPO_ROOT / "data" / "curriculum"
 
 CHECKPOINT_FILENAME = ".init_state.json"
 CHECKPOINT_SCHEMA_VERSION = "1.0"
 
-STICKY_START = "<!-- KNOWTREE:STICKY:START -->"
-STICKY_END = "<!-- KNOWTREE:STICKY:END -->"
-STICKY_RULE = """<!-- KNOWTREE:STICKY:START -->
-## KnowTree Companion Rule
-- When `knowtree-learning` is activated in a session—or during technical, research, or course Q&A (including follow-up side chats)—keep following the `knowtree-learning` skill on every subsequent relevant turn without asking the user to re-invoke it.
-- Prefer `knowtree_*` MCP tools when available (especially in read-only / side-chat environments); load the global L2+L3 catalog once via `knowtree_summary`, route semantically, and batch-load target L4s via `knowtree_get`. Never fabricate mastery scores or edit `~/.knowtree/*.json` directly.
-- Never force unrelated co-occurring concepts into parent-child L5 paths; sync semantically equivalent existing nodes across courses in one batch update.
-<!-- KNOWTREE:STICKY:END -->"""
-
-
-def get_rule_target_files(home_dir: Path | None = None) -> dict[str, Path]:
-    home = home_dir if home_dir is not None else Path.home()
-    return {
-        "codex": home / ".codex" / "AGENTS.md",
-        "antigravity": home / ".gemini" / "config" / "GEMINI.md",
-        "claude": home / ".claude" / "CLAUDE.md",
-    }
-
-
-def _replace_marked_block(text: str, *, remove: bool) -> str:
-    start = text.find(STICKY_START)
-    end = text.find(STICKY_END)
-    if (start >= 0) != (end >= 0) or (start >= 0 and end < start):
-        raise ValueError("Malformed KnowTree Sticky Rule markers; refusing to rewrite the file")
-    if start >= 0 and end >= start:
-        end += len(STICKY_END)
-        text = (text[:start].rstrip() + "\n" + text[end:].lstrip()).strip("\n")
-    if not remove:
-        text = text.rstrip()
-        text = (text + "\n\n" if text else "") + STICKY_RULE
-    return text
-
-
-def install_sticky_rule(
-    target_files: Sequence[Path], *, dry_run: bool = False
-) -> list[tuple[Path, str]]:
-    results = []
-    for path in target_files:
-        original = path.read_text(encoding="utf-8") if path.is_file() else ""
-        updated = _replace_marked_block(original, remove=False)
-        desired = updated.rstrip() + "\n"
-        state = "already_installed" if desired == original else ("would_install" if dry_run else "installed")
-        if not dry_run and desired != original:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_text(path, desired)
-        results.append((path, state))
-    return results
-
-
-def remove_sticky_rule(target_files: Sequence[Path], *, dry_run: bool = False) -> list[tuple[Path, str]]:
-    results = []
-    for path in target_files:
-        if not path.is_file():
-            continue
-        original = path.read_text(encoding="utf-8")
-        updated = _replace_marked_block(original, remove=True)
-        if updated == original:
-            continue
-        state = "would_remove" if dry_run else "removed"
-        if not dry_run:
-            if updated.strip():
-                atomic_write_text(path, updated.rstrip() + "\n")
-            else:
-                path.unlink()
-        results.append((path, state))
-    return results
-
-
-def _replace_toml_table(text: str, table: str, replacement: str | None) -> str:
-    pattern = re.compile(rf"(?ms)^\[{re.escape(table)}\][ \t]*\n.*?(?=^\[|\Z)")
-    match = pattern.search(text)
-    if match:
-        text = text[:match.start()] + text[match.end():]
-    if replacement:
-        text = text.rstrip()
-        text = (text + "\n\n" if text else "") + replacement.rstrip() + "\n"
-    return text
-
-
-def install_mcp_config(
-    *, home_dir: Path | None = None, codex_path: str | None = None,
-    antigravity_path: str | None = None,
-    clients: Sequence[str] = ("codex", "antigravity"), dry_run: bool = False,
-) -> list[tuple[Path, str]]:
-    home = home_dir if home_dir is not None else Path.home()
-    selected = {client.lower() for client in clients}
-    command = codex_path or antigravity_path or "knowtree-mcp"
-    results: list[tuple[Path, str]] = []
-    codex = home / ".codex" / "config.toml"
-    gemini = home / ".gemini" / "config" / "mcp_config.json"
-    if "codex" in selected:
-        original = codex.read_text(encoding="utf-8") if codex.is_file() else ""
-        try:
-            tomllib.loads(original)
-        except tomllib.TOMLDecodeError as exc:
-            raise ValueError(f"Invalid Codex TOML config; refusing to modify it: {exc}") from exc
-        codex_command = codex_path or command
-        table = ("[mcp_servers.knowtree]\ncommand = "
-                 + json.dumps(codex_command, ensure_ascii=False) + "\nargs = []")
-        updated = _replace_toml_table(original, "mcp_servers.knowtree", table)
-        state = "already_installed" if updated == original else ("would_install" if dry_run else "installed")
-        if not dry_run and updated != original:
-            codex.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_text(codex, updated)
-        results.append((codex, state))
-    if "antigravity" in selected:
-        gemini_text = gemini.read_text(encoding="utf-8") if gemini.is_file() else ""
-        original_json = json.loads(gemini_text) if gemini_text.strip() else {}
-        if not isinstance(original_json, dict):
-            raise ValueError(f"MCP config root must be a JSON object: {gemini}")
-        updated_json = json.loads(json.dumps(original_json))
-        servers = updated_json.setdefault("mcpServers", {})
-        if not isinstance(servers, dict):
-            raise ValueError(f"mcpServers must be a JSON object: {gemini}")
-        servers["knowtree"] = {"command": antigravity_path or command, "args": []}
-        changed = updated_json != original_json
-        state = "would_install" if changed and dry_run else ("installed" if changed else "already_installed")
-        if changed and not dry_run:
-            gemini.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_json(gemini, updated_json)
-        results.append((gemini, state))
-    return results
-
-
-def find_knowtree_mcp_binary(
-    *, home_dir: Path | None = None,
-    which_fn: Callable[[str], str | None] = shutil.which,
-) -> str | None:
-    home = home_dir if home_dir is not None else Path.home()
-    global_binary = home / ".local" / "bin" / "knowtree-mcp"
-    if global_binary.is_file() and os.access(global_binary, os.X_OK):
-        return str(global_binary)
-    candidate = which_fn("knowtree-mcp")
-    if candidate and Path(candidate).name == "knowtree-mcp":
-        return candidate
-    return None
-
-
-def requested_mcp_clients(args: argparse.Namespace) -> tuple[str, ...]:
-    """Resolve MCP clients from the skill targets without guessing custom dirs."""
-    if args.skip_mcp:
-        return ()
-    if args.skip_skills and not args.install_mcp:
-        return ()
-    if args.target:
-        names = {part.strip().lower() for raw in args.target for part in raw.split(",") if part.strip()}
-        if "all" in names:
-            return ("codex", "antigravity")
-        clients = set()
-        if "agents" in names:
-            clients.add("codex")
-        if "antigravity" in names:
-            clients.add("antigravity")
-        return tuple(name for name in ("codex", "antigravity") if name in clients)
-    if args.dirs:
-        return ("codex", "antigravity") if args.install_mcp else ()
-    if args.skip_skills:
-        return ("codex", "antigravity") if args.install_mcp else ()
-    if args.install_mcp:
-        return ("codex", "antigravity")
-    # The normal Skill target defaults to `agents`, which is Codex's .agents tree.
-    return ("codex",)
-
-
-def remove_mcp_config(
-    *, home_dir: Path | None = None, clients: Sequence[str] = ("codex", "antigravity"),
-    dry_run: bool = False,
-) -> list[tuple[Path, str]]:
-    home = home_dir if home_dir is not None else Path.home()
-    results = []
-    selected = {client.lower() for client in clients}
-    codex = home / ".codex" / "config.toml"
-    if "codex" in selected and codex.is_file():
-        original = codex.read_text(encoding="utf-8")
-        updated = _replace_toml_table(original, "mcp_servers.knowtree", None).rstrip()
-        if updated != original.rstrip():
-            state = "would_remove" if dry_run else "removed"
-            if not dry_run:
-                if updated:
-                    atomic_write_text(codex, updated + "\n")
-                else:
-                    codex.unlink()
-            results.append((codex, state))
-    gemini = home / ".gemini" / "config" / "mcp_config.json"
-    if "antigravity" in selected and gemini.is_file():
-        raw_original = gemini.read_text(encoding="utf-8")
-        if not raw_original.strip():
-            return results
-        original = json.loads(raw_original)
-        updated = json.loads(json.dumps(original))
-        servers = updated.get("mcpServers")
-        if isinstance(servers, dict) and "knowtree" in servers:
-            del servers["knowtree"]
-            if not servers:
-                updated.pop("mcpServers", None)
-            state = "would_remove" if dry_run else "removed"
-            if not dry_run:
-                if updated:
-                    atomic_write_json(gemini, updated)
-                else:
-                    gemini.unlink()
-            results.append((gemini, state))
-    return results
-
 
 def _now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
-
-
-# ---------------------------------------------------------------------------
-# Skill 发现与挂载逻辑
-# ---------------------------------------------------------------------------
-
-
-def get_preset_targets(home_dir: Path | None = None) -> dict[str, Path]:
-    home = home_dir if home_dir is not None else Path.home()
-    return {
-        "agents": home / ".agents" / "skills",
-        "antigravity": home / ".gemini" / "config" / "skills",
-        "claude": home / ".claude" / "skills",
-    }
-
-
-def discover_skills(skills_root: Path = DEFAULT_SKILLS_SOURCE_DIR) -> list[Path]:
-    """自动发现 `skill/*/SKILL.md` 对应的全部 Skill 目录。"""
-    if not skills_root.exists():
-        return []
-    found: list[Path] = []
-    for entry in sorted(skills_root.iterdir()):
-        if entry.is_dir() and (entry / "SKILL.md").is_file():
-            found.append(entry.resolve())
-    return found
-
-
-def resolve_target_dirs(
-    targets: Sequence[str] | None,
-    custom_dirs: Sequence[str] | None,
-    *,
-    home_dir: Path | None = None,
-) -> list[Path]:
-    presets = get_preset_targets(home_dir)
-    resolved: list[Path] = []
-    seen: set[Path] = set()
-
-    def _add(p: Path) -> None:
-        expanded = p.expanduser()
-        if expanded not in seen:
-            seen.add(expanded)
-            resolved.append(expanded)
-
-    if custom_dirs:
-        for raw in custom_dirs:
-            _add(Path(raw))
-
-    if targets:
-        for raw in targets:
-            for item in raw.split(","):
-                key = item.strip().lower()
-                if not key:
-                    continue
-                if key == "all":
-                    for preset_path in presets.values():
-                        _add(preset_path)
-                elif key in presets:
-                    _add(presets[key])
-                else:
-                    valid = ", ".join([*presets.keys(), "all"])
-                    raise ValueError(f"未知目标 {key!r}，可选值：{valid}")
-    elif not custom_dirs:
-        _add(presets["agents"])
-
-    return resolved
-
-
-def install_skill(
-    skill_src: Path,
-    target_dir: Path,
-    *,
-    copy_mode: bool = False,
-    force: bool = False,
-    dry_run: bool = False,
-) -> tuple[str, Path]:
-    dest = target_dir / skill_src.name
-    src_resolved = skill_src.resolve()
-
-    if dest.is_symlink():
-        try:
-            if dest.resolve() == src_resolved and not copy_mode:
-                return "already_linked", dest
-        except OSError:
-            pass
-        if not force:
-            return "skipped_conflict", dest
-        if not dry_run:
-            dest.unlink()
-    elif dest.exists():
-        if not force:
-            return "skipped_conflict", dest
-        if not dry_run:
-            if dest.is_dir():
-                shutil.rmtree(dest)
-            else:
-                dest.unlink()
-
-    if dry_run:
-        return ("would_copy" if copy_mode else "would_link"), dest
-
-    target_dir.mkdir(parents=True, exist_ok=True)
-    if copy_mode:
-        shutil.copytree(src_resolved, dest)
-        return "copied", dest
-
-    dest.symlink_to(src_resolved, target_is_directory=True)
-    return "linked", dest
 
 
 # ---------------------------------------------------------------------------
@@ -978,6 +674,23 @@ def _build_plan_from_config_file(
     return user, entries
 
 
+def _resolve_skipped_course_keys(raw_skips: Sequence[str] | None) -> set[str]:
+    skipped: set[str] = set()
+    for raw in raw_skips or []:
+        for token in _split_csv(raw):
+            tpl = find_template(token)
+            if tpl is not None:
+                skipped.add(tpl.course_id)
+                skipped.add(normalize_key(tpl.name))
+            else:
+                skipped.add(normalize_key(token))
+    return skipped
+
+
+def _is_template_skipped(tpl: CourseTemplate, skipped_keys: set[str]) -> bool:
+    return tpl.course_id in skipped_keys or normalize_key(tpl.name) in skipped_keys
+
+
 def collect_init_plan(
     args: argparse.Namespace,
     *,
@@ -987,6 +700,11 @@ def collect_init_plan(
 ) -> tuple[UserProfile, list[dict[str, Any]]]:
     """收集用户画像与待构建课程计划列表（支持配置文件、非交互参数或交互向导）。"""
     use_builtin = bool(args.use_builtin)
+    skipped_keys = _resolve_skipped_course_keys(getattr(args, "skip_courses", None))
+    default_templates: list[CourseTemplate] = [
+        *COLD_START_TEMPLATES,
+        *ELECTIVE_TEMPLATES,
+    ]
 
     if args.config:
         user, entries = _build_plan_from_config_file(
@@ -999,7 +717,8 @@ def collect_init_plan(
             c_name, c_rating, c_origin, c_mode = _parse_course_arg(raw_c)
             tpl = find_template(c_name)
             entry = _make_course_plan_entry(
-                name=c_name,
+                name=tpl.name if tpl is not None else c_name,
+                course_id=tpl.course_id if tpl is not None else None,
                 rating=c_rating,
                 origin=c_origin,
                 ceiling_mode=c_mode,
@@ -1018,66 +737,33 @@ def collect_init_plan(
         return user, entries
 
     if args.non_interactive:
-        focus_topics: list[str] = []
-        if not args.no_cs336:
-            focus_topics.append(CS336_TEMPLATE.name)
-        if not args.no_lcc:
-            focus_topics.append(LEARN_CLAUDE_CODE_TEMPLATE.name)
-        if not args.no_cmu11768:
-            focus_topics.append(CMU_11768_TEMPLATE.name)
-        if args.focus_topics:
-            for t in _split_csv(args.focus_topics):
-                if t not in focus_topics:
-                    focus_topics.append(t)
+        # Parse `--course` entries: matching a default template overrides its rating/mode
+        template_overrides: dict[str, tuple[int, CourseOrigin, CeilingMode]] = {}
+        extra_courses: list[tuple[str, int, CourseOrigin, CeilingMode]] = []
+        for raw_c in args.courses or []:
+            c_name, c_rating, c_origin, c_mode = _parse_course_arg(raw_c)
+            tpl = find_template(c_name)
+            if tpl is not None and any(t.course_id == tpl.course_id for t in default_templates):
+                template_overrides[tpl.course_id] = (c_rating, c_origin, c_mode)
+            else:
+                extra_courses.append((c_name, c_rating, c_origin, c_mode))
 
-        user = UserProfile(
-            education=(args.education or "研究生一年级").strip(),
-            major=(args.major or "计算机科学与技术").strip(),
-            focus_topics=focus_topics,
-        )
+        focus_topics: list[str] = []
         entries = []
         seen_ids = set()
 
-        default_specs = [
-            (
-                not args.no_la,
-                LINEAR_ALGEBRA_TEMPLATE,
-                args.la_rating,
-                60,
-                CourseOrigin.COLD_START,
-                CeilingMode.FULL,
-            ),
-            (
-                not args.no_cs336,
-                CS336_TEMPLATE,
-                args.cs336_rating,
-                0,
-                CourseOrigin.ADDED,
-                CeilingMode.EBBINGHAUS,
-            ),
-            (
-                not args.no_lcc,
-                LEARN_CLAUDE_CODE_TEMPLATE,
-                args.lcc_rating,
-                0,
-                CourseOrigin.ADDED,
-                CeilingMode.EBBINGHAUS,
-            ),
-            (
-                not args.no_cmu11768,
-                CMU_11768_TEMPLATE,
-                args.cmu11768_rating,
-                0,
-                CourseOrigin.ADDED,
-                CeilingMode.EBBINGHAUS,
-            ),
-        ]
-        for enabled, tpl, raw_rating, default_rating, origin, cmode in default_specs:
-            if not enabled:
+        for tpl in default_templates:
+            if _is_template_skipped(tpl, skipped_keys):
                 continue
-            rating = resolve_initial_rating(
-                raw_rating if raw_rating is not None else default_rating
-            )
+            if tpl.course_id in template_overrides:
+                rating, origin, cmode = template_overrides[tpl.course_id]
+            else:
+                default_rating = 60 if tpl.default_origin == CourseOrigin.COLD_START else 0
+                rating = default_rating
+                origin = tpl.default_origin
+                cmode = tpl.default_ceiling_mode
+            if origin == CourseOrigin.ADDED:
+                focus_topics.append(tpl.name)
             entry = _make_course_plan_entry(
                 name=tpl.name,
                 course_id=tpl.course_id,
@@ -1091,8 +777,7 @@ def collect_init_plan(
             entries.append(entry)
             seen_ids.add(entry["course_id"])
 
-        for raw_c in args.courses or []:
-            c_name, c_rating, c_origin, c_mode = _parse_course_arg(raw_c)
+        for c_name, c_rating, c_origin, c_mode in extra_courses:
             tpl = find_template(c_name)
             entry = _make_course_plan_entry(
                 name=c_name,
@@ -1113,6 +798,16 @@ def collect_init_plan(
                 entries.append(extra)
                 seen_ids.add(extra["course_id"])
 
+        if args.focus_topics:
+            for t in _split_csv(args.focus_topics):
+                if t not in focus_topics:
+                    focus_topics.append(t)
+
+        user = UserProfile(
+            education=(args.education or "研究生一年级").strip(),
+            major=(args.major or "计算机科学与技术").strip(),
+            focus_topics=focus_topics,
+        )
         return user, entries
 
     # 交互式向导
@@ -1134,65 +829,38 @@ def collect_init_plan(
     pending_selections: list[
         tuple[str, str | None, CourseOrigin, CeilingMode, int, str]
     ] = []
-    if not args.no_la:
-        la_ans = (
-            input_fn(
-                "3. 是否加载冷启动基础课《线性代数》（已学基础课 / full 模式）？[Y/n]: "
-            )
-            .strip()
-            .lower()
-        )
-        if la_ans not in {"n", "no"}:
-            pending_selections.append(
-                (
-                    LINEAR_ALGEBRA_TEMPLATE.name,
-                    LINEAR_ALGEBRA_TEMPLATE.course_id,
-                    CourseOrigin.COLD_START,
-                    CeilingMode.FULL,
-                    60,
-                    "builtin" if use_builtin else "agent",
-                )
-            )
-
     focus_topics = []
-    elective_prompts = [
-        (
-            not args.no_cs336,
-            CS336_TEMPLATE,
-            "4. 是否加载自选前沿课《CS336》（新学课程 / 遗忘曲线渐进上限模式）？[Y/n]: ",
-        ),
-        (
-            not args.no_lcc,
-            LEARN_CLAUDE_CODE_TEMPLATE,
-            "5. 是否加载自选前沿课《Learn Claude Code》（新学课程 / 遗忘曲线渐进上限模式）？[Y/n]: ",
-        ),
-        (
-            not args.no_cmu11768,
-            CMU_11768_TEMPLATE,
-            "6. 是否加载自选前沿课《CMU 11-768》（AI Agents，新学课程 / 遗忘曲线渐进上限模式）？[Y/n]: ",
-        ),
-    ]
-    for enabled, tpl, prompt_txt in elective_prompts:
-        if not enabled:
+    step_no = 3
+    for tpl in default_templates:
+        if _is_template_skipped(tpl, skipped_keys):
             continue
+        if tpl.default_origin == CourseOrigin.COLD_START:
+            prompt_txt = f"{step_no}. 是否加载冷启动基础课《{tpl.name}》（已学基础课 / full 模式）？[Y/n]: "
+            default_score = 60
+        else:
+            prompt_txt = f"{step_no}. 是否加载自选前沿课《{tpl.name}》（新学课程 / 遗忘曲线渐进上限模式）？[Y/n]: "
+            default_score = 0
+        step_no += 1
         ans = input_fn(prompt_txt).strip().lower()
         if ans not in {"n", "no"}:
             pending_selections.append(
                 (
                     tpl.name,
                     tpl.course_id,
-                    CourseOrigin.ADDED,
-                    CeilingMode.EBBINGHAUS,
-                    0,
+                    tpl.default_origin,
+                    tpl.default_ceiling_mode,
+                    default_score,
                     "builtin" if use_builtin else "agent",
                 )
             )
-            focus_topics.append(tpl.name)
+            if tpl.default_origin == CourseOrigin.ADDED:
+                focus_topics.append(tpl.name)
 
     if not use_builtin:
         raw_extra_courses = input_fn(
-            "7. 是否还要用 Agent 动态检索建树其他课程（逗号分隔课程名，如 概率论, MIT 6.S081，留空跳过）: "
+            f"{step_no}. 是否还要用 Agent 动态检索建树其他课程（逗号分隔课程名，如 概率论, MIT 6.S081，留空跳过）: "
         ).strip()
+        step_no += 1
         for cname in _split_csv(raw_extra_courses):
             if "/" in cname:
                 output_fn(f"    跳过含非法字符 '/' 的课程名：{cname}")
@@ -1219,7 +887,7 @@ def collect_init_plan(
         tpl = find_template(c_name)
         pending_selections.append(
             (
-                c_name,
+                tpl.name if tpl is not None else c_name,
                 tpl.course_id if tpl else None,
                 c_origin,
                 c_mode,
@@ -1229,7 +897,7 @@ def collect_init_plan(
         )
 
     raw_topics = input_fn(
-        "8. 其他关注专题标签（逗号分隔，仅记录于用户画像，留空跳过）: "
+        f"{step_no}. 其他关注专题标签（逗号分隔，仅记录于用户画像，留空跳过）: "
     ).strip()
     for t in _split_csv(raw_topics):
         if t not in focus_topics:
@@ -1415,7 +1083,7 @@ def _import_single_course(
                 raise RuntimeError(last_err)
 
             if not spec_p.is_file():
-                extracted = _extract_json_object_from_text(stdout)
+                extracted = extract_json_object_from_text(stdout)
                 if extracted is not None:
                     atomic_write_json(spec_p, extracted)
 
@@ -1622,10 +1290,11 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_group.add_argument("--skip-mcp", action="store_true",
                            help="跳过 MCP 客户端注册")
 
+    default_model = resolve_default_model()
     parser.add_argument(
         "--model",
-        default=DEFAULT_MODEL,
-        help=f"调用 Antigravity CLI 时使用的模型 ID（默认：{DEFAULT_MODEL}）",
+        default=default_model,
+        help=f"调用 Antigravity CLI 时使用的模型 ID（默认：{default_model}，可用 KNOWTREE_MODEL 覆盖）",
     )
     parser.add_argument(
         "--agy-bin",
@@ -1691,35 +1360,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--major", default=None, help="用户专业（默认：计算机科学与技术）")
     parser.add_argument("--focus-topics", default=None, help="附加主攻专题标签（逗号分隔）")
     parser.add_argument(
-        "--la-rating", default=None, help="非交互模式下《线性代数》自评（0/10/30/60/90，默认 60）"
-    )
-    parser.add_argument(
-        "--cs336-rating", default=None, help="非交互模式下《CS336》自评（0/10/30/60/90，默认 0）"
-    )
-    parser.add_argument(
-        "--lcc-rating",
-        default=None,
-        help="非交互模式下《Learn Claude Code》自评（0/10/30/60/90，默认 0）",
-    )
-    parser.add_argument(
-        "--cmu11768-rating",
-        default=None,
-        help="非交互模式下《CMU 11-768》自评（0/10/30/60/90，默认 0）",
-    )
-    parser.add_argument("--no-la", action="store_true", help="不加载默认的《线性代数》冷启动课程")
-    parser.add_argument("--no-cs336", action="store_true", help="不加载默认的《CS336》自选课程")
-    parser.add_argument(
-        "--no-lcc", action="store_true", help="不加载默认的《Learn Claude Code》自选课程"
-    )
-    parser.add_argument(
-        "--no-cmu11768", action="store_true", help="不加载默认的《CMU 11-768》自选课程"
-    )
-    parser.add_argument(
         "--course",
         dest="courses",
         action="append",
         default=None,
-        help="额外添加要动态检索建树的课程，格式：'课程名[:评分[:cold_start|added]]'（可重复）",
+        help=(
+            "覆盖默认课程自评或额外添加课程，格式：'课程名[:评分[:cold_start|added]]'"
+            "（如 '线性代数:60'、'CS336:10'、'概率论:30:cold_start'，可重复）"
+        ),
+    )
+    parser.add_argument(
+        "--skip-course",
+        dest="skip_courses",
+        action="append",
+        default=None,
+        help="跳过默认课程（支持课程名、course_id 或别名，可逗号分隔或重复指定）",
     )
     parser.add_argument(
         "--extra-spec",
@@ -1793,7 +1448,7 @@ def run_onboarding(
     home_dir: Path | None = None,
     curriculum_dir: Path | None = None,
     input_fn: Callable[[str], str] = input,
-    output_fn: Callable[[str], None] = _default_output,
+    output_fn: Callable[[str], None] = default_output,
     which_fn: Callable[[str], str | None] = shutil.which,
     agent_runner: AgentRunner | None = None,
 ) -> int:
@@ -1838,12 +1493,12 @@ def run_onboarding(
             return 1
 
     rule_files = get_rule_target_files(home_dir)
-    selected_rule_names = {"codex", "antigravity", "claude"}
+    selected_rule_names = set(ALL_RULE_CLIENTS)
     if args.rule_target:
         selected_rule_names = {part.strip().lower() for raw in args.rule_target
                                for part in raw.split(",") if part.strip()}
         if "all" in selected_rule_names:
-            selected_rule_names = {"codex", "antigravity", "claude"}
+            selected_rule_names = set(ALL_RULE_CLIENTS)
         unknown_rules = selected_rule_names - set(rule_files)
         if unknown_rules:
             output_fn(f"未知规则目标：{', '.join(sorted(unknown_rules))}")
@@ -1852,7 +1507,7 @@ def run_onboarding(
 
     def install_requested_integrations(*, dry_run: bool) -> None:
         if args.install_sticky_rule:
-            targets = [rule_files[name] for name in ("codex", "antigravity", "claude")
+            targets = [rule_files[name] for name in ALL_RULE_CLIENTS
                        if name in selected_rule_names]
             for path, state in install_sticky_rule(targets, dry_run=dry_run):
                 output_fn(f"Sticky Rule {state}: {path}")
@@ -1935,7 +1590,7 @@ def run_onboarding(
 
         if should_resume:
             resumed_state = existing_ckpt
-            if args.model != DEFAULT_MODEL or not resumed_state.get("model"):
+            if args.model != resolve_default_model() or not resumed_state.get("model"):
                 resumed_state["model"] = args.model
             if args.export_viz:
                 resumed_state["export_viz"] = str(
@@ -2162,7 +1817,7 @@ def run_onboarding(
                 else ""
             )
             output_fn(
-                f"  总进度：{_format_progress_bar(already_done, total_courses)}{hint}"
+                f"  总进度：{format_progress_bar(already_done, total_courses)}{hint}"
             )
         imported_courses: list[Course] = []
         done_count = 0
@@ -2204,8 +1859,8 @@ def run_onboarding(
                 f"{len(course.modules)} 模块 / {c_leaves} 预设知识点"
             )
             output_fn(
-                f"  总进度：{_format_progress_bar(done_count, total_courses)}｜"
-                f"累计耗时 {_format_elapsed(time.monotonic() - run_start_ts)}"
+                f"  总进度：{format_progress_bar(done_count, total_courses)}｜"
+                f"累计耗时 {format_elapsed(time.monotonic() - run_start_ts)}"
             )
 
         viz_target = state.get("export_viz")

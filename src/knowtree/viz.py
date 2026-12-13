@@ -1,6 +1,6 @@
 """Self-contained static single-page HTML dashboard generator (`knowtree export-viz`).
 
-Implements Chapter 6 and Phase 5 of PROJECT_DEV_PLAN.md:
+Features:
 - Zero external runtime dependencies (pure inline HTML/CSS/JS/SVG, offline-ready)
 - View 1: Top overview KPI metric cards & 6-tier mastery distribution
 - View 2: Interactive collapsible L1 -> L2 -> L3 -> L4+ heatmap tree with
@@ -35,6 +35,7 @@ from knowtree.review import (
     iter_course_leaves,
 )
 from knowtree.scoring import (
+    collect_leaves,
     compute_discipline_mastery,
     get_mastery_label,
     get_mastery_tier,
@@ -63,18 +64,8 @@ def _safe_json_for_script(payload: Any) -> str:
 
 def _count_leaves_under(nodes: Sequence[KnowledgeNode]) -> tuple[int, int]:
     """Return `(total_leaf_count, measured_leaf_count)` under `nodes`."""
-    total = 0
-    measured = 0
-    for node in nodes:
-        if isinstance(node, LeafNode):
-            total += 1
-            if node.is_measured:
-                measured += 1
-        else:
-            sub_total, sub_measured = _count_leaves_under(node.children)
-            total += sub_total
-            measured += sub_measured
-    return total, measured
+    leaves = collect_leaves(nodes)
+    return len(leaves), sum(1 for leaf in leaves if leaf.is_measured)
 
 
 def _serialize_tree_node(

@@ -141,10 +141,12 @@ def test_mcp_batch_get_dedup_compact_and_validation(tmp_path: Path) -> None:
     assert batch["ok_count"] == 2
     assert batch["error_count"] == 1
     assert batch["count"] == 3
-    assert batch["items"][0]["kind"] == "module"
+    assert batch["items"][0]["node_kind"] == "module"
+    assert batch["items"][0]["children"][0]["is_measured"] is True
     assert batch["items"][0]["children"][0]["notes"] == ["不熟悉 REPL"]
     assert "tier" not in batch["items"][0]["children"][0]
     assert batch["errors"][0]["code"] == "ERR_PATH_NOT_FOUND"
+    assert batch["errors"][0]["details"]["available_modules"] == ["运行时"]
 
     # All-failing batch returns isError=True
     all_bad = _tool_result(store, {"name": "knowtree_get", "arguments": {"paths": ["课程甲/不存在模块"]}})

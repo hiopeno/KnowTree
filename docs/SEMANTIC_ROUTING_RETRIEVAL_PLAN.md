@@ -9,7 +9,7 @@
 
 ### 1.1 当前检索链路的三类缺陷
 
-1. **字面子串搜索容易漏召回**：现有主路径高度依赖 `knowtree search` 做关键词子串匹配。当用户以自然语言描述机制（例如“对话太长了怎么裁剪历史消息不丢关键状态”），正文未必出现 `压缩` / `compaction` 字面词，子串搜索直接 0 命中；但 LLM 一眼扫过全局 L3 模块名即可语义命中 `长上下文与上下文管理` 与 `s06 上下文压缩与窗口管理`。
+1. **字面子串搜索容易漏召回**：现有主路径高度依赖 `knowtree search` 做关键词子串匹配。当用户以自然语言描述机制（例如“对话太长了怎么裁剪历史消息不丢关键状态”），正文未必出现 `压缩` / `compaction` 字面词，子串搜索直接 0 命中；但 LLM 一眼扫过全局 L3 模块名即可语义命中 `长上下文与上下文管理` 与 `s08 Context Compact：四步上下文压缩管线`。
 2. **跨课程同步存在视野盲区**：当前 `summary --compact` 仅暴露 L2 课程名字符串（如 `CMU 11-768*:0(3/139)`），Agent 看不到各门课包含哪些 L3 模块，容易先入为主只展开当前讨论的那 1 门课，漏掉其他课程的交叉模块。
 3. **工具调用轮次多且单次 `get` 负载冗长**：
    - 原流程需 `summary` → 逐课 `get <course>` 看 L3 → 逐模块 `get <course>/<L3>` 看 L4 → `search` 补漏，往返 3~5 次；
@@ -240,7 +240,7 @@ def build_batch_get_payload(
 #### 3.2 [skill/knowtree-curriculum/SKILL.md](file:///Users/hiopeno/Desktop/KnowTree/skill/knowtree-curriculum/SKILL.md)
 
 在 Step 3 补入 1 条语义路由可读性要求：
-- 忠实保留官方章节编号与目录边界的同时，若官方目录仅含纯编号（如 `s06`、`Part 2`）而无主题词，必须补全官方对应主题名（如 `s06 上下文压缩与窗口管理`），确保 L3 名称具备自解释语义，便于伴随学习阶段直接语义路由。
+- 忠实保留官方章节编号与目录边界的同时，若官方目录仅含纯编号（如 `s08`、`Part 2`）而无主题词，必须补全官方对应主题名（如 `s08 Context Compact：四步上下文压缩管线`），确保 L3 名称具备自解释语义，便于伴随学习阶段直接语义路由。
 
 #### 3.3 常驻 Sticky Rule（[src/knowtree/onboarding.py](file:///Users/hiopeno/Desktop/KnowTree/src/knowtree/onboarding.py)）
 

@@ -40,10 +40,9 @@ from typing import Any, Callable, Sequence
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
 VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
-ENV_KNOWTREE_HOME = "KNOWTREE_HOME"
 
 
-def _ensure_python311_and_src_path() -> None:
+def _bootstrap() -> None:
     """若通过系统旧版 Python (<3.11) 直接运行，自动切换至项目 .venv/bin/python。"""
     if sys.version_info < (3, 11) and VENV_PYTHON.exists():
         os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), *sys.argv])
@@ -51,9 +50,9 @@ def _ensure_python311_and_src_path() -> None:
         sys.path.insert(0, str(SRC_DIR))
 
 
-_ensure_python311_and_src_path()
+_bootstrap()
 
-from knowtree.storage import KnowTreeStore  # noqa: E402
+from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 
 # 仅允许在数据目录内清理的 KnowTree 已知产物名称（all 模式）
 KNOWN_DATA_FILES: tuple[str, ...] = (
@@ -70,15 +69,6 @@ KNOWN_DATA_DIRS: tuple[str, ...] = (
 
 MODE_ALL = "all"
 MODE_INTERACTIONS = "interactions"
-
-
-def resolve_home_data_dir(explicit_dir: str | None) -> Path:
-    if explicit_dir:
-        return Path(explicit_dir).expanduser().resolve()
-    env_home = os.environ.get(ENV_KNOWTREE_HOME, "").strip()
-    if env_home:
-        return Path(env_home).expanduser().resolve()
-    return (Path.home() / ".knowtree").resolve()
 
 
 def _is_unsafe_root(path: Path) -> bool:
@@ -474,7 +464,7 @@ def main(
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     home_dir: Path | None = (
-        None if args.workspace_only else resolve_home_data_dir(args.data_dir)
+        None if args.workspace_only else resolve_data_dir(args.data_dir).resolve()
     )
     ws_root: Path | None = None if args.home_only else workspace_root
 

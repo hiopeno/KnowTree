@@ -1,6 +1,4 @@
-"""Phase 4 tests: SKILL.md & knowtree-curriculum SKILL.md contract compliance,
-README mounting docs, and 5-scenario dialogue smoke tests against the real CLI.
-"""
+"""Skill contract compliance, README mounting docs, and 5-scenario dialogue smoke tests."""
 
 from __future__ import annotations
 
@@ -248,7 +246,7 @@ class TestSkillDocumentContract:
 
 
 # ---------------------------------------------------------------------------
-# 2. Automated 5-Scenario Smoke Tests (Phase 4 Acceptance Criteria)
+# 2. Automated 5-Scenario Dialogue Smoke Tests
 # ---------------------------------------------------------------------------
 
 
@@ -288,7 +286,7 @@ class TestFiveDialogueSmokeScenarios:
         assert code == 0, err
         return data_dir
 
-    def test_five_phase4_dialogue_smoke_scenarios(self, tmp_path: Path) -> None:
+    def test_five_dialogue_smoke_scenarios(self, tmp_path: Path) -> None:
         data_dir = self._setup_workspace(tmp_path)
         store = KnowTreeStore(data_dir)
 

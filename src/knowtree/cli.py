@@ -1,9 +1,8 @@
 """Command-line interface (`knowtree`) for KnowTree.
 
-Implements all 10 CLI subcommands from Chapter 4 of PROJECT_DEV_PLAN.md:
-`init`, `summary`, `get`, `search`, `update`, `set`, `add-course`, `review`,
-`history`, and `export-viz`. All mastery inputs/outputs are strictly `0 ~ 100`
-integers.
+Implements all 11 CLI subcommands: `init`, `summary`, `get`, `search`, `update`,
+`set`, `add-course`, `import-course`, `review`, `history`, and `export-viz`.
+All mastery inputs/outputs are strictly `0 ~ 100` integers.
 """
 
 from __future__ import annotations
@@ -29,10 +28,8 @@ from knowtree.onboarding import (
     run_builtin_init_wizard,
 )
 from knowtree.review import (
-    build_review_report,
     build_store_review_report,
     format_review_markdown,
-    select_recent_weak_nodes,
 )
 from knowtree.scoring import (
     collect_leaves,
@@ -160,28 +157,13 @@ def _cmd_init(
 # ---------------------------------------------------------------------------
 
 
-def _build_summary_payload(
-    store: KnowTreeStore,
-    *,
-    compact: bool,
-    include_modules: bool,
-    today: str | None,
-) -> dict[str, Any]:
-    return build_summary_payload(
-        store,
-        compact=compact,
-        include_modules=include_modules,
-        today=today,
-    )
-
-
 def _cmd_summary(
     args: argparse.Namespace,
     store: KnowTreeStore,
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    payload = _build_summary_payload(
+    payload = build_summary_payload(
         store,
         compact=args.compact,
         include_modules=args.include_modules,
@@ -253,20 +235,20 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
         return lines
 
     prefix = "  " * indent
-    kind = data.get("node_kind") or data.get("kind") or "leaf"
+    kind = data.get("node_kind", "leaf")
     name = data.get("name") or str(data.get("path", "")).rsplit("/", 1)[-1]
     lines = []
     if kind == "course":
-        mastery = data.get("computed_mastery", data.get("mastery"))
         if "course_id" in data:
             lines.append(
                 f"{prefix}[课程] {data['name']} ({data['course_id']}) — "
-                f"{mastery} ({data['label']}) | "
+                f"{data['computed_mastery']} ({data['label']}) | "
                 f"origin={data['origin']} | ceiling_mode={data['ceiling_mode']}"
             )
         else:
             lines.append(
-                f"{prefix}[课程] {name} — {mastery} | mode={data.get('mode', '')}"
+                f"{prefix}[课程] {name} — {data['computed_mastery']} | "
+                f"ceiling_mode={data['ceiling_mode']}"
             )
         for mod in data.get("modules", []):
             lines.extend(_render_get_text(mod, indent + 1))
@@ -287,24 +269,22 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
                 f", 共 {data['children_count']} 项" if "children_count" in data else ""
             )
             lines.append(
-                f"{prefix}[模块] {data.get('path', name)} — {data['mastery']} "
-                f"(mode={data.get('mode', '')}, 实测 {data.get('measured', '')}{count_hint})"
+                f"{prefix}[模块] {data.get('path', name)} — {data['computed_mastery']} "
+                f"(ceiling_mode={data['ceiling_mode']}, 实测 {data['measured']}{count_hint})"
             )
         for child in data.get("children", []):
             lines.extend(_render_get_text(child, indent + 1))
     elif kind == "group":
-        mastery = data.get("computed_mastery", data.get("mastery"))
         label_part = f" ({data['label']})" if "label" in data else ""
-        lines.append(f"{prefix}[分组] {name} — {mastery}{label_part}")
+        lines.append(f"{prefix}[分组] {name} — {data['computed_mastery']}{label_part}")
         for child in data.get("children", []):
             lines.extend(_render_get_text(child, indent + 1))
     else:
         extras = [f"ceiling={data['ceiling']}"]
         if "stage" in data:
             extras.append(f"stage={data['stage']}")
-        next_eligible = data.get("next_eligible_date") or data.get("next_eligible")
-        if next_eligible:
-            extras.append(f"next_eligible={next_eligible}")
+        if data.get("next_eligible_date"):
+            extras.append(f"next_eligible={data['next_eligible_date']}")
         if data.get("cooldown_ready"):
             extras.append("可解锁+10")
         label_part = f"{data['label']}; " if "label" in data else ""
@@ -362,8 +342,6 @@ def _cmd_search(
 ) -> int:
     payload = build_search_payload(store, args.keywords, limit=args.limit)
     results = payload["results"]
-    if len(args.keywords) == 1:
-        payload["keyword"] = args.keywords[0]
     if args.json:
         output_fn(_dump_json(payload, compact=True))
         return 0

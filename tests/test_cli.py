@@ -1,11 +1,11 @@
-"""End-to-end CLI and review tests for KnowTree Phase 3 + Curriculum Import.
+"""End-to-end CLI and review tests for KnowTree (all 11 subcommands).
 
-Covers all 10 CLI subcommands (`init`, `summary`, `get`, `search`, `update`,
-`set`, `add-course`, `import-course`, `review`, `history`), minimal built-in
-defaults (`线性代数` cold-start + `CS336` elective), unmeasured preset leaf
-exclusion from review/summary, interactive course-level-only cold start,
-15-course summary compactness, fallback/reject non-leaf policies, A2 365-day
-non-skipping, pure-integer JSON invariant, and installed binary smoke testing.
+Covers all 11 CLI subcommands (`init`, `summary`, `get`, `search`, `update`,
+`set`, `add-course`, `import-course`, `review`, `history`, `export-viz`),
+built-in defaults, unmeasured preset leaf exclusion from review/summary,
+interactive course-level-only cold start, 15-course summary compactness,
+fallback/reject non-leaf policies, ebbinghaus 365-day non-skipping,
+pure-integer JSON invariant, and installed binary smoke testing.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ class TestEndToEndCLIWorkflow:
         assert len(la_all_leaves) == 40
         assert all(not lf.is_measured and lf.ceiling == 100 for lf in la_all_leaves)
 
-        # 2) add-course --name CS336 --rating 10 (auto-loads built-in 8 modules / 48 preset leaves, a2)
+        # 2) add-course --name CS336 --rating 10 (auto-loads built-in 8 modules / 48 preset leaves, ebbinghaus)
         code, out, err = _run_cli(
             [
                 "add-course",
@@ -351,7 +351,7 @@ class TestEndToEndCLIWorkflow:
         assert u_fb["resolved_path"] == "操作系统/并发与同步/锁/基础概念"
         assert u_fb["redirected_from"] == "操作系统/并发与同步/锁"
 
-        # 6) A2 multi-day progression on CS336 preset leaf (anchored Dec 1 -> Dec 2 unlocks 20 -> Dec 3 unlocks 30 -> Dec 4 cooldown_active)
+        # 6) Ebbinghaus multi-day progression on CS336 preset leaf (anchored Dec 1 -> Dec 2 unlocks 20 -> Dec 3 unlocks 30 -> Dec 4 cooldown_active)
         for sim_date, exp_status, exp_after, exp_reason in [
             ("2026-12-01", UpdateStatus.SKIPPED.value, 10, SkipReason.COOLDOWN_ANCHORED.value),
             ("2026-12-02", UpdateStatus.APPLIED.value, 20, None),
@@ -512,7 +512,7 @@ class TestEndToEndCLIWorkflow:
 
 
 # ---------------------------------------------------------------------------
-# 2. Interactive Init Wizard: Only `线性代数` (full) + default elective `CS336` (a2)
+# 2. Interactive Init Wizard: Only `线性代数` (full) + default electives (ebbinghaus)
 # ---------------------------------------------------------------------------
 
 
@@ -531,9 +531,9 @@ class TestInteractiveInitAndGuardrails:
             "100",          # invalid (rejected!)
             "精通",         # invalid (rejected!)
             "熟悉",         # 线性代数 -> 60 (full)
-            "没有印象",     # CS336 -> 0 (a2)
-            "略有印象",     # Learn Claude Code -> 10 (a2)
-            "没有印象",     # CMU 11-768 -> 0 (a2)
+            "没有印象",     # CS336 -> 0 (ebbinghaus)
+            "略有印象",     # Learn Claude Code -> 10 (ebbinghaus)
+            "没有印象",     # CMU 11-768 -> 0 (ebbinghaus)
         ]
         code, out, err = _run_cli(
             ["init", "--data-dir", str(data_dir), "--date", "2026-12-12"],
@@ -589,11 +589,11 @@ class TestInteractiveInitAndGuardrails:
 
 
 # ---------------------------------------------------------------------------
-# 3. 15-Course Summary Compactness & A2 365-Day Non-Skipping
+# 3. 15-Course Summary Compactness & Ebbinghaus 365-Day Non-Skipping
 # ---------------------------------------------------------------------------
 
 
-class TestSummaryCompactnessAndA2NonSkip:
+class TestSummaryCompactnessAndEbbinghausNonSkip:
     def test_summary_json_is_compact_with_15_courses(self, tmp_path: Path) -> None:
         data_dir = tmp_path / "kt_15"
         ratings = [0, 10, 30, 60, 90]
@@ -933,7 +933,7 @@ class TestInstalledBinaryAndTextRenderers:
                     discipline="工程",
                     name="课程乙",
                     initial_rating=0,
-                    modules=[{"id": "s06", "name": "s06 上下文压缩", "concepts": ["历史摘要"]}],
+                    modules=[{"id": "s08", "name": "s08 Context Compact：四步上下文压缩管线", "concepts": ["历史摘要"]}],
                     origin=CourseOrigin.ADDED,
                     ceiling_mode=CeilingMode.EBBINGHAUS,
                 ),
@@ -952,7 +952,7 @@ class TestInstalledBinaryAndTextRenderers:
             [
                 "get",
                 "课程甲/上下文管理",
-                "课程乙/s06 上下文压缩",
+                "课程乙/s08 Context Compact：四步上下文压缩管线",
                 "课程甲/不存在模块",
                 "--data-dir",
                 str(store.data_dir),
@@ -967,12 +967,15 @@ class TestInstalledBinaryAndTextRenderers:
         assert payload["ok_count"] == 2
         assert payload["error_count"] == 1
         assert payload["errors"][0]["code"] == "ERR_PATH_NOT_FOUND"
+        assert payload["errors"][0]["details"]["available_modules"] == ["上下文管理"]
 
         mod_a = payload["items"][0]
-        assert mod_a["kind"] == "module"
+        assert mod_a["node_kind"] == "module"
+        assert mod_a["computed_mastery"] == 5
+        assert mod_a["ceiling_mode"] == "ebbinghaus"
         assert mod_a["measured"] == "1/2"
         leaf_measured = mod_a["children"][0]
-        assert leaf_measured["measured"] is True
+        assert leaf_measured["is_measured"] is True
         assert leaf_measured["notes"] == ["初学压缩"]
         assert "tier" not in leaf_measured and "label" not in leaf_measured
         leaf_untouched = mod_a["children"][1]

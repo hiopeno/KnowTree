@@ -40,7 +40,7 @@ python3 scripts/init_skills.py
 # 非交互式：动态检索默认 4 门课与自定义课程，归档到 data/curriculum/ 并导出看板
 python3 scripts/init_skills.py --non-interactive --target all \
   --education "研究生一年级" --major "计算机科学与技术" \
-  --la-rating 60 --cs336-rating 0 --lcc-rating 0 --cmu11768-rating 0 \
+  --course "线性代数:60" --course "CS336:0" \
   --course "概率论与数理统计:30:cold_start" \
   --export-viz dashboard.html
 
@@ -50,9 +50,9 @@ python3 scripts/init_skills.py --resume
 # 放弃旧断点并从头重新初始化
 python3 scripts/init_skills.py --restart --force-data
 
-# 离线快速模式（使用本地内置预设模板，不调用大模型）
+# 离线快速模式（使用本地内置预设模板，不调用大模型；可用 --skip-course 跳过指定默认课）
 python3 scripts/init_skills.py --non-interactive --use-builtin \
-  --la-rating 60 --cs336-rating 0
+  --course "线性代数:60" --course "CS336:0"
 
 # 仅挂载 Skills / 查看挂载、大纲归档、断点与知识树状态 / 独立卸载 Skills
 python3 scripts/init_skills.py --skip-data --target all

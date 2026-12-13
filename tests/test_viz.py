@@ -1,8 +1,8 @@
-"""Phase 5 unit and integration tests for `knowtree.viz` and `knowtree export-viz`.
+"""Unit and integration tests for `knowtree.viz` and `knowtree export-viz`.
 
-Covers Chapter 6 and Phase 5 acceptance criteria:
+Covers static HTML dashboard generation:
 - Empty store export (zero crashes, valid HTML/JSON)
-- Rich mixed dataset (`线性代数` full + `CS336` a2, preset unmeasured vs measured
+- Rich mixed dataset (`线性代数` full + `CS336` ebbinghaus, preset unmeasured vs measured
   leaves, leaf history trajectories, review queue, XSS/script-breakout safety)
 - Large dataset stress test (15 courses, 100 measured leaves, 200+ changelog entries)
 - Pure-integer invariant (zero floats in embedded data & CLI JSON)
@@ -199,7 +199,7 @@ class TestRichDashboardFeatures:
             now_iso="2026-12-02T14:00:00+08:00",
         )
 
-        # A2 leaf in CS336 ready to unlock on Dec 12: 0->10 (Dec 1) -> 20 (Dec 2) -> 30 (Dec 3)
+        # Ebbinghaus leaf in CS336 ready to unlock on Dec 12: 0->10 (Dec 1) -> 20 (Dec 2) -> 30 (Dec 3)
         paged_path = "CS336/推理系统、评测与后训练对齐/KV Cache 显存管理与 PagedAttention"
         store.update_node(
             paged_path,
