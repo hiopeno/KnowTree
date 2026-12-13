@@ -52,7 +52,11 @@ def test_all_mcp_tools_and_structured_module_error(tmp_path: Path) -> None:
     from knowtree.mcp_server import _tool_result, call_tool
 
     store = _store(tmp_path / "data")
-    assert call_tool(store, "knowtree_summary", {})["courses"]
+    summary = call_tool(store, "knowtree_summary", {})
+    assert summary["courses"]
+    assert all("modules" in c and isinstance(c["modules"], list) for c in summary["courses"])
+    summary_no_mod = call_tool(store, "knowtree_summary", {"include_modules": False})
+    assert all("modules" not in c for c in summary_no_mod["courses"])
     assert call_tool(store, "knowtree_get", {"path": "课程甲"})["node_kind"] == "course"
     store.add_course(
         course_id="course_c", discipline="工程", name="压缩课", initial_rating=0,
@@ -104,6 +108,61 @@ def test_mcp_null_arguments_empty_batch_and_set_nonleaf_reject(tmp_path: Path) -
     }})
     assert rejected["isError"]
     assert rejected["structuredContent"]["error"]["code"] == "ERR_NON_LEAF_TARGET"
+    bad_args_list = _tool_result(store, {"name": "knowtree_summary", "arguments": []})
+    assert bad_args_list["isError"]
+    assert bad_args_list["structuredContent"]["error"]["code"] == "ERR_INVALID_ARGUMENT"
+
+
+def test_mcp_batch_get_dedup_compact_and_validation(tmp_path: Path) -> None:
+    from knowtree.mcp_server import _tool_result, call_tool
+
+    store = _store(tmp_path / "data")
+    store.update_batch(
+        [
+            {"path": "课程甲/运行时/REPL", "signal": "unfamiliar", "note": "不熟悉 REPL"},
+            {"path": "课程乙/其他模块/上下文压缩", "signal": "unfamiliar"},
+        ],
+        today="2026-12-13",
+    )
+
+    batch = call_tool(
+        store,
+        "knowtree_get",
+        {
+            "paths": [
+                "课程甲/运行时",
+                "课程甲/运行时",
+                "课程乙/其他模块",
+                "课程甲/不存在模块",
+            ],
+            "date": "2026-12-13",
+        },
+    )
+    assert batch["ok_count"] == 2
+    assert batch["error_count"] == 1
+    assert batch["count"] == 3
+    assert batch["items"][0]["kind"] == "module"
+    assert batch["items"][0]["children"][0]["notes"] == ["不熟悉 REPL"]
+    assert "tier" not in batch["items"][0]["children"][0]
+    assert batch["errors"][0]["code"] == "ERR_PATH_NOT_FOUND"
+
+    # All-failing batch returns isError=True
+    all_bad = _tool_result(store, {"name": "knowtree_get", "arguments": {"paths": ["课程甲/不存在模块"]}})
+    assert all_bad["isError"]
+    assert all_bad["structuredContent"]["error"]["code"] == "ERR_PATH_NOT_FOUND"
+
+    # XOR and strict type validation
+    for invalid in (
+        {},
+        {"path": "课程甲", "paths": ["课程甲"]},
+        {"paths": []},
+        {"path": 123},
+        {"paths": ["课程甲/运行时"], "depth": True},
+        {"paths": ["课程甲/运行时"], "compact": "false"},
+    ):
+        res = _tool_result(store, {"name": "knowtree_get", "arguments": invalid})
+        assert res["isError"]
+        assert res["structuredContent"]["error"]["code"] == "ERR_INVALID_ARGUMENT"
 
 
 def test_stdio_subprocess_round_trip(tmp_path: Path) -> None:

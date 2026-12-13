@@ -6,7 +6,7 @@ AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯�
 
 - **确定性纯整数评分状态机（`models.py` / `scoring.py`）**：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、3 类认知信号（`misconception` / `unfamiliar` / `applied`，未暴露 `0` 分节点误解自动降级为 `unfamiliar` 并保留误区 `note`）、单日每节点 `+10` 防刷、冷启动置顶（`full`）与遗忘曲线单调渐进上限（`ebbinghaus`，冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`，负向回落不抹除已解锁上限）双模式，以及逐层等权纯整数均值聚合。
 - **原子存储、防漂移与并发锁（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、跨进程 `flock` 写锁、中英文标点容错路径匹配、L3 官方模块防漂移保护（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 显式放行）、未实测 L4 骨架干净升格与已实测 `<L4>/基础概念` 无损保留，以及忠实官方目录优先的大纲校验导入。
-- **三层渐进式披露 CLI 与遗忘曲线解锁追踪（`cli.py` / `review.py`）**：覆盖 `init` / `summary`（L0 课程级精简概览）/ `get`（课程级默认返回 L3 目录，`--full` 展开全树）/ `search` / `update` / `set` / `add-course` / `import-course` / `review`（专职追踪遗忘曲线到期可突破 `+10` 上限的节点）/ `history` / `export-viz`。
+- **语义路由两步检索与遗忘曲线解锁追踪（`cli.py` / `queries.py` / `review.py`）**：覆盖 `init` / `summary`（会话首轮一次返回全部 L2 课程概述 + L3 模块目录）/ `get`（支持一次批量跨课拉取多个 L3 的紧凑 L4 视图，`--full` 展开全树）/ `search`（多关键词 OR 辅助反查）/ `update` / `set` / `add-course` / `import-course` / `review`（专职追踪遗忘曲线到期可突破 `+10` 上限的节点）/ `history` / `export-viz`。
 - **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出与 `.init_state.json` 断点续传。
 - **通用概念收件箱与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；无专业课程归属的 REPL、POSIX 信号等概念可写入按需创建的 `通用工程基础`，不污染当前专业课。
 - **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 summary/get/search/update/set/review/history 七个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
@@ -99,10 +99,10 @@ ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
 
 ```bash
 knowtree init                                                          # 交互式内置模板初始化向导（仅课程级 5 档自评）
-knowtree summary --json --compact                                      # L0 常驻课程级超精简概览
-knowtree get "CS336" --json                                            # L1 课程 L3 模块目录（加 --full 展开全树）
-knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json            # L2 按需展开目标模块子树
-knowtree search "上下文压缩" "compaction" "context compact" --json     # 多关键词 OR 跨课程检索
+knowtree summary --json --compact                                      # 首轮一次加载全部 L2 课程概述与 L3 模块目录（加 --no-modules 仅看 L2）
+knowtree get "CMU 11-768/长上下文与上下文管理（Context Management）" "Learn Claude Code/s08 Context Compact：四步上下文压缩管线" --compact --json  # 语义路由后一次批量拉取多课 L4 节点
+knowtree get "CS336" --json                                            # 单课程 L3 模块目录（加 --full 展开全树）
+knowtree search "上下文压缩" "compaction" "context compact" --json     # 多关键词 OR 辅助反查（术语/历史 notes 兜底）
 knowtree update --path "..." --signal applied --json                   # 确定性更新与回显（L3 防漂移，--allow-new-module 显式扩模块）
 knowtree set --path "..." --value 60 --json                            # 人工纠偏
 knowtree add-course --name "CS336" --rating 0                          # 一键加入内置自选课（默认 ebbinghaus 遗忘曲线模式）

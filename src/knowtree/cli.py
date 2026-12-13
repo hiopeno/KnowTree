@@ -45,6 +45,7 @@ from knowtree.storage import (
 from knowtree.templates import find_template
 from knowtree.viz import export_dashboard
 from knowtree.queries import (
+    build_batch_get_payload,
     build_get_payload,
     build_history_payload,
     build_search_payload,
@@ -163,9 +164,15 @@ def _build_summary_payload(
     store: KnowTreeStore,
     *,
     compact: bool,
+    include_modules: bool,
     today: str | None,
 ) -> dict[str, Any]:
-    return build_summary_payload(store, compact=compact, today=today)
+    return build_summary_payload(
+        store,
+        compact=compact,
+        include_modules=include_modules,
+        today=today,
+    )
 
 
 def _cmd_summary(
@@ -174,7 +181,12 @@ def _cmd_summary(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    payload = _build_summary_payload(store, compact=args.compact, today=args.date)
+    payload = _build_summary_payload(
+        store,
+        compact=args.compact,
+        include_modules=args.include_modules,
+        today=args.date,
+    )
     if args.json:
         output_fn(_dump_json(payload, compact=True))
         return 0
@@ -189,16 +201,22 @@ def _cmd_summary(
         + "｜".join(f"{disc} {score}" for disc, score in payload["disciplines"].items()),
     ]
     if args.compact:
-        lines.append("课程概览：" + "｜".join(payload["courses"]))
+        lines.append("课程概览：")
+        for c in payload["courses"]:
+            mode_tag = "*" if c["mode"] == "ebbinghaus" else ""
+            lines.append(f"  - {c['name']}{mode_tag}:{c['mastery']}({c['measured']})")
+            if c.get("modules"):
+                lines.append("    模块：" + "｜".join(c["modules"]))
     else:
-        course_parts: list[str] = []
+        lines.append("课程概览：")
         for c in payload["courses"]:
             mode_suffix = "(遗忘曲线)" if c["mode"] == "ebbinghaus" else ""
-            course_parts.append(
-                f"{c['name']}{mode_suffix}:{c['mastery']}"
+            lines.append(
+                f"  - {c['name']}{mode_suffix}:{c['mastery']}"
                 f"({c['measured_leaf_count']}/{c['total_leaf_count']}叶,{c['module_count']}模块)"
             )
-        lines.append("课程概览：" + "｜".join(course_parts))
+            if c.get("modules"):
+                lines.append("    模块：" + "｜".join(c["modules"]))
 
     if payload["weak_nodes"]:
         weak_str = "；".join(
@@ -226,44 +244,72 @@ def _cmd_summary(
 
 
 def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
+    if "items" in data and isinstance(data["items"], list):
+        lines: list[str] = []
+        for item in data["items"]:
+            lines.extend(_render_get_text(item, indent))
+        for err in data.get("errors", []):
+            lines.append(f"[错误] {err['path']} ({err['code']}): {err['message']}")
+        return lines
+
     prefix = "  " * indent
-    kind = data["node_kind"]
-    lines: list[str] = []
+    kind = data.get("node_kind") or data.get("kind") or "leaf"
+    name = data.get("name") or str(data.get("path", "")).rsplit("/", 1)[-1]
+    lines = []
     if kind == "course":
-        lines.append(
-            f"{prefix}[课程] {data['name']} ({data['course_id']}) — "
-            f"{data['computed_mastery']} ({data['label']}) | "
-            f"origin={data['origin']} | ceiling_mode={data['ceiling_mode']}"
-        )
+        mastery = data.get("computed_mastery", data.get("mastery"))
+        if "course_id" in data:
+            lines.append(
+                f"{prefix}[课程] {data['name']} ({data['course_id']}) — "
+                f"{mastery} ({data['label']}) | "
+                f"origin={data['origin']} | ceiling_mode={data['ceiling_mode']}"
+            )
+        else:
+            lines.append(
+                f"{prefix}[课程] {name} — {mastery} | mode={data.get('mode', '')}"
+            )
         for mod in data.get("modules", []):
             lines.extend(_render_get_text(mod, indent + 1))
     elif kind == "module":
-        tag = "实测" if data["has_measured_leaves"] else "先验"
-        count_hint = (
-            f" · 共 {data['children_count']} 项，实测 {data['measured_leaf_count']}/{data['total_leaf_count']}"
-            if "children_count" in data
-            else ""
-        )
-        lines.append(
-            f"{prefix}[模块] {data['name']} — {data['computed_mastery']} "
-            f"({data['label']}, prior={data['prior']}, {tag}{count_hint})"
-        )
+        if "has_measured_leaves" in data:
+            tag = "实测" if data["has_measured_leaves"] else "先验"
+            count_hint = (
+                f" · 共 {data['children_count']} 项，实测 {data['measured_leaf_count']}/{data['total_leaf_count']}"
+                if "children_count" in data
+                else ""
+            )
+            lines.append(
+                f"{prefix}[模块] {data['name']} — {data['computed_mastery']} "
+                f"({data['label']}, prior={data['prior']}, {tag}{count_hint})"
+            )
+        else:
+            count_hint = (
+                f", 共 {data['children_count']} 项" if "children_count" in data else ""
+            )
+            lines.append(
+                f"{prefix}[模块] {data.get('path', name)} — {data['mastery']} "
+                f"(mode={data.get('mode', '')}, 实测 {data.get('measured', '')}{count_hint})"
+            )
         for child in data.get("children", []):
             lines.extend(_render_get_text(child, indent + 1))
     elif kind == "group":
-        lines.append(
-            f"{prefix}[分组] {data['name']} — {data['computed_mastery']} ({data['label']})"
-        )
+        mastery = data.get("computed_mastery", data.get("mastery"))
+        label_part = f" ({data['label']})" if "label" in data else ""
+        lines.append(f"{prefix}[分组] {name} — {mastery}{label_part}")
         for child in data.get("children", []):
             lines.extend(_render_get_text(child, indent + 1))
     else:
-        extra = f"ceiling={data['ceiling']}, stage={data['stage']}"
-        if data.get("next_eligible_date"):
-            extra += f", next_eligible={data['next_eligible_date']}"
+        extras = [f"ceiling={data['ceiling']}"]
+        if "stage" in data:
+            extras.append(f"stage={data['stage']}")
+        next_eligible = data.get("next_eligible_date") or data.get("next_eligible")
+        if next_eligible:
+            extras.append(f"next_eligible={next_eligible}")
         if data.get("cooldown_ready"):
-            extra += ", 可解锁+10"
+            extras.append("可解锁+10")
+        label_part = f"{data['label']}; " if "label" in data else ""
         lines.append(
-            f"{prefix}- {data['name']} — {data['mastery']} ({data['label']}; {extra})"
+            f"{prefix}- {name} — {data['mastery']} ({label_part}{', '.join(extras)})"
         )
         for note in data.get("notes", []):
             lines.append(f"{prefix}    note: {note}")
@@ -276,8 +322,25 @@ def _cmd_get(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    payload = build_get_payload(store, args.path, depth=args.depth,
-                                full=args.full, today=args.date)
+    if len(args.paths) == 1:
+        payload = build_get_payload(
+            store,
+            args.paths[0],
+            depth=args.depth,
+            full=args.full,
+            compact=args.compact,
+            today=args.date,
+        )
+    else:
+        effective_compact = True if args.compact else (not args.full)
+        payload = build_batch_get_payload(
+            store,
+            args.paths,
+            depth=args.depth,
+            full=args.full,
+            compact=effective_compact,
+            today=args.date,
+        )
 
     if args.json:
         output_fn(_dump_json(payload, compact=True))
@@ -689,19 +752,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_summary = subparsers.add_parser(
         "summary",
         parents=[shared],
-        help="Compact always-on knowledge graph overview for AI context injection",
+        help="Compact always-on L2+L3 knowledge graph catalog for semantic routing",
     )
     p_summary.add_argument("--json", action="store_true", help="Emit compact JSON output")
     p_summary.add_argument("--compact", action="store_true", help="Emit ultra-compact overview")
+    p_summary.add_argument(
+        "--no-modules",
+        dest="include_modules",
+        action="store_false",
+        default=True,
+        help="Omit L3 module names from course entries",
+    )
     p_summary.add_argument("--date", help="Reference date (YYYY-MM-DD) for review due check")
 
     # get
     p_get = subparsers.add_parser(
         "get",
         parents=[shared],
-        help="Inspect a course, module, group, or leaf subtree on demand",
+        help="Inspect one or more course, module, group, or leaf subtrees on demand",
     )
-    p_get.add_argument("path", help="Course name/id or slash-separated node path")
+    p_get.add_argument(
+        "paths",
+        nargs="+",
+        help="One or more course names/ids or slash-separated node paths",
+    )
+    p_get.add_argument(
+        "--compact",
+        action="store_true",
+        help="Emit compact L4/L5 subtree view (default for multi-path queries)",
+    )
     p_get.add_argument(
         "--depth",
         type=_parse_int_strict,
@@ -711,7 +790,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_get.add_argument(
         "--full",
         action="store_true",
-        help="Expand full course subtree instead of default L3 module TOC",
+        help="Expand full course subtree (disables default compact mode in multi-path queries)",
     )
     p_get.add_argument("--date", help="Reference date (YYYY-MM-DD) for cooldown check")
     p_get.add_argument("--json", action="store_true", help="Emit JSON output")

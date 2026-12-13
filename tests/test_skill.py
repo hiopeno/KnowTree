@@ -86,6 +86,10 @@ class TestSkillDocumentContract:
             "Noise Firewall",
             "Fine-Grained Sub-Concept Growth",
             "Session Sticky",
+            "Semantic Routing",
+            "knowtree_summary",
+            "knowtree_get(paths=",
+            "Fallback Search",
             "Four-Way Placement",
             "Cross-Course Sync",
             "knowtree_*",
@@ -288,14 +292,18 @@ class TestFiveDialogueSmokeScenarios:
         data_dir = self._setup_workspace(tmp_path)
         store = KnowTreeStore(data_dir)
 
-        # Step 1 (Session Start): progressive disclosure via compact summary
+        # Step 1 (Session Start): global L2+L3 catalog via compact summary
         code, out_sum, err = _run_cli(
             ["summary", "--data-dir", str(data_dir), "--json", "--compact"]
         )
         assert code == 0, err
-        sum_courses = json.loads(out_sum)["courses"]
-        assert "线性代数:60(0/40)" in sum_courses
-        assert "CS336*:0(0/48)" in sum_courses
+        sum_courses = {c["name"]: c for c in json.loads(out_sum)["courses"]}
+        assert sum_courses["线性代数"]["mastery"] == 60
+        assert sum_courses["线性代数"]["measured"] == "0/40"
+        assert "奇异值分解与矩阵分解" in sum_courses["线性代数"]["modules"]
+        assert sum_courses["CS336"]["mastery"] == 0
+        assert sum_courses["CS336"]["measured"] == "0/48"
+        assert len(sum_courses["CS336"]["modules"]) == 8
 
         # Scenario (1): User exposes a clear misconception on a preset leaf
         code, out_s1, err = _run_cli(

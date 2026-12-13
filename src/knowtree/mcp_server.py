@@ -10,8 +10,8 @@ from typing import Any
 import knowtree
 from knowtree.models import Signal
 from knowtree.queries import (
-    build_get_payload, build_history_payload, build_search_payload,
-    build_summary_payload,
+    build_batch_get_payload, build_get_payload, build_history_payload,
+    build_search_payload, build_summary_payload,
 )
 from knowtree.review import build_store_review_report
 from knowtree.storage import KnowTreeError, KnowTreeStore
@@ -28,11 +28,14 @@ _STRING = {"type": "string"}
 _INT = {"type": "integer"}
 _BOOL = {"type": "boolean"}
 TOOLS = [
-    {"name": "knowtree_summary", "description": "Read the course-level mastery overview.",
-     "inputSchema": _schema({"compact": _BOOL, "date": _STRING}),
+    {"name": "knowtree_summary",
+     "description": "Read the global L2 course overview and L3 module catalog for semantic routing.",
+     "inputSchema": _schema({"compact": _BOOL, "include_modules": _BOOL, "date": _STRING}),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "knowtree_get", "description": "Read a course, module, or knowledge subtree.",
-     "inputSchema": _schema({"path": _STRING, "depth": _INT, "full": _BOOL, "date": _STRING}, ["path"]),
+    {"name": "knowtree_get",
+     "description": "Read one or more course, module, or L4/L5 subtrees (use paths for cross-course batch loading).",
+     "inputSchema": _schema({"path": _STRING, "paths": {"type": "array", "items": _STRING},
+                             "compact": _BOOL, "depth": _INT, "full": _BOOL, "date": _STRING}),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "knowtree_search", "description": "OR-search across course knowledge trees.",
      "inputSchema": _schema({"keywords": {"type": "array", "items": _STRING}, "limit": _INT}, ["keywords"]),
@@ -67,14 +70,49 @@ def _error_payload(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "error": {"code": code, "message": str(exc), "details": {}}}
 
 
+def _opt_bool(args: dict[str, Any], key: str, default: bool) -> bool:
+    if key not in args or args[key] is None:
+        return default
+    val = args[key]
+    if not isinstance(val, bool):
+        raise TypeError(f"{key} must be a boolean")
+    return val
+
+
 def call_tool(store: KnowTreeStore, name: str, args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(args, dict):
         raise TypeError("tool arguments must be an object")
     if name == "knowtree_summary":
-        return build_summary_payload(store, compact=args.get("compact", True), today=args.get("date"))
+        return build_summary_payload(
+            store,
+            compact=_opt_bool(args, "compact", True),
+            include_modules=_opt_bool(args, "include_modules", True),
+            today=args.get("date"),
+        )
     if name == "knowtree_get":
-        return build_get_payload(store, args["path"], depth=args.get("depth"),
-                                 full=args.get("full", False), today=args.get("date"))
+        has_path = "path" in args and args["path"] is not None
+        has_paths = "paths" in args and args["paths"] is not None
+        if has_path == has_paths:
+            raise ValueError("provide exactly one of 'path' or 'paths'")
+        full = _opt_bool(args, "full", False)
+        if has_paths:
+            compact = _opt_bool(args, "compact", not full)
+            return build_batch_get_payload(
+                store,
+                args["paths"],
+                depth=args.get("depth"),
+                full=full,
+                compact=compact,
+                today=args.get("date"),
+            )
+        return build_get_payload(
+            store,
+            args["path"],
+            depth=args.get("depth"),
+            full=full,
+            compact=_opt_bool(args, "compact", False),
+            today=args.get("date"),
+        )
     if name == "knowtree_search":
         keywords = args["keywords"]
         if not isinstance(keywords, list) or not all(isinstance(k, str) for k in keywords):
@@ -108,7 +146,8 @@ def call_tool(store: KnowTreeStore, name: str, args: dict[str, Any]) -> dict[str
 def _tool_result(store: KnowTreeStore, params: dict[str, Any]) -> dict[str, Any]:
     name = params.get("name")
     try:
-        result = call_tool(store, name, params.get("arguments") or {})
+        raw_args = params.get("arguments")
+        result = call_tool(store, name, {} if raw_args is None else raw_args)
     except Exception as exc:  # Tool failures must not terminate the stdio server.
         result = _error_payload(exc)
         return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],

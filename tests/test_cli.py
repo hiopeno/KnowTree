@@ -22,6 +22,7 @@ from knowtree.models import (
     CeilingMode,
     CourseOrigin,
     ERR_NON_LEAF_TARGET,
+    Signal,
     SkipReason,
     UpdateStatus,
     UserProfile,
@@ -271,7 +272,11 @@ class TestEndToEndCLIWorkflow:
             ["summary", "--data-dir", str(fresh_dir), "--json", "--compact"]
         )
         assert code == 0, err
-        assert "操作系统:60(0/4)" in json.loads(out_fresh_sum)["courses"]
+        fresh_courses = json.loads(out_fresh_sum)["courses"]
+        assert fresh_courses[0]["name"] == "操作系统"
+        assert fresh_courses[0]["mastery"] == 60
+        assert fresh_courses[0]["measured"] == "0/4"
+        assert fresh_courses[0]["modules"] == ["并发与同步", "虚拟内存"]
 
         # 4) update --batch-json (creates L5 leaf under OS + hits preset leaf in CS336)
         batch = [
@@ -475,9 +480,18 @@ class TestEndToEndCLIWorkflow:
         sum_payload = json.loads(out_sum)
         _assert_no_floats(sum_payload)
         assert len(sum_payload["courses"]) == 3
-        # Unmeasured `线性代数` has no `modules` bloat in summary
+        # Summary includes canonical L3 module names for semantic routing (no L4 leaf dump)
         la_sum = next(c for c in sum_payload["courses"] if c["id"] == "math_linear_algebra")
-        assert "modules" not in la_sum
+        assert len(la_sum["modules"]) == 7
+        assert "奇异值分解与矩阵分解" in la_sum["modules"]
+        assert all(isinstance(m, str) for m in la_sum["modules"])
+
+        # --no-modules omits L3 lists when only L2 counts are requested
+        code, out_no_mod, err = _run_cli(
+            ["summary", "--data-dir", str(data_dir), "--date", "2026-12-08", "--no-modules", "--json"]
+        )
+        assert code == 0, err
+        assert all("modules" not in c for c in json.loads(out_no_mod)["courses"])
 
         code, out_hist, err = _run_cli(
             [
@@ -675,9 +689,10 @@ class TestSummaryCompactnessAndA2NonSkip:
         parsed = json.loads(out_json)
         _assert_no_floats(parsed)
         assert len(parsed["courses"]) == 16
+        assert all(isinstance(c["modules"], list) and c["modules"] for c in parsed["courses"])
         assert len(parsed["weak_nodes"]) == 5
         assert len(parsed["review_due"]) == 3
-        assert len(out_json) < 2800
+        assert len(out_json) < 4200
 
         code, out_compact, err = _run_cli(
             [
@@ -691,7 +706,26 @@ class TestSummaryCompactnessAndA2NonSkip:
             ]
         )
         assert code == 0, err
-        assert len(out_compact) < 1200
+        compact_parsed = json.loads(out_compact)
+        assert len(compact_parsed["courses"]) == 16
+        assert all(isinstance(c["modules"], list) and c["modules"] for c in compact_parsed["courses"])
+        assert len(out_compact) < 2800
+
+        code, out_compact_no_mod, err = _run_cli(
+            [
+                "summary",
+                "--data-dir",
+                str(data_dir),
+                "--date",
+                "2026-12-10",
+                "--json",
+                "--compact",
+                "--no-modules",
+            ]
+        )
+        assert code == 0, err
+        assert all("modules" not in c for c in json.loads(out_compact_no_mod)["courses"])
+        assert len(out_compact_no_mod) < 2200
 
         # Raising a leaf with an old misconception note to 60 excludes it from summary.weak_nodes
         _run_cli(
@@ -870,8 +904,95 @@ class TestInstalledBinaryAndTextRenderers:
         )
         assert proc_sum.returncode == 0, proc_sum.stderr
         courses_list = json.loads(proc_sum.stdout)["courses"]
-        assert "线性代数:60(0/40)" in courses_list
-        assert "CS336*:0(0/48)" in courses_list
+        by_name = {c["name"]: c for c in courses_list}
+        assert by_name["线性代数"]["mastery"] == 60
+        assert by_name["线性代数"]["measured"] == "0/40"
+        assert by_name["线性代数"]["mode"] == "full"
+        assert "奇异值分解与矩阵分解" in by_name["线性代数"]["modules"]
+        assert by_name["CS336"]["mastery"] == 0
+        assert by_name["CS336"]["measured"] == "0/48"
+        assert by_name["CS336"]["mode"] == "ebbinghaus"
+        assert len(by_name["CS336"]["modules"]) == 8
+
+    def test_batch_get_compact_and_partial_error_tolerance(self, tmp_path: Path) -> None:
+        store = KnowTreeStore(tmp_path / "data")
+        store.initialize_cold_start(
+            user=UserProfile(education="研究生", major="计算机", focus_topics=[]),
+            courses=[
+                build_custom_course(
+                    course_id="course_a",
+                    discipline="工程",
+                    name="课程甲",
+                    initial_rating=0,
+                    modules=[{"id": "ctx", "name": "上下文管理", "concepts": ["上下文压缩", "前缀缓存"]}],
+                    origin=CourseOrigin.ADDED,
+                    ceiling_mode=CeilingMode.EBBINGHAUS,
+                ),
+                build_custom_course(
+                    course_id="course_b",
+                    discipline="工程",
+                    name="课程乙",
+                    initial_rating=0,
+                    modules=[{"id": "s06", "name": "s06 上下文压缩", "concepts": ["历史摘要"]}],
+                    origin=CourseOrigin.ADDED,
+                    ceiling_mode=CeilingMode.EBBINGHAUS,
+                ),
+            ],
+            today="2026-12-10",
+        )
+        store.update_node(
+            "课程甲/上下文管理/上下文压缩",
+            Signal.UNFAMILIAR,
+            note="初学压缩",
+            today="2026-12-10",
+        )
+
+        # Multi-path batch get returns compact L4 view + tolerates 1 bad path
+        code, out, err = _run_cli(
+            [
+                "get",
+                "课程甲/上下文管理",
+                "课程乙/s06 上下文压缩",
+                "课程甲/不存在模块",
+                "--data-dir",
+                str(store.data_dir),
+                "--date",
+                "2026-12-11",
+                "--json",
+            ]
+        )
+        assert code == 0, err
+        payload = json.loads(out)
+        assert payload["count"] == 3
+        assert payload["ok_count"] == 2
+        assert payload["error_count"] == 1
+        assert payload["errors"][0]["code"] == "ERR_PATH_NOT_FOUND"
+
+        mod_a = payload["items"][0]
+        assert mod_a["kind"] == "module"
+        assert mod_a["measured"] == "1/2"
+        leaf_measured = mod_a["children"][0]
+        assert leaf_measured["measured"] is True
+        assert leaf_measured["notes"] == ["初学压缩"]
+        assert "tier" not in leaf_measured and "label" not in leaf_measured
+        leaf_untouched = mod_a["children"][1]
+        assert set(leaf_untouched.keys()) == {"path", "mastery", "ceiling"}
+
+        # Text rendering also handles batch + partial error cleanly
+        code_txt, out_txt, err_txt = _run_cli(
+            [
+                "get",
+                "课程甲/上下文管理",
+                "课程甲/不存在模块",
+                "--data-dir",
+                str(store.data_dir),
+                "--date",
+                "2026-12-11",
+            ]
+        )
+        assert code_txt == 0, err_txt
+        assert "上下文压缩" in out_txt
+        assert "[错误]" in out_txt
 
     def test_plain_text_outputs_batch_file_and_course_filters(self, tmp_path: Path) -> None:
         data_dir = tmp_path / "kt_text"

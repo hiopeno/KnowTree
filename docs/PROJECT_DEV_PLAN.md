@@ -16,7 +16,7 @@
 2. **全链路纯整数百分制（`0 ~ 100`）**：零浮点数、零贝叶斯平滑；所有展示、存储、计算与回显均为 `0 ~ 100` 整数。
 3. **初始化建骨架，对话中长血肉（L4 → L5）**：课程初始化按**忠于官方目录优先**构建 L3 模块 + 预设 L4 粗粒度叶子（`evidence_count = 0`，不污染复习清单）；真实对话中按需将细粒度机制插入为 L5 子知识点。
 4. **基础概念节点专职服务于历史掌握度**：当 L4 节点升格为分组节点（`GroupNode`）时，仅当原 L4 已有真实实测记录（`evidence_count > 0` / 有笔记 / 有时间戳）才无损迁入 `<L4>/基础概念`；未实测的初始化预设 L4 直接干净升格，不制造幽灵子节点。
-5. **纯文本 Git 友好与按需加载**：用户数据存储为本地 JSON + JSONL（默认 `~/.knowtree/`），Skill 层采用渐进式披露（常驻 `summary --compact`，按需 `get` / `search`）。
+5. **纯文本 Git 友好与语义路由按需加载**：用户数据存储为本地 JSON + JSONL（默认 `~/.knowtree/`），Skill 层采用两步语义路由（会话首轮一次拉取全局 L2+L3 目录，每轮由 Agent 路由后批量 `get` 目标 L4，`search` 保留为辅助兜底）。
 
 ---
 
@@ -180,9 +180,9 @@ KnowTree/
 | 命令 | 职责 | 关键参数 |
 | :--- | :--- | :--- |
 | `knowtree init` | 内置默认模板交互式 / `--config` 非交互初始化 | `--non-interactive`, `--config`, `--force`, `--date`, `--json` |
-| `knowtree summary` | L0 常驻课程级超精简概览（含薄弱点 `mastery <= 20` 或 `< 60` 且有误区备注，以及遗忘曲线到期提示） | `--json`, `--compact`, `--date` |
-| `knowtree get <path>` | L1/L2 按需查询：课程级默认 `depth=1` 返回 L3 模块目录（加 `--full` 展开全树）；模块/节点级完整展开 | `--json`, `--depth N`, `--full`, `--date` |
-| `knowtree search <kw>` | 跨课程模糊搜索（匹配名称、ID、误区 `notes`） | `--limit N`, `--json` |
+| `knowtree summary` | 首轮全局 L2+L3 目录概览（默认含每门课纯净 L3 模块名列表、薄弱点与遗忘曲线到期提示） | `--json`, `--compact`, `--no-modules`, `--date` |
+| `knowtree get <path...>` | 单路径或批量跨课程拉取 L3/L4/L5 子树（多路径默认紧凑视图，支持局部容错） | `--compact`, `--json`, `--depth N`, `--full`, `--date` |
+| `knowtree search <kw...>` | 多关键词 OR 辅助反查（匹配名称、ID、误区 `notes`，作为语义路由的兜底） | `--limit N`, `--json` |
 | `knowtree update` | 确定性单条/批量更新（L3 防漂移：未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表；支持 L4→L5 子节点动态创建） | `--path`, `--signal`, `--note`, `--batch-json`, `--non-leaf-policy <fallback\|reject>`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree set` | 用户人工纠偏覆盖（接受 `0~100` 中 `10` 的倍数） | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree add-course` | 新增自定义课程或一键加入内置默认课程 | `--name`, `--rating`, `--discipline`, `--modules`, `--ceiling-mode <ebbinghaus\|full>`, `--json` |

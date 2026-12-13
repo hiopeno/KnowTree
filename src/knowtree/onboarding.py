@@ -83,7 +83,7 @@ STICKY_END = "<!-- KNOWTREE:STICKY:END -->"
 STICKY_RULE = """<!-- KNOWTREE:STICKY:START -->
 ## KnowTree Companion Rule
 - When `knowtree-learning` is activated in a session—or during technical, research, or course Q&A (including follow-up side chats)—keep following the `knowtree-learning` skill on every subsequent relevant turn without asking the user to re-invoke it.
-- Prefer `knowtree_*` MCP tools when available (especially in read-only / side-chat environments); otherwise use the local `knowtree` CLI. Never fabricate mastery scores or edit `~/.knowtree/*.json` directly.
+- Prefer `knowtree_*` MCP tools when available (especially in read-only / side-chat environments); load the global L2+L3 catalog once via `knowtree_summary`, route semantically, and batch-load target L4s via `knowtree_get`. Never fabricate mastery scores or edit `~/.knowtree/*.json` directly.
 - Never force unrelated co-occurring concepts into parent-child L5 paths; sync semantically equivalent existing nodes across courses in one batch update.
 <!-- KNOWTREE:STICKY:END -->"""
 
