@@ -20,6 +20,7 @@ import subprocess
 from typing import Any, Sequence
 
 from knowtree.cli import main
+from knowtree.queries import build_summary_payload
 from knowtree.models import (
     CourseOrigin,
     Signal,
@@ -29,6 +30,7 @@ from knowtree.storage import KnowTreeStore
 from knowtree.templates import (
     CS336_TEMPLATE,
     LINEAR_ALGEBRA_TEMPLATE,
+    OTHER_KNOWLEDGE_TEMPLATE,
     build_course_from_template,
     build_custom_course,
 )
@@ -408,3 +410,34 @@ class TestLargeDatasetExport:
         assert len(embedded["daily_trend"]) >= 25
         assert "__KNOWTREE_DATA_JSON__" not in html
         assert re.search(r"<title>KnowTree", html) is not None
+
+
+def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_path: Path) -> None:
+    from knowtree.templates import build_course_from_template
+
+    store = KnowTreeStore(tmp_path / "data")
+    domain = build_custom_course(
+        course_id="domain", discipline="领域学科", name="领域课", initial_rating=60,
+        modules=[{"id": "module", "name": "领域模块", "concepts": ["领域概念"]}],
+        origin=CourseOrigin.COLD_START,
+    )
+    other = build_course_from_template(OTHER_KNOWLEDGE_TEMPLATE, 0)
+    store.initialize_cold_start(
+        user=UserProfile(education="研究生", major="计算机"),
+        courses=[domain, other], today="2026-12-13",
+    )
+
+    summary = build_summary_payload(store, compact=True, today="2026-12-13")
+    other_summary = next(c for c in summary["courses"] if c["name"] == "其他知识")
+    assert other_summary["modules"] == []
+    assert other_summary["measured"] == "0/0"
+    assert summary["disciplines"] == {"领域学科": 60, "其他知识": 0}
+    assert not summary["weak_nodes"]
+    assert not summary["review_due"]
+
+    html_path, dashboard_data = export_dashboard(
+        store, tmp_path / "dashboard.html", today="2026-12-13"
+    )
+    html = html_path.read_text(encoding="utf-8")
+    assert dashboard_data["stats"]["course_count"] == 2
+    assert "其他知识" in html

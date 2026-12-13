@@ -73,19 +73,14 @@ class CourseTemplate:
     sources: tuple[str, ...] = ()
 
 
-GENERAL_FOUNDATIONS_TEMPLATE = CourseTemplate(
-    course_id="general_foundations",
-    discipline="通用基础",
-    name="通用工程基础",
+OTHER_KNOWLEDGE_TEMPLATE = CourseTemplate(
+    course_id="other_knowledge",
+    discipline="其他知识",
+    name="其他知识",
     default_origin=CourseOrigin.ADDED,
     default_ceiling_mode=CeilingMode.EBBINGHAUS,
-    aliases=("通识收件箱", "通用基础"),
-    modules=(
-        ModuleTemplate("programming_and_runtime", "编程语言与运行时", ()),
-        ModuleTemplate("systems_and_networking", "系统、终端与网络基础", ()),
-        ModuleTemplate("engineering_and_tooling", "软件工程与开发工具", ()),
-        ModuleTemplate("general_concepts", "跨领域通用概念", ()),
-    ),
+    aliases=("其他", "other"),
+    modules=(),
 )
 
 
@@ -742,7 +737,7 @@ ELECTIVE_TEMPLATES: tuple[CourseTemplate, ...] = (
     CMU_11768_TEMPLATE,
 )
 ALL_BUILTIN_TEMPLATES: tuple[CourseTemplate, ...] = (
-    COLD_START_TEMPLATES + ELECTIVE_TEMPLATES
+    COLD_START_TEMPLATES + ELECTIVE_TEMPLATES + (OTHER_KNOWLEDGE_TEMPLATE,)
 )
 
 

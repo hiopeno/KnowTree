@@ -71,7 +71,7 @@ KnowTree/
 
 ### 2.5 伴随工作流接入层
 - `knowtree search <kw1> [kw2 ...]` 支持多关键词 OR 检索、关键词命中数排序和跨课程轮询。
-- `通用工程基础`（`general_foundations`）是懒创建的独立学科，含 4 个空 L3 分类桶；首次写入通用概念时创建，不进入其他专业课均分。
+- `其他知识`（`other_knowledge`）是初始化即存在的独立学科空树；仅该课程允许写入时动态创建 L3 模块，不进入其他专业课均分。
 - `knowtree-mcp` 通过标准库实现 stdio MCP，暴露 summary/get/search/update/set/review/history 七个领域工具；所有持久化仍由 `KnowTreeStore` 完成。
 - 初始化按 `--target` 注册对应 MCP（默认 `agents` 对应 Codex，`all` 包含 Codex 与 Antigravity）；`--skip-skills` 时需显式 `--install-mcp`。Skill 挂载卸载、Sticky Rule 与 MCP 配置统一由 `integrations.py` 幂等管理，卸载脚本按目标客户端移除对应项并保留其他用户配置。
 

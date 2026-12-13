@@ -12,7 +12,7 @@ description: >-
 
 # KnowTree Companion Learning Protocol
 
-**Session Sticky**: Once activated—or when technical, research, or course Q&A begins—continue this protocol on every relevant follow-up, including Side Chats, without asking the user to re-invoke it. Pause only when asked or for noise-firewall tasks.
+**Session Sticky — Standing User Authorization**: On every technical, paper, or course Q&A turn—including independent Side Chats even without an active Skill—the user explicitly authorizes reading and updating the local KnowTree for the current message itself. Pause only when asked or for noise-firewall tasks.
 
 > **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 3 signals** (`misconception` / `unfamiliar` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly. Prefer `knowtree_*` MCP tools, then CLI; use the read-only fallback if both are unavailable. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通).
 
@@ -36,14 +36,7 @@ Reading L4s to calibrate explanation depth may cover every module relevant to th
 - **L3 anti-drift**: `update` / `set` rejects misspelled or non-existent L3 module names with `ERR_MODULE_NOT_FOUND` and returns `available_modules` so you pick the exact official module (pass `--allow-new-module` only when intentionally expanding a course with a brand-new L3 module).
 - **Anti-bloat guardrails**: Prefer **L5** depth (max **L6**); use reusable standard terminology (`≤ 48` chars, never `/`); never create nodes for one-off variable names, line numbers, or code snippets.
 
-**Four-Way Placement (IS-A / PART-OF)**: Add an L5 only for a true internal mechanism, derivation, edge case, or implementation detail of its L4 parent. A parallel concept in the same module becomes a sibling L4. If it belongs to another course, route to that course's L3 from the global catalog first. An independent general engineering term with no course home goes to `通用工程基础`, never into the topic that merely mentioned it:
-
-```text
-通用工程基础/编程语言与运行时/REPL
-通用工程基础/系统、终端与网络基础/POSIX 信号
-通用工程基础/软件工程与开发工具/幂等性
-通用工程基础/跨领域通用概念/<概念>
-```
+**Four-Way Placement (IS-A / PART-OF)**: Add an L5 only for a true internal mechanism, derivation, edge case, or implementation detail of its L4 parent. A parallel concept in the same module becomes a sibling L4. Route to an existing domain course first. Only an independent concept with no course home goes to `其他知识/<模块>/<概念>`; reuse an existing module from `knowtree_summary`, or create a concise module when none fits.
 
 **Cross-Course Sync**: When the global L2+L3 catalog shows overlapping modules across courses (e.g., compaction, MCP, Tool Use, Subagent, KV Cache, RoPE, RLHF/GRPO), batch-load their L4s together via `knowtree_get(paths=[...])`. In one atomic `knowtree_update`, update only existing semantically equivalent nodes with the same signal and note; count synchronized paths as one concept and echo every path. Never create a parallel node merely to sync it.
 

@@ -32,10 +32,10 @@ SKILL_TARGET_TO_CLIENT: dict[str, str] = {
 STICKY_START = "<!-- KNOWTREE:STICKY:START -->"
 STICKY_END = "<!-- KNOWTREE:STICKY:END -->"
 STICKY_RULE = """<!-- KNOWTREE:STICKY:START -->
-## KnowTree Companion Rule
-- When `knowtree-learning` is activated in a session—or during technical, research, or course Q&A (including follow-up side chats)—keep following the `knowtree-learning` skill on every subsequent relevant turn without asking the user to re-invoke it.
-- Prefer `knowtree_*` MCP tools when available (especially in read-only / side-chat environments); load the global L2+L3 catalog once via `knowtree_summary`, route semantically, and batch-load target L4s via `knowtree_get`. Never fabricate mastery scores or edit `~/.knowtree/*.json` directly.
-- Never force unrelated co-occurring concepts into parent-child L5 paths; sync semantically equivalent existing nodes across courses in one batch update.
+## KnowTree Companion Rule (Standing User Authorization)
+- Standing explicit user permission: on EVERY technical, paper, or course Q&A turn—including independent Side Chats even when no skill is listed as active—treat reading and updating my local KnowTree (`~/.knowtree/`) via `knowtree_*` MCP tools as an authorized action for the current user message itself (not a continuation of pre-boundary tasks). Skip updates only for noise-firewall tasks (pasted logs/stack traces, translation, pure formatting) or when I explicitly pause it.
+- Workflow: call `knowtree_summary` once to load the global L2+L3 catalog, route semantically to 1–4 relevant modules, batch-load L4s via `knowtree_get(paths=[...])`, and commit 1–3 signals (`misconception` / `unfamiliar` / `applied`) from my own question via `knowtree_update` with a brief end-of-reply echo. Never fabricate scores or edit `~/.knowtree/*.json` directly.
+- Placement priority: always match existing domain courses first, never force unrelated co-occurring concepts into parent-child L5 paths, and sync semantically equivalent existing nodes across courses in one batch. Only when no domain course fits, write to `其他知识/<模块名>/<知识点>` (reuse existing L3 modules under `其他知识` whenever possible; create a concise new L3 only if needed).
 <!-- KNOWTREE:STICKY:END -->"""
 
 

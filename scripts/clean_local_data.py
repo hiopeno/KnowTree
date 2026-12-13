@@ -3,8 +3,8 @@
 
 1. `interactions`（保留初始化知识图）：
    保留 `config.json`、课程大纲归档（`curriculum/`）与课程初始化骨架，仅清理用户与
-   Agent 交互过程中产生的掌握度变化、学习笔记、动态新增节点/子知识点、懒创建的
-   `通用工程基础` 收件箱、`changelog.jsonl` 中的非初始化记录与旧 `dashboard.html`。
+   Agent 交互过程中产生的掌握度变化、学习笔记、动态新增节点/子知识点、`其他知识`
+   树中的交互内容、`changelog.jsonl` 中的非初始化记录与旧 `dashboard.html`。
 2. `all`（清理全部本地数据）：
    彻底删除本地加载的课程 JSON、`curriculum/`、变更日志、`config.json` 与可视化看板。
 
@@ -203,6 +203,8 @@ def _print_interaction_preview(
             continue
         output_fn(f"\n数据目录：{report['data_dir']}")
         for item in report["courses_reset"]:
+            if item["course_id"] == "other_knowledge":
+                continue
             source_label = restore_labels.get(
                 item["restore_source"], item["restore_source"]
             )
@@ -222,11 +224,11 @@ def _print_interaction_preview(
                 f"  - [重置课程] {item['name']} ({item['course_id']}): "
                 f"{'，'.join(detail_parts)}（{source_label}）"
             )
-        inbox = report["removed_general_inbox"]
-        if inbox is not None:
+        other = report["reset_other_knowledge"]
+        if other is not None and other["changed"]:
             output_fn(
-                f"  - [删除收件箱] {inbox['name']} ({inbox['course_id']}): "
-                f"移除 {inbox['leaf_count']} 个交互新增节点 ({inbox['path']})"
+                f"  - [清空兜底树] {other['name']} ({other['course_id']}): "
+                f"移除 {other['leaf_count']} 个交互新增叶节点并保留空树 ({other['path']})"
             )
         if report["changelog_removed"] > 0:
             output_fn(
@@ -423,7 +425,7 @@ def _run_interactions_clean(
             return 0
 
     reset_courses_total = 0
-    removed_inboxes_total = 0
+    reset_other_total = 0
     removed_changelog_total = 0
     for d, preview in zip(data_dirs, previews):
         if not preview["changed"]:
@@ -431,17 +433,20 @@ def _run_interactions_clean(
         result = KnowTreeStore(d).reset_interactions(
             spec_dirs=spec_dirs, dry_run=False
         )
-        reset_courses_total += len(result["courses_reset"])
-        if result["removed_general_inbox"] is not None:
-            removed_inboxes_total += 1
+        reset_courses_total += sum(
+            item["course_id"] != "other_knowledge"
+            for item in result["courses_reset"]
+        )
+        if result["reset_other_knowledge"] is not None and result["reset_other_knowledge"]["changed"]:
+            reset_other_total += 1
         removed_changelog_total += int(result["changelog_removed"])
 
     removed_dashboards = remove_targets(stale_dashboards)
     parts: list[str] = []
     if reset_courses_total:
         parts.append(f"重置 {reset_courses_total} 门课程")
-    if removed_inboxes_total:
-        parts.append(f"删除 {removed_inboxes_total} 个通用工程基础收件箱")
+    if reset_other_total:
+        parts.append(f"清空 {reset_other_total} 棵其他知识兜底树")
     if removed_changelog_total:
         parts.append(f"移除 {removed_changelog_total} 条交互日志")
     if removed_dashboards:

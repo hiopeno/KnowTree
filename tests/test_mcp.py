@@ -36,6 +36,11 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
                                     "params": {"protocolVersion": "2025-06-18"}})
     assert initialized["result"]["protocolVersion"] == "2025-06-18"
     assert initialized["result"]["serverInfo"]["version"]
+    instructions = initialized["result"]["instructions"]
+    assert "independent Side Chats" in instructions
+    assert "knowtree_summary(compact=true)" in instructions
+    assert "knowtree_get(paths=[...])" in instructions
+    assert "其他知识/<模块名>/<知识点>" in instructions
     assert dispatch(store, {"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     assert dispatch(store, {"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}) is None
     assert dispatch(store, {"jsonrpc": "2.0", "id": 2, "method": "ping"})["result"] == {}
@@ -46,6 +51,9 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
         "knowtree_summary", "knowtree_get", "knowtree_search", "knowtree_update",
         "knowtree_set", "knowtree_review", "knowtree_history",
     }
+    descriptions = {tool["name"]: tool["description"] for tool in tools}
+    assert "existing domain courses first" in descriptions["knowtree_update"]
+    assert "其他知识/<module>/<concept>" in descriptions["knowtree_update"]
 
 
 def test_all_mcp_tools_and_structured_module_error(tmp_path: Path) -> None:
@@ -87,11 +95,11 @@ def test_general_inbox_is_created_through_mcp_batch(tmp_path: Path) -> None:
 
     store = _store(tmp_path / "data")
     result = call_tool(store, "knowtree_update", {"events": [
-        {"path": "通用工程基础/编程语言与运行时/REPL", "signal": "unfamiliar",
+        {"path": "其他知识/编程语言与运行时/REPL", "signal": "unfamiliar",
          "date": "2026-12-13"}
     ]})
     assert result["updates"][0]["resolved_path"].endswith("/REPL")
-    assert store.load_course("general_foundations").modules[0].children[0].name == "REPL"
+    assert store.load_course("other_knowledge").modules[0].children[0].name == "REPL"
 
 
 def test_mcp_null_arguments_empty_batch_and_set_nonleaf_reject(tmp_path: Path) -> None:

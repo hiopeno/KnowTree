@@ -119,7 +119,7 @@ class TestTemplatesAndCurriculumImport:
             "learn_claude_code",
             "cmu_11768_ai_agents",
         ]
-        assert len(ALL_BUILTIN_TEMPLATES) == 4
+        assert len(ALL_BUILTIN_TEMPLATES) == 5
 
         # Old 17 courses were cleanly removed
         for removed in ("cs_os", "cs_ds", "cs_net", "ai_dl", "topic_llm_agents"):
@@ -963,40 +963,28 @@ class TestChangelogSearchAndEdgeCases:
         assert any(hit.course_id == "os_extra" for hit in hits)
         assert store.search_nodes(["  ", "\t"]) == []
 
-    def test_general_inbox_is_lazy_and_has_only_four_empty_buckets(self, tmp_path: Path) -> None:
+    def test_other_knowledge_creates_l3_modules_on_demand(self, tmp_path: Path) -> None:
         store = _init_os_store(tmp_path, os_rating=60)
-        assert "general_foundations" not in {course.course_id for course in store.list_courses()}
+        assert "other_knowledge" not in {course.course_id for course in store.list_courses()}
         outcome = store.update_node(
-            "通用工程基础/编程语言与运行时/REPL", Signal.UNFAMILIAR,
+            "其他知识/编程语言与运行时/REPL", Signal.UNFAMILIAR,
             today="2026-12-11",
         )
-        assert outcome.resolved_path == "通用工程基础/编程语言与运行时/REPL"
-        inbox = store.load_course("general_foundations")
-        assert [module.id for module in inbox.modules] == [
-            "programming_and_runtime", "systems_and_networking",
-            "engineering_and_tooling", "general_concepts",
-        ]
-        assert all(len(module.children) <= 1 for module in inbox.modules)
+        assert outcome.resolved_path == "其他知识/编程语言与运行时/REPL"
+        inbox = store.load_course("other_knowledge")
+        assert [module.name for module in inbox.modules] == ["编程语言与运行时"]
+        assert inbox.modules[0].children[0].name == "REPL"
         assert not any("REPL" in hit.path for hit in store.search_nodes("REPL")
                        if hit.course_id == "cs_os")
 
-    def test_failed_general_inbox_writes_leave_no_disk_artifacts(self, tmp_path: Path) -> None:
+    def test_failed_other_knowledge_batch_leaves_no_disk_artifacts(self, tmp_path: Path) -> None:
         store = KnowTreeStore(tmp_path / "fresh")
-        with pytest.raises(CourseModuleNotFoundError):
-            store.update_node(
-                "通用工程基础/拼错模块/REPL", Signal.UNFAMILIAR,
-                today="2026-12-13",
-            )
-        assert not store.course_path("general_foundations").exists()
-        assert not store.changelog_path.exists()
-        assert not store.config_path.exists()
-
-        with pytest.raises(CourseModuleNotFoundError):
+        with pytest.raises(CourseNotFoundError):
             store.update_batch([
-                {"path": "通用工程基础/编程语言与运行时/REPL", "signal": "unfamiliar"},
-                {"path": "通用工程基础/拼错模块/另一个", "signal": "applied"},
+                {"path": "其他知识/编程语言与运行时/REPL", "signal": "unfamiliar"},
+                {"path": "不存在的课程/模块/另一个", "signal": "applied"},
             ], today="2026-12-13")
-        assert not store.course_path("general_foundations").exists()
+        assert not store.course_path("other_knowledge").exists()
         assert not store.changelog_path.exists()
         assert not store.config_path.exists()
 
@@ -1103,7 +1091,7 @@ class TestChangelogSearchAndEdgeCases:
         )
         store.set_node("基础数学/矩阵/特征值", 90, today="2026-12-11")
         store.update_node(
-            "通用工程基础/编程语言与运行时/REPL",
+            "其他知识/编程语言与运行时/REPL",
             Signal.UNFAMILIAR,
             today="2026-12-11",
         )
@@ -1111,17 +1099,18 @@ class TestChangelogSearchAndEdgeCases:
         # Dry-run leaves disk untouched
         dry = store.reset_interactions(spec_dirs=[spec_dir], dry_run=True)
         assert dry["changed"] is True
-        assert {c["course_id"] for c in dry["courses_reset"]} == {"course_spec", "course_plain"}
+        assert {c["course_id"] for c in dry["courses_reset"]} == {"course_spec", "course_plain", "other_knowledge"}
         assert dry["courses_unchanged"] == ["干净课程"]
-        assert dry["removed_general_inbox"]["course_id"] == "general_foundations"
-        assert dry["changelog_kept"] == 3
+        assert dry["reset_other_knowledge"]["course_id"] == "other_knowledge"
+        assert dry["changelog_kept"] == 4
         assert dry["changelog_removed"] >= 8
-        assert store.course_path("general_foundations").exists()
+        assert store.course_path("other_knowledge").exists()
 
         # Execute actual reset
         done = store.reset_interactions(spec_dirs=[spec_dir], dry_run=False)
         assert done["changed"] is True
-        assert not store.course_path("general_foundations").exists()
+        assert store.course_path("other_knowledge").exists()
+        assert store.load_course("other_knowledge").modules == []
         assert store.load_config().user.major == "计算机"
 
         # Course 1 (spec restore): back to 1 module, 2 pristine leaves, mastery=0
@@ -1139,11 +1128,11 @@ class TestChangelogSearchAndEdgeCases:
                    for c in reloaded_b.modules[0].children)
         assert reloaded_b.computed_mastery == 60
 
-        # Changelog keeps only original INIT entries (no general_foundations / skill / manual)
+        # Changelog keeps only original INIT entries, including Other Knowledge.
         entries = store.read_changelog()
-        assert len(entries) == 3
+        assert len(entries) == 4
         assert all(e.source == ChangeSource.INIT for e in entries)
-        assert all(e.course_id != "general_foundations" for e in entries)
+        assert sum(e.course_id == "other_knowledge" for e in entries) == 1
 
         # Running reset again is an idempotent no-op
         second = store.reset_interactions(spec_dirs=[spec_dir], dry_run=True)

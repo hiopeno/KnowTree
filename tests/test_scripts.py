@@ -245,6 +245,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         "learn_claude_code",
         "cmu_11768_ai_agents",
         "mit_6s081",
+        "other_knowledge",
     }
     assert courses["math_linear_algebra"].origin == CourseOrigin.COLD_START
     assert courses["math_linear_algebra"].ceiling_mode == CeilingMode.FULL
@@ -257,6 +258,8 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert courses["cmu_11768_ai_agents"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["cmu_11768_ai_agents"].initial_rating == 0
     assert courses["mit_6s081"].initial_rating == 30
+    assert courses["other_knowledge"].initial_rating == 0
+    assert courses["other_knowledge"].modules == []
 
     # Re-running without --force-data preserves existing tree and skips existing symlinks
     out.clear()
@@ -488,11 +491,25 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
 
     store = KnowTreeStore(data_dir)
     courses = {c.name: c for c in store.list_courses()}
-    assert set(courses.keys()) == {"线性代数", "CS336", "概率论与数理统计"}
+    assert set(courses.keys()) == {"线性代数", "CS336", "概率论与数理统计", "其他知识"}
+    assert courses["其他知识"].modules == []
     assert courses["线性代数"].ceiling_mode == CeilingMode.FULL
     assert courses["CS336"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["概率论与数理统计"].origin == CourseOrigin.COLD_START
     assert courses["概率论与数理统计"].initial_rating == 30
+
+
+def test_init_skills_can_skip_other_knowledge_course(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    home = tmp_path / "home"
+    home.mkdir()
+    code = onboarding.run_onboarding(
+        ["--non-interactive", "--use-builtin", "--skip-course", "其他知识",
+         "--skip-skills", "--data-dir", str(data_dir)],
+        home_dir=home, output_fn=lambda _: None,
+    )
+    assert code == 0
+    assert "other_knowledge" not in {c.course_id for c in KnowTreeStore(data_dir).list_courses()}
 
 
 def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
@@ -625,6 +642,7 @@ def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
     assert {c.course_id for c in store.list_courses()} == {
         "math_linear_algebra",
         "cs336_llm_scratch",
+        "other_knowledge",
     }
     assert store.load_course("cs336_llm_scratch").initial_rating == 10
 
@@ -745,7 +763,7 @@ def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
     )
     assert code_restart == 0, "\n".join(out)
     assert not (data_dir / ".init_state.json").exists()
-    assert [c.course_id for c in store.list_courses()] == ["math_linear_algebra"]
+    assert {c.course_id for c in store.list_courses()} == {"math_linear_algebra", "other_knowledge"}
     assert store.load_course("math_linear_algebra").initial_rating == 90
 
 
@@ -960,7 +978,7 @@ def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
     assert out_html.is_file()
     assert opened == [out_html.resolve()]
     joined = "\n".join(out)
-    assert "4 门课程" in joined
+    assert "5 门课程" in joined
     assert "已在默认浏览器中打开看板" in joined
 
     # 3. --no-open refreshes HTML without invoking browser
@@ -986,6 +1004,10 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     assert first[0][1] == "installed"
     assert all(state == "already_installed" for _, state in second)
     assert codex.read_text(encoding="utf-8").count(integrations.STICKY_START) == 1
+    assert all(integrations.STICKY_START in p.read_text(encoding="utf-8")
+               for p in (codex, antigravity, claude))
+    assert "Standing User Authorization" in integrations.STICKY_RULE
+    assert "not a continuation" in integrations.STICKY_RULE
     assert antigravity.read_text(encoding="utf-8") == codex.read_text(encoding="utf-8").split("\n\n", 1)[1]
     assert "always_on" not in antigravity.read_text(encoding="utf-8")
     assert codex.read_text(encoding="utf-8").startswith("# My rules\nKeep this.")
@@ -1191,7 +1213,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
         today="2026-12-11",
     )
     store.update_node(
-        "通用工程基础/编程语言与运行时/REPL",
+        "其他知识/编程语言与运行时/REPL",
         Signal.UNFAMILIAR,
         today="2026-12-11",
     )
@@ -1208,9 +1230,9 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert code == 0
     preview_text = "\n".join(out)
     assert "归档大纲还原" in preview_text
-    assert "通用工程基础" in preview_text
+    assert "其他知识" in preview_text
     assert "dry-run" in preview_text
-    assert store.course_path("general_foundations").exists()
+    assert store.course_path("other_knowledge").exists()
     assert stale_board.exists()
 
     # 2. Interactive choice: pick '1' (interactions) then confirm 'y'
@@ -1224,7 +1246,8 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     )
     assert code == 0
     assert "交互痕迹清理完成" in "\n".join(out)
-    assert not store.course_path("general_foundations").exists()
+    assert store.course_path("other_knowledge").exists()
+    assert store.load_course("other_knowledge").modules == []
     assert not stale_board.exists()
     assert (fake_home_data / "config.json").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
@@ -1232,7 +1255,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     reloaded = store.load_course("cs_sample")
     assert [c.name for c in reloaded.modules[0].children] == ["核心概念甲", "核心概念乙"]
     assert all(c.is_leaf and c.evidence_count == 0 and not c.notes for c in reloaded.modules[0].children)
-    assert len(store.read_changelog()) == 2
+    assert len(store.read_changelog()) == 3
 
     # 3. Running interactions mode again reports already clean without prompting
     out.clear()

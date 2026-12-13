@@ -29,7 +29,7 @@ _INT = {"type": "integer"}
 _BOOL = {"type": "boolean"}
 TOOLS = [
     {"name": "knowtree_summary",
-     "description": "Read the global L2 course overview and L3 module catalog for semantic routing.",
+     "description": "Read the global L2 course overview and L3 module catalog once per session for semantic routing. Reuse existing domain-course modules first; the catalog also lists existing 其他知识 modules for fallback placement.",
      "inputSchema": _schema({"compact": _BOOL, "include_modules": _BOOL, "date": _STRING}),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "knowtree_get",
@@ -40,7 +40,7 @@ TOOLS = [
     {"name": "knowtree_search", "description": "OR-search across course knowledge trees.",
      "inputSchema": _schema({"keywords": {"type": "array", "items": _STRING}, "limit": _INT}, ["keywords"]),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "knowtree_update", "description": "Atomically record one or more learning signals.",
+    {"name": "knowtree_update", "description": "Atomically record 1-3 learning signals based only on the user's own prompt. Route to existing domain courses first, sync only existing semantically equivalent nodes across courses, and use 其他知识/<module>/<concept> only when no domain course fits; reuse its listed modules or create a concise module there. Professional-course L3 modules remain locked.",
      "inputSchema": _schema({"events": {"type": "array", "items": {"type": "object",
         "properties": {"path": _STRING, "signal": {"type": "string", "enum": [s.value for s in Signal]},
                        "note": _STRING, "non_leaf_policy": {"type": "string", "enum": ["fallback", "reject"]},
@@ -168,7 +168,7 @@ def dispatch(store: KnowTreeStore, request: dict[str, Any]) -> dict[str, Any] | 
         return {"jsonrpc": "2.0", "id": request_id, "result": {
             "protocolVersion": version, "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": "knowtree", "version": knowtree.__version__},
-            "instructions": "Use KnowTree tools to read or update the user's local learning record."}}
+            "instructions": ("KnowTree tracks the user's personal knowledge graph in ~/.knowtree/. The user grants standing permission to read and update KnowTree on every technical, paper, or course Q&A turn (including independent Side Chats), except noise-firewall turns (pasted logs/stack traces, translation, pure formatting). Workflow: (1) call knowtree_summary(compact=true) once per session to load the global L2+L3 catalog; (2) route semantically to 1-4 relevant <course>/<module> paths and batch-load L4/L5 nodes via knowtree_get(paths=[...]); (3) commit 1-3 signals (misconception/unfamiliar/applied) based ONLY on the user's own prompt via knowtree_update and append a brief echo. Placement priority: always match existing domain courses first and never force unrelated co-occurring terms into L5 children; sync semantically equivalent existing nodes across courses in one batch; ONLY when no domain course fits, write to 其他知识/<模块名>/<知识点> (reuse existing L3 modules under 其他知识 from summary whenever possible, creating a concise new L3 only if none fits).")}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": request_id, "result": {}}
     if method == "tools/list":

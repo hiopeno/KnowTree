@@ -72,6 +72,7 @@ from knowtree.templates import (
     COLD_START_TEMPLATES,
     CourseTemplate,
     ELECTIVE_TEMPLATES,
+    OTHER_KNOWLEDGE_TEMPLATE,
     build_course_from_template,
     build_custom_course,
     find_template,
@@ -439,7 +440,11 @@ def run_builtin_init_wizard(
     seen_ids = {t.course_id for t in selected}
     for topic in focus_topics:
         matched = find_template(topic)
-        if matched is not None and matched.course_id not in seen_ids:
+        if (
+            matched is not None
+            and matched.course_id != OTHER_KNOWLEDGE_TEMPLATE.course_id
+            and matched.course_id not in seen_ids
+        ):
             selected.append(matched)
             seen_ids.add(matched.course_id)
 
@@ -468,6 +473,8 @@ def run_builtin_init_wizard(
     ).strip()
     for extra_name in _split_csv(raw_extra):
         matched = find_template(extra_name)
+        if matched is not None and matched.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
+            continue
         if matched is not None and all(t.course_id != matched.course_id for t in selected):
             selected.append(matched)
         elif matched is None:
@@ -507,6 +514,9 @@ def run_builtin_init_wizard(
                 ceiling_mode=CeilingMode.EBBINGHAUS,
             )
         )
+
+    # The fallback tree is initialized empty, without a rating prompt or focus tag.
+    courses.append(build_course_from_template(OTHER_KNOWLEDGE_TEMPLATE, 0))
 
     user = UserProfile(education=education, major=major, focus_topics=focus_topics)
     store.initialize_cold_start(
@@ -779,6 +789,8 @@ def collect_init_plan(
 
         for c_name, c_rating, c_origin, c_mode in extra_courses:
             tpl = find_template(c_name)
+            if tpl is not None and tpl.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
+                continue
             entry = _make_course_plan_entry(
                 name=c_name,
                 rating=c_rating,
@@ -797,6 +809,19 @@ def collect_init_plan(
             if extra["course_id"] not in seen_ids:
                 entries.append(extra)
                 seen_ids.add(extra["course_id"])
+
+        if not _is_template_skipped(OTHER_KNOWLEDGE_TEMPLATE, skipped_keys):
+            entries.append(_make_course_plan_entry(
+                name=OTHER_KNOWLEDGE_TEMPLATE.name,
+                course_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
+                rating=0,
+                origin=OTHER_KNOWLEDGE_TEMPLATE.default_origin,
+                ceiling_mode=OTHER_KNOWLEDGE_TEMPLATE.default_ceiling_mode,
+                source_kind="builtin",
+                curriculum_dir=curriculum_dir,
+                template_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
+            ))
+            seen_ids.add(OTHER_KNOWLEDGE_TEMPLATE.course_id)
 
         if args.focus_topics:
             for t in _split_csv(args.focus_topics):
@@ -885,6 +910,8 @@ def collect_init_plan(
     for raw_c in args.courses or []:
         c_name, c_rating, c_origin, c_mode = _parse_course_arg(raw_c)
         tpl = find_template(c_name)
+        if tpl is not None and tpl.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
+            continue
         pending_selections.append(
             (
                 tpl.name if tpl is not None else c_name,
@@ -941,6 +968,18 @@ def collect_init_plan(
         if extra["course_id"] not in seen_ids:
             entries.append(extra)
             seen_ids.add(extra["course_id"])
+
+    if not _is_template_skipped(OTHER_KNOWLEDGE_TEMPLATE, skipped_keys):
+        entries.append(_make_course_plan_entry(
+            name=OTHER_KNOWLEDGE_TEMPLATE.name,
+            course_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
+            rating=0,
+            origin=OTHER_KNOWLEDGE_TEMPLATE.default_origin,
+            ceiling_mode=OTHER_KNOWLEDGE_TEMPLATE.default_ceiling_mode,
+            source_kind="builtin",
+            curriculum_dir=curriculum_dir,
+            template_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
+        ))
 
     user = UserProfile(education=education, major=major, focus_topics=focus_topics)
     return user, entries

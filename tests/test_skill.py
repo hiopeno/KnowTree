@@ -91,7 +91,7 @@ class TestSkillDocumentContract:
             "Four-Way Placement",
             "Cross-Course Sync",
             "knowtree_*",
-            "通用工程基础",
+            "其他知识",
             "待同步至知识树",
             "<L4>/基础概念",
             "0 <= x < 30",

@@ -552,6 +552,7 @@ class TestInteractiveInitAndGuardrails:
             "CS336",
             "Learn Claude Code",
             "CMU 11-768",
+            "其他知识",
         }
         assert courses["线性代数"].origin == CourseOrigin.COLD_START
         assert courses["线性代数"].ceiling_mode == CeilingMode.FULL
@@ -563,6 +564,8 @@ class TestInteractiveInitAndGuardrails:
         assert courses["Learn Claude Code"].initial_rating == 10
         assert courses["CMU 11-768"].ceiling_mode == CeilingMode.EBBINGHAUS
         assert courses["CMU 11-768"].initial_rating == 0
+        assert courses["其他知识"].initial_rating == 0
+        assert courses["其他知识"].modules == []
 
     def test_import_course_rejects_chronological_spec_via_cli(self, tmp_path: Path) -> None:
         bad_spec = _write_json(

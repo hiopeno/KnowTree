@@ -48,7 +48,7 @@ from knowtree.scoring import (
     recompute_course_mastery,
 )
 from knowtree.templates import (
-    GENERAL_FOUNDATIONS_TEMPLATE,
+    OTHER_KNOWLEDGE_TEMPLATE,
     build_custom_course,
     make_unique_id,
     slugify_id,
@@ -546,31 +546,30 @@ class KnowTreeStore:
                 course.name
             ):
                 return course
-        if self._is_general_inbox_identifier(identifier):
+        if self._is_other_knowledge_identifier(identifier):
             try:
-                return self.load_course(GENERAL_FOUNDATIONS_TEMPLATE.course_id)
+                return self.load_course(OTHER_KNOWLEDGE_TEMPLATE.course_id)
             except CourseNotFoundError:
                 pass
         raise CourseNotFoundError(identifier)
 
     @staticmethod
-    def _is_general_inbox_identifier(identifier: str) -> bool:
+    def _is_other_knowledge_identifier(identifier: str) -> bool:
         needle = normalize_key(identifier)
         return needle in {
-            normalize_key(GENERAL_FOUNDATIONS_TEMPLATE.name),
-            normalize_key(GENERAL_FOUNDATIONS_TEMPLATE.course_id),
-            *(normalize_key(alias) for alias in GENERAL_FOUNDATIONS_TEMPLATE.aliases),
+            normalize_key(OTHER_KNOWLEDGE_TEMPLATE.name),
+            normalize_key(OTHER_KNOWLEDGE_TEMPLATE.course_id),
+            *(normalize_key(alias) for alias in OTHER_KNOWLEDGE_TEMPLATE.aliases),
         }
 
     @staticmethod
-    def _new_general_inbox_course() -> Course:
+    def _new_other_knowledge_course() -> Course:
         return build_custom_course(
-            course_id=GENERAL_FOUNDATIONS_TEMPLATE.course_id,
-            discipline=GENERAL_FOUNDATIONS_TEMPLATE.discipline,
-            name=GENERAL_FOUNDATIONS_TEMPLATE.name,
+            course_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
+            discipline=OTHER_KNOWLEDGE_TEMPLATE.discipline,
+            name=OTHER_KNOWLEDGE_TEMPLATE.name,
             initial_rating=0,
-            modules=[{"id": module.id, "name": module.name, "concepts": []}
-                     for module in GENERAL_FOUNDATIONS_TEMPLATE.modules],
+            modules=[],
             origin=CourseOrigin.ADDED,
             ceiling_mode=CeilingMode.EBBINGHAUS,
         )
@@ -603,12 +602,12 @@ class KnowTreeStore:
         self.save_config(config)
 
     def _course_for_write(self, identifier: str) -> tuple[Course, bool]:
-        """Load a course or stage the general inbox in memory without persisting it."""
+        """Load a course or stage Other Knowledge in memory without persisting it."""
         try:
             return self.find_course(identifier), False
         except CourseNotFoundError:
-            if self._is_general_inbox_identifier(identifier):
-                return self._new_general_inbox_course(), True
+            if self._is_other_knowledge_identifier(identifier):
+                return self._new_other_knowledge_course(), True
             raise
 
     def add_course(
@@ -905,7 +904,10 @@ class KnowTreeStore:
             (m for m in course.modules if _matches_node(m.id, m.name, mod_seg)),
             None,
         )
-        if module is None and not allow_new_module:
+        effective_allow_new_module = (
+            allow_new_module or course.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id
+        )
+        if module is None and not effective_allow_new_module:
             raise CourseModuleNotFoundError(
                 course.name,
                 mod_seg,
@@ -1179,13 +1181,13 @@ class KnowTreeStore:
         segments = parse_path(path)
 
         with self._write_lock():
-            course, is_new_general = self._course_for_write(segments[0])
+            course, is_new_other = self._course_for_write(segments[0])
             scoring_cfg = self._load_scoring_config()
             today_date, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
             init_entry = (
                 self._course_init_entry(course, today_str=today_str, ts_str=ts_str,
-                                        note="新增通用工程基础收件箱")
-                if is_new_general else None
+                                        note="初始化其他知识兜底树")
+                if is_new_other else None
             )
             outcome = self._mutate_course_in_memory(
                 course,
@@ -1230,12 +1232,12 @@ class KnowTreeStore:
         segments = parse_path(path)
 
         with self._write_lock():
-            course, is_new_general = self._course_for_write(segments[0])
+            course, is_new_other = self._course_for_write(segments[0])
             today_date, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
             init_entry = (
                 self._course_init_entry(course, today_str=today_str, ts_str=ts_str,
-                                        note="新增通用工程基础收件箱")
-                if is_new_general else None
+                                        note="初始化其他知识兜底树")
+                if is_new_other else None
             )
             outcome = self._mutate_course_in_memory(
                 course,
@@ -1282,7 +1284,7 @@ class KnowTreeStore:
             scoring_cfg = self._load_scoring_config()
             loaded_courses: dict[str, Course] = {}
             course_alias_map: dict[str, str] = {}
-            new_general_init: ChangelogEntry | None = None
+            new_other_init: ChangelogEntry | None = None
 
             for event in events:
                 resolved_signal = Signal(event["signal"])
@@ -1296,9 +1298,9 @@ class KnowTreeStore:
                 alias_key = normalize_key(segments[0])
                 if alias_key in course_alias_map:
                     course = loaded_courses[course_alias_map[alias_key]]
-                    is_new_general = course.course_id == GENERAL_FOUNDATIONS_TEMPLATE.course_id and new_general_init is not None
+                    is_new_other = course.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id and new_other_init is not None
                 else:
-                    course, is_new_general = self._course_for_write(segments[0])
+                    course, is_new_other = self._course_for_write(segments[0])
                     if course.course_id not in loaded_courses:
                         loaded_courses[course.course_id] = course
                     else:
@@ -1308,10 +1310,10 @@ class KnowTreeStore:
                 today_date, today_str, ts_str = resolve_date_and_timestamp(
                     event.get("date", today), now_iso
                 )
-                if is_new_general and new_general_init is None:
-                    new_general_init = self._course_init_entry(
+                if is_new_other and new_other_init is None:
+                    new_other_init = self._course_init_entry(
                         course, today_str=today_str, ts_str=ts_str,
-                        note="新增通用工程基础收件箱",
+                        note="初始化其他知识兜底树",
                     )
                 note = event.get("note")
                 outcome = self._mutate_course_in_memory(
@@ -1335,12 +1337,12 @@ class KnowTreeStore:
                 )
                 outcomes.append(outcome)
 
-            if new_general_init is not None:
-                self._prepare_config_for_course_write(new_general_init.timestamp)
+            if new_other_init is not None:
+                self._prepare_config_for_course_write(new_other_init.timestamp)
             for course in loaded_courses.values():
                 self.save_course(course)
-            if new_general_init is not None:
-                self.append_changelog(new_general_init)
+            if new_other_init is not None:
+                self.append_changelog(new_other_init)
             for outcome in outcomes:
                 self.append_changelog(outcome.changelog_entry)
 
@@ -1532,8 +1534,8 @@ class KnowTreeStore:
 
         Preserves `config.json`, `curriculum/` archives, and initialized course
         skeletons (with their original `initial_rating`, `origin`, and `ceiling_mode`).
-        Removes the lazy `general_foundations` inbox, restores modified/expanded nodes
-        back to their post-init state, and trims non-`init` entries from `changelog.jsonl`.
+        Restores `other_knowledge` to its initialized empty tree, restores modified
+        nodes back to their post-init state, and trims non-`init` changelog entries.
         """
         lock_ctx = nullcontext() if dry_run else self._write_lock()
         with lock_ctx:
@@ -1554,7 +1556,6 @@ class KnowTreeStore:
                             continue
                         if (
                             entry.source == ChangeSource.INIT
-                            and entry.course_id != GENERAL_FOUNDATIONS_TEMPLATE.course_id
                         ):
                             kept_changelog.append(entry)
                         else:
@@ -1575,7 +1576,7 @@ class KnowTreeStore:
                                         entry.course_id, set()
                                     ).add(rel_key)
 
-            removed_general_inbox: dict[str, Any] | None = None
+            reset_other_knowledge: dict[str, Any] | None = None
             courses_reset: list[dict[str, Any]] = []
             courses_unchanged: list[str] = []
 
@@ -1587,18 +1588,36 @@ class KnowTreeStore:
                     except Exception:
                         continue
 
-                    if course.course_id == GENERAL_FOUNDATIONS_TEMPLATE.course_id:
-                        inbox_leaves = sum(
+                    if course.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
+                        other_leaves = sum(
                             len(collect_leaves(m.children)) for m in course.modules
                         )
-                        removed_general_inbox = {
+                        empty_course = self._new_other_knowledge_course()
+                        recompute_course_mastery(empty_course)
+                        reset_other_knowledge = {
                             "course_id": course.course_id,
                             "name": course.name,
                             "path": str(path),
-                            "leaf_count": inbox_leaves,
+                            "leaf_count": other_leaves,
+                            "changed": course.to_dict() != empty_course.to_dict(),
                         }
-                        if not dry_run:
-                            path.unlink()
+                        if reset_other_knowledge["changed"]:
+                            if not dry_run:
+                                self.save_course(empty_course)
+                            courses_reset.append({
+                                "course_id": course.course_id,
+                                "name": course.name,
+                                "path": str(path),
+                                "restore_source": "empty_other_knowledge",
+                                "mastery_before": course.computed_mastery,
+                                "mastery_after": 0,
+                                "leaves_before": other_leaves,
+                                "leaves_after": 0,
+                                "measured_leaves_reset": other_leaves,
+                                "promoted_groups_restored": 0,
+                            })
+                        else:
+                            courses_unchanged.append(course.name)
                         continue
 
                     rebuilt = self._try_rebuild_course_from_spec(course, spec_dirs)
@@ -1666,7 +1685,10 @@ class KnowTreeStore:
 
             changed = bool(
                 courses_reset
-                or removed_general_inbox is not None
+                or (
+                    reset_other_knowledge is not None
+                    and reset_other_knowledge["changed"]
+                )
                 or removed_changelog_count > 0
             )
             return {
@@ -1675,7 +1697,7 @@ class KnowTreeStore:
                 "changed": changed,
                 "courses_reset": courses_reset,
                 "courses_unchanged": courses_unchanged,
-                "removed_general_inbox": removed_general_inbox,
+                "reset_other_knowledge": reset_other_knowledge,
                 "changelog_removed": removed_changelog_count,
                 "changelog_kept": len(kept_changelog),
             }

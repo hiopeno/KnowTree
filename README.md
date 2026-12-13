@@ -8,7 +8,7 @@ AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯�
 - **原子存储、防漂移与并发锁（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、跨进程 `flock` 写锁、中英文标点容错路径匹配、L3 官方模块防漂移保护（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 显式放行）、未实测 L4 骨架干净升格与已实测 `<L4>/基础概念` 无损保留，以及忠实官方目录优先的大纲校验导入。
 - **语义路由两步检索与遗忘曲线解锁追踪（`cli.py` / `queries.py` / `review.py`）**：覆盖 `init` / `summary`（会话首轮一次返回全部 L2 课程概述 + L3 模块目录）/ `get`（支持一次批量跨课拉取多个 L3 的紧凑 L4 视图，`--full` 展开全树）/ `search`（多关键词 OR 辅助反查）/ `update` / `set` / `add-course` / `import-course` / `review`（专职追踪遗忘曲线到期可突破 `+10` 上限的节点）/ `history` / `export-viz`。
 - **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出与 `.init_state.json` 断点续传。
-- **通用概念收件箱与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；无专业课程归属的 REPL、POSIX 信号等概念可写入按需创建的 `通用工程基础`，不污染当前专业课。
+- **通用概念兜底树与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；初始化时即存在空的 `其他知识` 树，无专业课程归属的概念可在其中按需建立 L3 模块，不污染专业课程。
 - **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 summary/get/search/update/set/review/history 七个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
 - **零依赖静态可视化看板与运维脚本（`viz.py` / `scripts/`）**：一键导出并打开本地单页交互看板，配套一体化初始化（支持断点续传）、清理与 Skill 卸载脚本。
 
