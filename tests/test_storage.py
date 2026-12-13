@@ -847,35 +847,100 @@ class TestNonLeafProtectionPolicy:
         assert store.course_path("cs_os").read_text(encoding="utf-8") == before_json
         assert len(store.read_changelog()) == before_log_count
 
-    def test_module_level_l3_target_and_set_node_policies(self, tmp_path: Path) -> None:
+    def test_module_level_l3_target_is_always_rejected_and_l4_group_supports_fallback(
+        self, tmp_path: Path
+    ) -> None:
         store = _init_os_store(tmp_path, os_rating=60)
 
-        with pytest.raises(NonLeafTargetError) as exc_info:
-            store.update_node(
+        # 2-segment L3 module path is rejected under both reject and fallback policies
+        for policy in (NonLeafPolicy.REJECT, NonLeafPolicy.FALLBACK):
+            with pytest.raises(NonLeafTargetError) as exc_info:
+                store.update_node(
+                    "操作系统/并发与同步",
+                    Signal.APPLIED,
+                    non_leaf_policy=policy,
+                    today="2026-12-11",
+                )
+            assert exc_info.value.code == ERR_NON_LEAF_TARGET
+            assert "L3 module" in str(exc_info.value)
+
+        with pytest.raises(NonLeafTargetError) as exc_set:
+            store.set_node(
                 "操作系统/并发与同步",
-                Signal.APPLIED,
-                non_leaf_policy=NonLeafPolicy.REJECT,
+                value=80,
+                note="用户手动纠偏",
                 today="2026-12-11",
             )
-        assert exc_info.value.code == ERR_NON_LEAF_TARGET
+        assert exc_set.value.code == ERR_NON_LEAF_TARGET
+        assert store.load_course("cs_os").modules[0].children == []
 
-        res = store.update_node(
-            "操作系统/并发与同步",
-            Signal.APPLIED,
-            non_leaf_policy=NonLeafPolicy.FALLBACK,
+        # L4+ GroupNode still supports fallback to `<L4>/基础概念` for set_node
+        store.update_node(
+            "操作系统/并发与同步/锁/自旋锁",
+            Signal.UNFAMILIAR,
             today="2026-12-11",
         )
-        assert res.resolved_path == "操作系统/并发与同步/基础概念"
-        assert res.redirected_from == "操作系统/并发与同步"
-
         res_set = store.set_node(
-            "操作系统/并发与同步",
+            "操作系统/并发与同步/锁",
             value=80,
             note="用户手动纠偏",
             today="2026-12-11",
         )
+        assert res_set.resolved_path == "操作系统/并发与同步/锁/基础概念"
+        assert res_set.redirected_from == "操作系统/并发与同步/锁"
         assert res_set.changelog_entry.source == ChangeSource.MANUAL
         assert res_set.transition.after == 80
+
+    def test_basic_concepts_is_strictly_leaf_only_and_cannot_be_parent_or_direct_l4(
+        self, tmp_path: Path
+    ) -> None:
+        store = _init_os_store(tmp_path, os_rating=60)
+        # Create a measured L4 `锁` -> promote to GroupNode with terminal leaf `锁/基础概念`
+        store.update_node("操作系统/并发与同步/锁", Signal.UNFAMILIAR, today="2026-12-11")
+        store.update_node(
+            "操作系统/并发与同步/锁/自旋锁", Signal.UNFAMILIAR, today="2026-12-11"
+        )
+        before_json = store.course_path("cs_os").read_text(encoding="utf-8")
+
+        # Attempting to nest children under `基础概念` (or its id `basic_concepts`) is rejected
+        for bad_path in (
+            "操作系统/并发与同步/锁/基础概念/重入锁",
+            "操作系统/并发与同步/锁/basic_concepts/重入锁",
+            "操作系统/并发与同步/基础概念/重入锁",
+            "操作系统/并发与同步/基础概念",
+            "操作系统/并发与同步/basic_concepts",
+        ):
+            with pytest.raises(InvalidPathError) as exc_info:
+                store.update_node(bad_path, Signal.UNFAMILIAR, today="2026-12-12")
+            assert exc_info.value.code == "ERR_INVALID_PATH"
+            assert "基础概念" in str(exc_info.value)
+
+        # Suggested sibling path is included when nesting under `基础概念`
+        with pytest.raises(InvalidPathError) as exc_nested:
+            store.set_node(
+                "操作系统/并发与同步/锁/基础概念/重入锁", 30, today="2026-12-12"
+            )
+        assert "操作系统/并发与同步/锁/重入锁" in str(exc_nested.value)
+
+        # Zero mutations occurred on rejected writes; `锁/基础概念` stays a LeafNode
+        assert store.course_path("cs_os").read_text(encoding="utf-8") == before_json
+        conc_mod = next(
+            m for m in store.load_course("cs_os").modules if m.name == "并发与同步"
+        )
+        lock_group = next(c for c in conc_mod.children if c.name == "锁")
+        assert isinstance(lock_group, GroupNode)
+        basic_leaf = next(c for c in lock_group.children if c.name == "基础概念")
+        assert isinstance(basic_leaf, LeafNode)
+
+        # Direct update on terminal leaf `锁/基础概念` and sibling `锁/重入锁` both work cleanly
+        direct = store.update_node(
+            "操作系统/并发与同步/锁/基础概念", Signal.APPLIED, today="2026-12-12"
+        )
+        sibling = store.update_node(
+            "操作系统/并发与同步/锁/重入锁", Signal.UNFAMILIAR, today="2026-12-12"
+        )
+        assert direct.resolved_path == "操作系统/并发与同步/锁/基础概念"
+        assert sibling.resolved_path == "操作系统/并发与同步/锁/重入锁"
 
 
 # ---------------------------------------------------------------------------

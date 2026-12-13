@@ -168,15 +168,26 @@ class CourseModuleNotFoundError(KnowTreeError):
 
 
 class NonLeafTargetError(KnowTreeError):
-    """Raised when `--non-leaf-policy reject` blocks a write to a non-leaf node."""
+    """Raised when a write targets a non-leaf node that cannot accept a fallback leaf."""
 
-    def __init__(self, target_path: str, children: Sequence[str]) -> None:
+    def __init__(
+        self,
+        target_path: str,
+        children: Sequence[str],
+        *,
+        allow_fallback: bool = True,
+    ) -> None:
         child_list = list(children)
         children_display = ", ".join(child_list) if child_list else "(无子节点)"
+        if allow_fallback:
+            hint = "Specify a finer-grained leaf path or use --non-leaf-policy fallback."
+            kind_desc = "is a non-leaf node"
+        else:
+            hint = "Specify a concrete L4+ concept path '<course>/<module>/<concept>'."
+            kind_desc = "is an L3 module"
         super().__init__(
-            f"{ERR_NON_LEAF_TARGET}: target {target_path!r} is a non-leaf node "
-            f"(existing children: [{children_display}]). Specify a finer-grained "
-            f"leaf path or use --non-leaf-policy fallback.",
+            f"{ERR_NON_LEAF_TARGET}: target {target_path!r} {kind_desc} "
+            f"(existing children: [{children_display}]). {hint}",
             code=ERR_NON_LEAF_TARGET,
             details={"target_path": target_path, "children": child_list},
         )
@@ -896,7 +907,7 @@ class KnowTreeStore:
         if len(segments) < 2:
             raise InvalidPathError(
                 "/".join(segments),
-                "target path must include at least '<course>/<module>'",
+                "target path must include at least '<course>/<module>/<concept>'",
             )
 
         mod_seg = segments[1]
@@ -914,31 +925,46 @@ class KnowTreeStore:
                 [m.name for m in course.modules],
             )
 
-        # Case 1: Path stops at L3 module (always a non-leaf node)
+        # Case 1: Path stops at L3 module — always require an explicit L4+ concept path
+        # (never silently fall back to `<module>/基础概念`).
         if len(segments) == 2:
             mod_display_name = module.name if module is not None else mod_seg
             mod_canonical_path = f"{course.name}/{mod_display_name}"
-            if policy == NonLeafPolicy.REJECT:
-                existing_children = [c.name for c in module.children] if module else []
-                raise NonLeafTargetError(mod_canonical_path, existing_children)
-            if module is None:
-                mod_id = _generate_node_id(
-                    mod_seg, {m.id for m in course.modules}
-                )
-                module = ModuleNode.from_prior(
-                    id=mod_id,
-                    name=mod_seg,
-                    prior=course.initial_rating,
-                )
-                course.modules.append(module)
-            return self._resolve_fallback_leaf_under(
-                module=module,
-                container=module,
-                path_names=[course.name, module.name],
-                redirected_from=f"{course.name}/{module.name}",
+            existing_children = [c.name for c in module.children] if module else []
+            raise NonLeafTargetError(
+                mod_canonical_path, existing_children, allow_fallback=False
             )
 
         # Case 2: Path has L4+ segments
+        # Reserve `基础概念` (`basic_concepts`) strictly as a terminal leaf under an L4+ concept:
+        # never allow it as an intermediate GroupNode or directly as an L4 under an L3 module.
+        if any(
+            _matches_node(FALLBACK_LEAF_ID, FALLBACK_LEAF_NAME, seg)
+            for seg in segments[2:-1]
+        ):
+            clean_tail = [
+                seg
+                for seg in segments[2:]
+                if not _matches_node(FALLBACK_LEAF_ID, FALLBACK_LEAF_NAME, seg)
+            ]
+            suggested = "/".join(
+                [course.name, module.name if module is not None else mod_seg, *clean_tail]
+            )
+            raise InvalidPathError(
+                "/".join(segments),
+                f"{FALLBACK_LEAF_NAME!r} is a reserved leaf-only node and cannot have child nodes; "
+                f"write as a sibling under the parent concept instead (e.g. {suggested!r})",
+            )
+        if len(segments) == 3 and _matches_node(
+            FALLBACK_LEAF_ID, FALLBACK_LEAF_NAME, segments[2]
+        ):
+            raise InvalidPathError(
+                "/".join(segments),
+                f"{FALLBACK_LEAF_NAME!r} is reserved for preserving history under an L4+ concept "
+                "and cannot be used directly as an L4 concept under an L3 module; "
+                "specify a concrete concept name instead",
+            )
+
         if module is None:
             mod_id = _generate_node_id(mod_seg, {m.id for m in course.modules})
             module = ModuleNode.from_prior(

@@ -111,8 +111,17 @@ def test_mcp_null_arguments_empty_batch_and_set_nonleaf_reject(tmp_path: Path) -
     empty_batch = _tool_result(store, {"name": "knowtree_update", "arguments": {"events": []}})
     assert empty_batch["isError"]
     assert empty_batch["structuredContent"]["error"]["code"] == "ERR_INVALID_ARGUMENT"
+    # 2-segment L3 module path is always rejected even with default fallback policy
+    l3_rejected = _tool_result(store, {"name": "knowtree_set", "arguments": {
+        "path": "课程甲/运行时", "value": 20,
+    }})
+    assert l3_rejected["isError"]
+    assert l3_rejected["structuredContent"]["error"]["code"] == "ERR_NON_LEAF_TARGET"
+
+    # L4 GroupNode obeys explicit non_leaf_policy="reject"
+    store.update_node("课程甲/运行时/内存模型/缓存一致性", "unfamiliar", today="2026-12-13")
     rejected = _tool_result(store, {"name": "knowtree_set", "arguments": {
-        "path": "课程甲/运行时", "value": 20, "non_leaf_policy": "reject",
+        "path": "课程甲/运行时/内存模型", "value": 20, "non_leaf_policy": "reject",
     }})
     assert rejected["isError"]
     assert rejected["structuredContent"]["error"]["code"] == "ERR_NON_LEAF_TARGET"
