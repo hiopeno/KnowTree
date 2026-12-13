@@ -441,3 +441,19 @@ def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_
     html = html_path.read_text(encoding="utf-8")
     assert dashboard_data["stats"]["course_count"] == 2
     assert "其他知识" in html
+
+
+def test_group_box_aligns_flush_with_sibling_leaf_rows(tmp_path: Path) -> None:
+    store = KnowTreeStore(tmp_path / "data")
+    html_path, _ = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-13")
+    html = html_path.read_text(encoding="utf-8")
+
+    group_rule = re.search(r"\.group-box\s*\{([^}]*)\}", html)
+    assert group_rule is not None
+    assert "margin-left" not in group_rule.group(1)
+    assert "border-left" not in group_rule.group(1)
+    assert "border: 1px solid var(--border);" in group_rule.group(1)
+
+    children_rule = re.search(r"\.group-box\s*>\s*\.node-children\s*\{([^}]*)\}", html)
+    assert children_rule is not None
+    assert "border-left: 2px solid var(--border-strong);" in children_rule.group(1)

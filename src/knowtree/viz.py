@@ -668,11 +668,20 @@ header.topbar {
 .state-tag.estimated { background: #f1f5f9; color: #64748b; border: 1px dashed #cbd5e1; }
 
 .group-box {
-  border-left: 2px solid var(--border-strong);
-  margin-left: 6px;
-  padding-left: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
 }
-.group-box > .node-header { padding: 6px 8px; border-radius: 6px; }
+.group-box > .node-header {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+}
+.group-box > .node-header .node-title { font-size: 14px; }
+.group-box > .node-children {
+  margin: 0 12px 10px 18px;
+  padding: 4px 0 2px 12px;
+  border-left: 2px solid var(--border-strong);
+}
 
 .leaf-row {
   display: flex;
