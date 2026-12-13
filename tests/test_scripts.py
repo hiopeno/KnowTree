@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+import sys
 from types import ModuleType
 from typing import Any, Mapping
 
@@ -19,6 +20,7 @@ def _load_clean_script() -> ModuleType:
     spec = importlib.util.spec_from_file_location("clean_local_data", SCRIPT_PATH)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -92,6 +94,7 @@ def test_clean_local_data_dry_run_keep_config_and_full_clean(tmp_path: Path) -> 
     assert (fake_home_data / "courses" / "cs336.json").exists()
     assert (fake_home_data / ".init_state.json").exists()
     assert (fake_workspace / "dashboard.html").exists()
+
 
     # 2. Interactive cancel ('n') deletes nothing
     out.clear()
@@ -282,6 +285,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "博士一年级 · 人工智能" in status_text
     assert "线性代数" in status_text
     assert "CS336" in status_text
+    assert "knowtree-mcp:" in status_text
 
     # 4. Interactive onboarding (builtin) rejecting 100/精通 cleanly
     interactive_data = tmp_path / "interactive_kt"
@@ -967,5 +971,166 @@ def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
     )
     assert code == 0
     assert opened == []
+def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_data(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    codex = home / ".codex" / "AGENTS.md"
+    codex.parent.mkdir(parents=True)
+    codex.write_text("# My rules\nKeep this.\n", encoding="utf-8")
+    antigravity = onboarding.get_rule_target_files(home)["antigravity"]
+    claude = home / ".claude" / "CLAUDE.md"
+
+    first = onboarding.install_sticky_rule([codex, antigravity, claude])
+    second = onboarding.install_sticky_rule([codex, antigravity, claude])
+    assert first[0][1] == "installed"
+    assert all(state == "already_installed" for _, state in second)
+    assert codex.read_text(encoding="utf-8").count(onboarding.STICKY_START) == 1
+    assert antigravity.read_text(encoding="utf-8") == codex.read_text(encoding="utf-8").split("\n\n", 1)[1]
+    assert "always_on" not in antigravity.read_text(encoding="utf-8")
+    assert codex.read_text(encoding="utf-8").startswith("# My rules\nKeep this.")
+
+    (home / ".codex" / "config.toml").write_text(
+        "model = 'keep'\n\n[mcp_servers.other]\ncommand = 'other'\n", encoding="utf-8"
+    )
+    (home / ".gemini" / "config").mkdir(parents=True, exist_ok=True)
+    (home / ".gemini" / "config" / "mcp_config.json").write_text(
+        json.dumps({"other": {"enabled": True}}), encoding="utf-8"
+    )
+    onboarding.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
+                                  antigravity_path="/bin/knowtree-mcp")
+    onboarding.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
+                                  antigravity_path="/bin/knowtree-mcp")
+    toml = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert "model = 'keep'" in toml and "[mcp_servers.other]" in toml
+    assert toml.count("[mcp_servers.knowtree]") == 1
+    mcp_json = json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8"))
+    assert mcp_json["other"]["enabled"] is True
+    assert mcp_json["mcpServers"]["knowtree"]["command"] == "/bin/knowtree-mcp"
+
+    onboarding.remove_sticky_rule([codex, antigravity, claude])
+    onboarding.remove_mcp_config(home_dir=home)
+    assert codex.read_text(encoding="utf-8") == "# My rules\nKeep this.\n"
+    assert not antigravity.exists() and not claude.exists()
+    assert "model = 'keep'" in (home / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8")) == {"other": {"enabled": True}}
 
 
+def test_mcp_config_accepts_empty_antigravity_placeholder(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    gemini = home / ".gemini" / "config" / "mcp_config.json"
+    gemini.parent.mkdir(parents=True)
+    gemini.write_text("", encoding="utf-8")
+    onboarding.install_mcp_config(home_dir=home, codex_path="knowtree-mcp")
+    config = json.loads(gemini.read_text(encoding="utf-8"))
+    assert config["mcpServers"]["knowtree"]["command"] == "knowtree-mcp"
+
+
+def test_mcp_binary_prefers_global_tool_and_install_can_target_one_client(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    global_binary = home / ".local" / "bin" / "knowtree-mcp"
+    global_binary.parent.mkdir(parents=True)
+    global_binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    global_binary.chmod(0o755)
+    assert onboarding.find_knowtree_mcp_binary(
+        home_dir=home, which_fn=lambda _: "/repo/.venv/bin/knowtree-mcp"
+    ) == str(global_binary)
+
+    paths = onboarding.install_mcp_config(
+        home_dir=home, codex_path=str(global_binary), clients=("codex",)
+    )
+    assert len(paths) == 1 and paths[0][0].name == "config.toml"
+    assert (home / ".codex" / "config.toml").is_file()
+    assert not (home / ".gemini" / "config" / "mcp_config.json").exists()
+
+
+def test_remove_skills_also_removes_registered_companion_integrations(tmp_path: Path) -> None:
+    script = Path(__file__).resolve().parent.parent / "scripts" / "remove_skills.py"
+    spec = importlib.util.spec_from_file_location("remove_skills_under_test", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    home = tmp_path / "home"
+    codex_rule, antigravity_rule, claude_rule = (
+        onboarding.get_rule_target_files(home)[name]
+        for name in ("codex", "antigravity", "claude")
+    )
+    onboarding.install_sticky_rule([codex_rule, antigravity_rule, claude_rule])
+    onboarding.install_mcp_config(home_dir=home)
+    output: list[str] = []
+    result = module.main(["--yes"], home_dir=home, output_fn=output.append)
+    assert result == 0
+    assert not codex_rule.exists() and not antigravity_rule.exists() and not claude_rule.exists()
+    assert not (home / ".codex" / "config.toml").exists()
+    assert not (home / ".gemini" / "config" / "mcp_config.json").exists()
+
+
+def test_onboarding_filters_mcp_targets_and_requires_opt_in_without_skills(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    output: list[str] = []
+    assert onboarding.run_onboarding(
+        ["--skip-data", "--target", "all"], home_dir=home,
+        output_fn=output.append, which_fn=lambda name: "/usr/local/bin/knowtree-mcp" if name == "knowtree-mcp" else None,
+    ) == 0
+    config = json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8"))
+    assert config["mcpServers"]["knowtree"]["command"] == "/usr/local/bin/knowtree-mcp"
+    codex_config = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert 'command = "/usr/local/bin/knowtree-mcp"' in codex_config
+
+    other_home = tmp_path / "other_home"
+    assert onboarding.run_onboarding(
+        ["--skip-data", "--skip-skills"], home_dir=other_home,
+        output_fn=lambda _: None,
+    ) == 0
+    assert not (other_home / ".codex" / "config.toml").exists()
+    assert not (other_home / ".gemini" / "config" / "mcp_config.json").exists()
+
+    explicit_home = tmp_path / "explicit_home"
+    assert onboarding.run_onboarding(
+        ["--skip-data", "--skip-skills", "--install-mcp"], home_dir=explicit_home,
+        output_fn=lambda _: None,
+    ) == 0
+    assert (explicit_home / ".codex" / "config.toml").is_file()
+    assert (explicit_home / ".gemini" / "config" / "mcp_config.json").is_file()
+
+    invalid_home = tmp_path / "invalid_home"
+    assert onboarding.run_onboarding(
+        ["--skip-data", "--target", "invalid"], home_dir=invalid_home,
+        output_fn=lambda _: None,
+    ) == 1
+    assert not (invalid_home / ".codex" / "config.toml").exists()
+
+
+def test_remove_skills_target_only_removes_matching_mcp_client(tmp_path: Path) -> None:
+    script = Path(__file__).resolve().parent.parent / "scripts" / "remove_skills.py"
+    spec = importlib.util.spec_from_file_location("remove_skills_target_test", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    home = tmp_path / "home"
+    onboarding.install_mcp_config(home_dir=home)
+    assert module.main(["--target", "agents", "--yes"], home_dir=home,
+                       output_fn=lambda _: None) == 0
+    assert not (home / ".codex" / "config.toml").exists()
+    assert (home / ".gemini" / "config" / "mcp_config.json").exists()
+    assert module.main(["--target", "antigravity", "--yes"], home_dir=home,
+                       output_fn=lambda _: None) == 0
+    assert not (home / ".gemini" / "config" / "mcp_config.json").exists()
+
+
+def test_remove_empty_installation_returns_without_confirmation(tmp_path: Path) -> None:
+    script = Path(__file__).resolve().parent.parent / "scripts" / "remove_skills.py"
+    spec = importlib.util.spec_from_file_location("remove_skills_empty_test", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    output: list[str] = []
+
+    def should_not_prompt(_: str) -> str:
+        raise AssertionError("empty uninstall must not ask for confirmation")
+
+    result = module.main(["--target", "all"], home_dir=tmp_path / "empty_home",
+                         input_fn=should_not_prompt, output_fn=output.append)
+    assert result == 0
+    assert "未发现可卸载内容" in "\n".join(output)

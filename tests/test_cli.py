@@ -24,9 +24,11 @@ from knowtree.models import (
     ERR_NON_LEAF_TARGET,
     SkipReason,
     UpdateStatus,
+    UserProfile,
 )
 from knowtree.scoring import collect_leaves
 from knowtree.storage import KnowTreeStore
+from knowtree.templates import build_custom_course
 
 
 def _run_cli(
@@ -64,6 +66,26 @@ def _assert_no_floats(obj: Any, path: str = "$") -> None:
 def _write_json(path: Path, data: dict[str, Any]) -> Path:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
+
+
+def test_search_accepts_multiple_or_keywords(tmp_path: Path) -> None:
+    store = KnowTreeStore(tmp_path / "data")
+    store.initialize_cold_start(
+        user=UserProfile(education="研究生", major="计算机", focus_topics=[]),
+        courses=[build_custom_course(
+            course_id="course_x", discipline="工程", name="课程甲", initial_rating=0,
+            modules=[{"id": "mod", "name": "模块", "concepts": ["上下文压缩（Compaction）"]}],
+            origin=CourseOrigin.COLD_START,
+        )],
+    )
+    code, output, error = _run_cli([
+        "search", "上下文压缩", "compaction", "--data-dir", str(store.data_dir), "--json"
+    ])
+    assert code == 0, error
+    payload = json.loads(output)
+    assert payload["keywords"] == ["上下文压缩", "compaction"]
+    assert payload["count"] == 1
+    assert payload["results"][0]["match_count"] == 2
 
 
 # ---------------------------------------------------------------------------

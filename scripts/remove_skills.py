@@ -27,9 +27,19 @@ from dataclasses import dataclass
 from pathlib import Path
 import shutil
 from typing import Callable, Sequence
+import sys
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_SOURCE_DIR = REPO_ROOT / "skill"
+SRC_DIR = REPO_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from knowtree.onboarding import (  # noqa: E402
+    get_rule_target_files,
+    remove_mcp_config,
+    remove_sticky_rule,
+)
 
 
 def get_preset_targets(home_dir: Path | None = None) -> dict[str, Path]:
@@ -207,13 +217,13 @@ def remove_candidate(cand: RemovalCandidate) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="remove_skills.py",
-        description="安全卸载已挂载到各 Agent 客户端目录的 KnowTree Skills（不删除学习数据）",
+        description="卸载 KnowTree Skills、对应 Sticky Rules 与 MCP 注册（不删除学习数据）",
     )
     parser.add_argument(
         "--target",
         action="append",
         default=None,
-        help="目标客户端预设：agents | antigravity | claude | all（默认扫描全部 all）",
+        help="目标客户端：agents（Codex）| antigravity | claude | all（默认 all；同步卸载对应配置）",
     )
     parser.add_argument(
         "--dir",
@@ -245,6 +255,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="跳过交互确认，直接执行卸载",
     )
+    parser.add_argument("--keep-sticky-rules", action="store_true",
+                        help="卸载 Skills 时保留已安装的 KnowTree Sticky Rules")
+    parser.add_argument("--keep-mcp-config", action="store_true",
+                        help="卸载 Skills 时保留 KnowTree MCP 注册")
     return parser
 
 
@@ -261,10 +275,9 @@ def main(
 
     all_skills = discover_skills(skills_root)
     if not all_skills:
-        output_fn(f"未在 {skills_root} 下发现任何 KnowTree Skill。")
-        return 1
+        output_fn(f"未在 {skills_root} 下发现任何 KnowTree Skill；继续检查集成配置。")
 
-    if args.skills:
+    if args.skills and all_skills:
         wanted = {name.strip() for raw in args.skills for name in raw.split(",") if name.strip()}
         available = {s.name for s in all_skills}
         unknown = sorted(wanted - available)
@@ -274,8 +287,10 @@ def main(
             )
             return 1
         selected_skills = [s for s in all_skills if s.name in wanted]
-    else:
+    elif all_skills:
         selected_skills = all_skills
+    else:
+        selected_skills = []
 
     try:
         target_dirs = resolve_target_dirs(args.target, args.dirs, home_dir=home_dir)
@@ -288,12 +303,42 @@ def main(
         target_dirs,
         force=args.force,
     )
-    if not candidates:
-        output_fn("未在目标客户端目录中发现已挂载的 KnowTree Skills。")
+    target_names: set[str]
+    if args.target:
+        raw_targets = {item.strip().lower() for raw in args.target for item in raw.split(",")}
+        if "all" in raw_targets:
+            target_names = {"codex", "antigravity", "claude"}
+        else:
+            target_names = set(raw_targets) & {"antigravity", "claude"}
+            if "agents" in raw_targets:
+                target_names.add("codex")
+    elif not args.dirs:
+        target_names = {"codex", "antigravity", "claude"}
+    else:
+        # A custom skills directory does not identify a global client config.
+        target_names = set()
+    rule_files = get_rule_target_files(home_dir)
+    rules = ([] if args.keep_sticky_rules else
+             [rule_files[name] for name in ("codex", "antigravity", "claude")
+              if name in target_names])
+    mcp_clients = ([] if args.keep_mcp_config else
+                   [name for name in ("codex", "antigravity") if name in target_names])
+
+    if not candidates and not rules and not mcp_clients:
+        output_fn("未发现可卸载的 Skill 或 KnowTree 集成配置。")
         return 0
 
     removable = [c for c in candidates if c.removable]
     skipped = [c for c in candidates if not c.removable]
+
+    rule_preview = remove_sticky_rule(rules, dry_run=True)
+    mcp_preview = remove_mcp_config(
+        home_dir=home_dir, clients=mcp_clients, dry_run=True
+    ) if mcp_clients else []
+
+    if not removable and not skipped and not rule_preview and not mcp_preview:
+        output_fn("未发现可卸载内容（KnowTree Skills、Sticky Rules 或 MCP 配置均不存在）。")
+        return 0
 
     if removable:
         output_fn(f"发现以下 {len(removable)} 项可移除的 KnowTree Skill：")
@@ -305,15 +350,20 @@ def main(
         for cand in skipped:
             output_fn(f"  - [{cand.skill_name}] {cand.dest}（{cand.detail}）")
 
-    if not removable:
-        return 1
+    for path, state in rule_preview:
+        output_fn(f"  - Sticky Rule: {path}（{state}）")
+    for path, state in mcp_preview:
+        output_fn(f"  - MCP 配置: {path}（{state}）")
 
     if args.dry_run:
         output_fn("\n[dry-run] 仅预览模式，未移除任何 Skill。")
         return 1 if skipped else 0
 
+    if not removable and not rule_preview and not mcp_preview:
+        return 1 if skipped else 0
+
     if not args.yes:
-        ans = input_fn("\n确认移除以上 KnowTree Skills？[y/N]: ").strip().lower()
+        ans = input_fn("\n确认移除以上 KnowTree Skills 与集成配置？[y/N]: ").strip().lower()
         if ans not in {"y", "yes"}:
             output_fn("已取消移除。")
             return 0
@@ -321,7 +371,13 @@ def main(
     for cand in removable:
         remove_candidate(cand)
 
-    output_fn(f"\n卸载完成，共移除 {len(removable)} 项 KnowTree Skill。")
+    for path, state in remove_sticky_rule(rules):
+        output_fn(f"Sticky Rule {state}: {path}")
+    if mcp_clients:
+        for path, state in remove_mcp_config(home_dir=home_dir, clients=mcp_clients):
+            output_fn(f"MCP 配置 {state}: {path}")
+
+    output_fn(f"\n卸载完成，共移除 {len(removable)} 项 KnowTree Skill 与集成配置。")
     output_fn("提示：用户学习数据（~/.knowtree 与 data/）未受影响；如需清理数据请运行 `python3 scripts/clean_local_data.py`。")
     return 1 if skipped else 0
 

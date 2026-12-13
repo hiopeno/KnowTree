@@ -15,11 +15,13 @@ import argparse
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import signal
 import time
+import tomllib
 from typing import Any, Callable, Mapping, Sequence
 
 from knowtree.curriculum_agent import (
@@ -52,6 +54,7 @@ from knowtree.scoring import (
 from knowtree.storage import (
     KnowTreeStore,
     atomic_write_json,
+    atomic_write_text,
     resolve_data_dir,
 )
 from knowtree.templates import (
@@ -74,6 +77,210 @@ DEFAULT_CURRICULUM_DIR = DEFAULT_REPO_ROOT / "data" / "curriculum"
 
 CHECKPOINT_FILENAME = ".init_state.json"
 CHECKPOINT_SCHEMA_VERSION = "1.0"
+
+STICKY_START = "<!-- KNOWTREE:STICKY:START -->"
+STICKY_END = "<!-- KNOWTREE:STICKY:END -->"
+STICKY_RULE = """<!-- KNOWTREE:STICKY:START -->
+## KnowTree Companion Rule
+- When `knowtree-learning` is activated in a session—or during technical, research, or course Q&A (including follow-up side chats)—keep following the `knowtree-learning` skill on every subsequent relevant turn without asking the user to re-invoke it.
+- Prefer `knowtree_*` MCP tools when available (especially in read-only / side-chat environments); otherwise use the local `knowtree` CLI. Never fabricate mastery scores or edit `~/.knowtree/*.json` directly.
+- Never force unrelated co-occurring concepts into parent-child L5 paths; sync semantically equivalent existing nodes across courses in one batch update.
+<!-- KNOWTREE:STICKY:END -->"""
+
+
+def get_rule_target_files(home_dir: Path | None = None) -> dict[str, Path]:
+    home = home_dir if home_dir is not None else Path.home()
+    return {
+        "codex": home / ".codex" / "AGENTS.md",
+        "antigravity": home / ".gemini" / "config" / "GEMINI.md",
+        "claude": home / ".claude" / "CLAUDE.md",
+    }
+
+
+def _replace_marked_block(text: str, *, remove: bool) -> str:
+    start = text.find(STICKY_START)
+    end = text.find(STICKY_END)
+    if (start >= 0) != (end >= 0) or (start >= 0 and end < start):
+        raise ValueError("Malformed KnowTree Sticky Rule markers; refusing to rewrite the file")
+    if start >= 0 and end >= start:
+        end += len(STICKY_END)
+        text = (text[:start].rstrip() + "\n" + text[end:].lstrip()).strip("\n")
+    if not remove:
+        text = text.rstrip()
+        text = (text + "\n\n" if text else "") + STICKY_RULE
+    return text
+
+
+def install_sticky_rule(
+    target_files: Sequence[Path], *, dry_run: bool = False
+) -> list[tuple[Path, str]]:
+    results = []
+    for path in target_files:
+        original = path.read_text(encoding="utf-8") if path.is_file() else ""
+        updated = _replace_marked_block(original, remove=False)
+        desired = updated.rstrip() + "\n"
+        state = "already_installed" if desired == original else ("would_install" if dry_run else "installed")
+        if not dry_run and desired != original:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(path, desired)
+        results.append((path, state))
+    return results
+
+
+def remove_sticky_rule(target_files: Sequence[Path], *, dry_run: bool = False) -> list[tuple[Path, str]]:
+    results = []
+    for path in target_files:
+        if not path.is_file():
+            continue
+        original = path.read_text(encoding="utf-8")
+        updated = _replace_marked_block(original, remove=True)
+        if updated == original:
+            continue
+        state = "would_remove" if dry_run else "removed"
+        if not dry_run:
+            if updated.strip():
+                atomic_write_text(path, updated.rstrip() + "\n")
+            else:
+                path.unlink()
+        results.append((path, state))
+    return results
+
+
+def _replace_toml_table(text: str, table: str, replacement: str | None) -> str:
+    pattern = re.compile(rf"(?ms)^\[{re.escape(table)}\][ \t]*\n.*?(?=^\[|\Z)")
+    match = pattern.search(text)
+    if match:
+        text = text[:match.start()] + text[match.end():]
+    if replacement:
+        text = text.rstrip()
+        text = (text + "\n\n" if text else "") + replacement.rstrip() + "\n"
+    return text
+
+
+def install_mcp_config(
+    *, home_dir: Path | None = None, codex_path: str | None = None,
+    antigravity_path: str | None = None,
+    clients: Sequence[str] = ("codex", "antigravity"), dry_run: bool = False,
+) -> list[tuple[Path, str]]:
+    home = home_dir if home_dir is not None else Path.home()
+    selected = {client.lower() for client in clients}
+    command = codex_path or antigravity_path or "knowtree-mcp"
+    results: list[tuple[Path, str]] = []
+    codex = home / ".codex" / "config.toml"
+    gemini = home / ".gemini" / "config" / "mcp_config.json"
+    if "codex" in selected:
+        original = codex.read_text(encoding="utf-8") if codex.is_file() else ""
+        try:
+            tomllib.loads(original)
+        except tomllib.TOMLDecodeError as exc:
+            raise ValueError(f"Invalid Codex TOML config; refusing to modify it: {exc}") from exc
+        codex_command = codex_path or command
+        table = ("[mcp_servers.knowtree]\ncommand = "
+                 + json.dumps(codex_command, ensure_ascii=False) + "\nargs = []")
+        updated = _replace_toml_table(original, "mcp_servers.knowtree", table)
+        state = "already_installed" if updated == original else ("would_install" if dry_run else "installed")
+        if not dry_run and updated != original:
+            codex.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(codex, updated)
+        results.append((codex, state))
+    if "antigravity" in selected:
+        gemini_text = gemini.read_text(encoding="utf-8") if gemini.is_file() else ""
+        original_json = json.loads(gemini_text) if gemini_text.strip() else {}
+        if not isinstance(original_json, dict):
+            raise ValueError(f"MCP config root must be a JSON object: {gemini}")
+        updated_json = json.loads(json.dumps(original_json))
+        servers = updated_json.setdefault("mcpServers", {})
+        if not isinstance(servers, dict):
+            raise ValueError(f"mcpServers must be a JSON object: {gemini}")
+        servers["knowtree"] = {"command": antigravity_path or command, "args": []}
+        changed = updated_json != original_json
+        state = "would_install" if changed and dry_run else ("installed" if changed else "already_installed")
+        if changed and not dry_run:
+            gemini.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(gemini, updated_json)
+        results.append((gemini, state))
+    return results
+
+
+def find_knowtree_mcp_binary(
+    *, home_dir: Path | None = None,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    home = home_dir if home_dir is not None else Path.home()
+    global_binary = home / ".local" / "bin" / "knowtree-mcp"
+    if global_binary.is_file() and os.access(global_binary, os.X_OK):
+        return str(global_binary)
+    candidate = which_fn("knowtree-mcp")
+    if candidate and Path(candidate).name == "knowtree-mcp":
+        return candidate
+    return None
+
+
+def requested_mcp_clients(args: argparse.Namespace) -> tuple[str, ...]:
+    """Resolve MCP clients from the skill targets without guessing custom dirs."""
+    if args.skip_mcp:
+        return ()
+    if args.skip_skills and not args.install_mcp:
+        return ()
+    if args.target:
+        names = {part.strip().lower() for raw in args.target for part in raw.split(",") if part.strip()}
+        if "all" in names:
+            return ("codex", "antigravity")
+        clients = set()
+        if "agents" in names:
+            clients.add("codex")
+        if "antigravity" in names:
+            clients.add("antigravity")
+        return tuple(name for name in ("codex", "antigravity") if name in clients)
+    if args.dirs:
+        return ("codex", "antigravity") if args.install_mcp else ()
+    if args.skip_skills:
+        return ("codex", "antigravity") if args.install_mcp else ()
+    if args.install_mcp:
+        return ("codex", "antigravity")
+    # The normal Skill target defaults to `agents`, which is Codex's .agents tree.
+    return ("codex",)
+
+
+def remove_mcp_config(
+    *, home_dir: Path | None = None, clients: Sequence[str] = ("codex", "antigravity"),
+    dry_run: bool = False,
+) -> list[tuple[Path, str]]:
+    home = home_dir if home_dir is not None else Path.home()
+    results = []
+    selected = {client.lower() for client in clients}
+    codex = home / ".codex" / "config.toml"
+    if "codex" in selected and codex.is_file():
+        original = codex.read_text(encoding="utf-8")
+        updated = _replace_toml_table(original, "mcp_servers.knowtree", None).rstrip()
+        if updated != original.rstrip():
+            state = "would_remove" if dry_run else "removed"
+            if not dry_run:
+                if updated:
+                    atomic_write_text(codex, updated + "\n")
+                else:
+                    codex.unlink()
+            results.append((codex, state))
+    gemini = home / ".gemini" / "config" / "mcp_config.json"
+    if "antigravity" in selected and gemini.is_file():
+        raw_original = gemini.read_text(encoding="utf-8")
+        if not raw_original.strip():
+            return results
+        original = json.loads(raw_original)
+        updated = json.loads(json.dumps(original))
+        servers = updated.get("mcpServers")
+        if isinstance(servers, dict) and "knowtree" in servers:
+            del servers["knowtree"]
+            if not servers:
+                updated.pop("mcpServers", None)
+            state = "would_remove" if dry_run else "removed"
+            if not dry_run:
+                if updated:
+                    atomic_write_json(gemini, updated)
+                else:
+                    gemini.unlink()
+            results.append((gemini, state))
+    return results
 
 
 def _now_iso() -> str:
@@ -1298,12 +1505,36 @@ def _render_status(
                 state = "未挂载"
             output_fn(f"  - {skill_src.name}: {state}")
 
+    rule_files = get_rule_target_files(home_dir)
+    output_fn("\n=== KnowTree Sticky Rules ===")
+    for name, path in rule_files.items():
+        installed = path.is_file() and STICKY_START in path.read_text(encoding="utf-8")
+        output_fn(f"  - {name}: {'已安装' if installed else '未安装'} ({path})")
+    home = home_dir if home_dir is not None else Path.home()
+    codex_mcp = home / ".codex" / "config.toml"
+    gemini_mcp = home / ".gemini" / "config" / "mcp_config.json"
+    codex_has_mcp = codex_mcp.is_file() and "[mcp_servers.knowtree]" in codex_mcp.read_text(encoding="utf-8")
+    gemini_has_mcp = False
+    if gemini_mcp.is_file():
+        try:
+            gemini_has_mcp = "knowtree" in json.loads(gemini_mcp.read_text(encoding="utf-8")).get("mcpServers", {})
+        except (json.JSONDecodeError, AttributeError):
+            pass
+    output_fn(f"\nKnowTree MCP：codex={'已注册' if codex_has_mcp else '未注册'}；"
+              f"antigravity={'已注册' if gemini_has_mcp else '未注册'}")
+
     cli_path = which_fn("knowtree")
     agy_path = find_agy_binary(home_dir=home_dir, which_fn=which_fn)
     output_fn(
         f"\nknowtree CLI: {cli_path}"
         if cli_path
         else "\nknowtree CLI: 未在 PATH 中找到（建议运行：uv tool install --force --editable . --python 3.12）"
+    )
+    mcp_path = find_knowtree_mcp_binary(home_dir=home_dir, which_fn=which_fn)
+    output_fn(
+        f"knowtree-mcp: {mcp_path}"
+        if mcp_path
+        else "knowtree-mcp: 未在 PATH 中找到（先安装 KnowTree 可编辑 CLI）"
     )
     output_fn(
         f"Antigravity CLI (agy): {agy_path}"
@@ -1381,6 +1612,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--skip-skills", action="store_true", help="跳过 Skill 挂载，仅初始化用户信息与知识树"
     )
+    parser.add_argument("--install-sticky-rule", action="store_true",
+                        help="安装 KnowTree 常驻会话规则")
+    parser.add_argument("--rule-target", action="append", default=None,
+                        help="规则目标 codex|antigravity|claude|all（默认 all）")
+    mcp_group = parser.add_mutually_exclusive_group()
+    mcp_group.add_argument("--install-mcp", action="store_true",
+                           help="启用 KnowTree MCP 注册（默认启用）")
+    mcp_group.add_argument("--skip-mcp", action="store_true",
+                           help="跳过 MCP 客户端注册")
 
     parser.add_argument(
         "--model",
@@ -1437,7 +1677,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"联网检索生成的结构化课程大纲归档目录（默认：{DEFAULT_CURRICULUM_DIR}）",
     )
     parser.add_argument(
-        "--skip-data", action="store_true", help="跳过用户信息与知识树初始化，仅挂载 Skills"
+        "--skip-data", action="store_true",
+        help="跳过用户信息与知识树初始化；仍按客户端目标挂载 Skills 并注册 MCP",
     )
     parser.add_argument(
         "--force-data", action="store_true", help="数据目录已初始化时强制重建覆盖"
@@ -1589,6 +1830,39 @@ def run_onboarding(
             which_fn=which_fn,
         )
 
+    if not args.skip_skills or args.target or args.dirs:
+        try:
+            resolve_target_dirs(args.target, args.dirs, home_dir=home_dir)
+        except ValueError as exc:
+            output_fn(f"参数错误：{exc}")
+            return 1
+
+    rule_files = get_rule_target_files(home_dir)
+    selected_rule_names = {"codex", "antigravity", "claude"}
+    if args.rule_target:
+        selected_rule_names = {part.strip().lower() for raw in args.rule_target
+                               for part in raw.split(",") if part.strip()}
+        if "all" in selected_rule_names:
+            selected_rule_names = {"codex", "antigravity", "claude"}
+        unknown_rules = selected_rule_names - set(rule_files)
+        if unknown_rules:
+            output_fn(f"未知规则目标：{', '.join(sorted(unknown_rules))}")
+            return 1
+    mcp_clients = requested_mcp_clients(args)
+
+    def install_requested_integrations(*, dry_run: bool) -> None:
+        if args.install_sticky_rule:
+            targets = [rule_files[name] for name in ("codex", "antigravity", "claude")
+                       if name in selected_rule_names]
+            for path, state in install_sticky_rule(targets, dry_run=dry_run):
+                output_fn(f"Sticky Rule {state}: {path}")
+        if mcp_clients:
+            mcp_command = find_knowtree_mcp_binary(home_dir=home_dir, which_fn=which_fn) or "knowtree-mcp"
+            for path, state in install_mcp_config(
+                home_dir=home_dir, codex_path=mcp_command, antigravity_path=mcp_command,
+                clients=mcp_clients, dry_run=dry_run,
+            ):
+                output_fn(f"MCP 配置 {state}: {path}")
     status_labels = {
         "linked": "已创建软链接",
         "copied": "已复制安装",
@@ -1623,6 +1897,9 @@ def run_onboarding(
                     if st == "skipped_conflict":
                         has_conflict = True
                     output_fn(f"  - {skill_src.name}: {status_labels[st]} ({dest})")
+        if has_conflict:
+            return 1
+        install_requested_integrations(dry_run=args.dry_run)
         return 1 if has_conflict else 0
 
     store = KnowTreeStore(data_dir)
@@ -1679,6 +1956,7 @@ def run_onboarding(
     elif args.resume:
         if store.is_initialized():
             output_fn(f"数据目录 {data_dir} 已完成初始化，无未完成断点，无需续传。")
+            install_requested_integrations(dry_run=args.dry_run)
             return 0
         output_fn(
             f"未检测到未完成的断点文件（{checkpoint_path(data_dir)}），请去掉 `--resume` 运行完整初始化。"
@@ -1735,6 +2013,8 @@ def run_onboarding(
         if not should_init_data:
             if not args.dry_run:
                 _print_env_hint(which_fn, output_fn)
+            if not has_conflict:
+                install_requested_integrations(dry_run=args.dry_run)
             return 1 if has_conflict else 0
 
         try:
@@ -1819,6 +2099,8 @@ def run_onboarding(
             )
         if state.get("export_viz"):
             output_fn(f"  - 将导出可视化看板：{state['export_viz']}")
+        if not has_conflict:
+            install_requested_integrations(dry_run=True)
         return 1 if has_conflict else 0
 
     save_checkpoint(data_dir, state)
@@ -1995,5 +2277,7 @@ def run_onboarding(
             except ValueError:
                 pass
 
+    if not has_conflict:
+        install_requested_integrations(dry_run=False)
     _print_env_hint(which_fn, output_fn)
     return 1 if has_conflict else 0

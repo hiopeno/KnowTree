@@ -8,6 +8,8 @@ AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯�
 - **原子存储、防漂移与并发锁（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、跨进程 `flock` 写锁、中英文标点容错路径匹配、L3 官方模块防漂移保护（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 显式放行）、未实测 L4 骨架干净升格与已实测 `<L4>/基础概念` 无损保留，以及忠实官方目录优先的大纲校验导入。
 - **三层渐进式披露 CLI 与遗忘曲线解锁追踪（`cli.py` / `review.py`）**：覆盖 `init` / `summary`（L0 课程级精简概览）/ `get`（课程级默认返回 L3 目录，`--full` 展开全树）/ `search` / `update` / `set` / `add-course` / `import-course` / `review`（专职追踪遗忘曲线到期可突破 `+10` 上限的节点）/ `history` / `export-viz`。
 - **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出与 `.init_state.json` 断点续传。
+- **通用概念收件箱与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；无专业课程归属的 REPL、POSIX 信号等概念可写入按需创建的 `通用工程基础`，不污染当前专业课。
+- **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 summary/get/search/update/set/review/history 七个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
 - **零依赖静态可视化看板与运维脚本（`viz.py` / `scripts/`）**：一键导出并打开本地单页交互看板，配套一体化初始化（支持断点续传）、清理与 Skill 卸载脚本。
 
 > **内置精简默认课程**：冷启动默认包含 **`线性代数`**（7 模块 / 40 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，8 模块 / 48 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 69 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 22 模块 / 88 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/curriculum/` 并经 `knowtree import-course` 导入。
@@ -100,7 +102,7 @@ knowtree init                                                          # 交互�
 knowtree summary --json --compact                                      # L0 常驻课程级超精简概览
 knowtree get "CS336" --json                                            # L1 课程 L3 模块目录（加 --full 展开全树）
 knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json            # L2 按需展开目标模块子树
-knowtree search "FlashAttention" --json                                # 跨课程模糊检索
+knowtree search "上下文压缩" "compaction" "context compact" --json     # 多关键词 OR 跨课程检索
 knowtree update --path "..." --signal applied --json                   # 确定性更新与回显（L3 防漂移，--allow-new-module 显式扩模块）
 knowtree set --path "..." --value 60 --json                            # 人工纠偏
 knowtree add-course --name "CS336" --rating 0                          # 一键加入内置自选课（默认 ebbinghaus 遗忘曲线模式）
@@ -111,7 +113,10 @@ knowtree export-viz --output dashboard.html                            # 导出�
 python3 scripts/open_dashboard.py                                      # 一键重新生成并自动在浏览器打开可视化知识树看板
 python3 scripts/clean_local_data.py --dry-run                          # 预览/清理本地加载的课程、curriculum、知识树与看板
 python3 scripts/remove_skills.py --dry-run                             # 预览/移除各 Agent 客户端中已挂载的 KnowTree Skills
+python3 scripts/init_skills.py --skip-data --install-sticky-rule # 初始化默认注册 MCP；加 --skip-mcp 可跳过
 ```
+
+初始化会按 `--target` 注册对应客户端 MCP；默认 `agents` 对应 Codex，`--target all` 会注册 Codex 和 Antigravity。`--skip-mcp` 可跳过；`--skip-skills` 时需显式传 `--install-mcp` 才修改全局配置。`knowtree-mcp` 使用 stdio MCP。`scripts/init_skills.py --status` 会显示 Skills、Sticky Rules、MCP 注册和 `knowtree-mcp` 可执行文件路径；卸载时，`scripts/remove_skills.py` 默认移除对应客户端的 Sticky Rule 和 MCP 项，可分别通过 `--keep-sticky-rules` / `--keep-mcp-config` 保留。
 
 ## 5. 开发与测试
 

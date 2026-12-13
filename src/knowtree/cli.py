@@ -9,7 +9,6 @@ integers.
 from __future__ import annotations
 
 import argparse
-from datetime import date
 import json
 from pathlib import Path
 import sys
@@ -19,10 +18,6 @@ from knowtree.models import (
     CeilingMode,
     ChangeSource,
     CourseOrigin,
-    GroupNode,
-    KnowledgeNode,
-    LeafNode,
-    ModuleNode,
     NonLeafPolicy,
     ScoringConfig,
     Signal,
@@ -41,11 +36,6 @@ from knowtree.review import (
 )
 from knowtree.scoring import (
     collect_leaves,
-    compute_discipline_mastery,
-    get_mastery_label,
-    get_mastery_tier,
-    get_next_eligible_date,
-    is_ebbinghaus_cooldown_ready,
 )
 from knowtree.storage import (
     KnowTreeError,
@@ -53,8 +43,13 @@ from knowtree.storage import (
     UpdateOutcome,
 )
 from knowtree.templates import find_template
-from knowtree.utils import resolve_date, summarize_changelog
 from knowtree.viz import export_dashboard
+from knowtree.queries import (
+    build_get_payload,
+    build_history_payload,
+    build_search_payload,
+    build_summary_payload,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -170,72 +165,7 @@ def _build_summary_payload(
     compact: bool,
     today: str | None,
 ) -> dict[str, Any]:
-    config = store.load_config()
-    courses = store.list_courses()
-    disciplines = compute_discipline_mastery(courses)
-    weak_nodes = select_recent_weak_nodes(courses, limit=5)
-    review_report = build_review_report(
-        courses,
-        today=today,
-        config=config.scoring,
-    )
-    review_due: list[dict[str, Any]] = []
-    for item in review_report.items[:3]:
-        review_due.append(
-            {
-                "path": item.path,
-                "mastery": item.mastery,
-                "reason": item.reason,
-                "unlock_to": item.unlock_target_mastery,
-            }
-        )
-
-    if compact:
-        compact_courses: list[str] = []
-        for course in courses:
-            all_leaves = [
-                lf for m in course.modules for lf in collect_leaves(m.children)
-            ]
-            measured_cnt = sum(1 for lf in all_leaves if lf.is_measured)
-            total_cnt = len(all_leaves)
-            mode_tag = "*" if course.ceiling_mode == CeilingMode.EBBINGHAUS else ""
-            compact_courses.append(
-                f"{course.name}{mode_tag}:{course.computed_mastery}({measured_cnt}/{total_cnt})"
-            )
-        return {
-            "user": {
-                "edu": config.user.education,
-                "major": config.user.major,
-                "topics": config.user.focus_topics,
-            },
-            "disciplines": disciplines,
-            "courses": compact_courses,
-            "weak_nodes": weak_nodes,
-            "review_due": review_due,
-        }
-
-    course_summaries: list[dict[str, Any]] = []
-    for course in courses:
-        all_leaves = [lf for m in course.modules for lf in collect_leaves(m.children)]
-        measured_cnt = sum(1 for lf in all_leaves if lf.is_measured)
-        item_dict: dict[str, Any] = {
-            "id": course.course_id,
-            "name": course.name,
-            "mastery": course.computed_mastery,
-            "mode": course.ceiling_mode.value,
-            "module_count": len(course.modules),
-            "measured_leaf_count": measured_cnt,
-            "total_leaf_count": len(all_leaves),
-        }
-        course_summaries.append(item_dict)
-
-    return {
-        "user": config.user.to_dict(),
-        "disciplines": disciplines,
-        "courses": course_summaries,
-        "weak_nodes": weak_nodes,
-        "review_due": review_due,
-    }
+    return build_summary_payload(store, compact=compact, today=today)
 
 
 def _cmd_summary(
@@ -295,111 +225,6 @@ def _cmd_summary(
 # ---------------------------------------------------------------------------
 
 
-def _serialize_knowledge_node(
-    node: KnowledgeNode,
-    *,
-    path_prefix: str,
-    ceiling_mode: CeilingMode,
-    anchor_date: date,
-    scoring_config: ScoringConfig,
-    depth: int | None,
-) -> dict[str, Any]:
-    cur_path = f"{path_prefix}/{node.name}"
-    if isinstance(node, LeafNode):
-        return {
-            "id": node.id,
-            "name": node.name,
-            "path": cur_path,
-            "node_kind": "leaf",
-            "mastery": node.mastery,
-            "tier": get_mastery_tier(node.mastery).value,
-            "label": get_mastery_label(node.mastery),
-            "ceiling": node.ceiling,
-            "stage": node.stage,
-            "ceiling_mode": ceiling_mode.value,
-            "last_applied_date": node.last_applied_date,
-            "last_seen_at": node.last_seen_at,
-            "evidence_count": node.evidence_count,
-            "is_measured": node.is_measured,
-            "notes": list(node.notes),
-            "next_eligible_date": get_next_eligible_date(
-                node, ceiling_mode, config=scoring_config
-            ),
-            "cooldown_ready": is_ebbinghaus_cooldown_ready(
-                node, ceiling_mode, anchor_date, config=scoring_config
-            ),
-        }
-
-    group_dict: dict[str, Any] = {
-        "id": node.id,
-        "name": node.name,
-        "path": cur_path,
-        "node_kind": "group",
-        "computed_mastery": node.computed_mastery,
-        "tier": get_mastery_tier(node.computed_mastery).value,
-        "label": get_mastery_label(node.computed_mastery),
-    }
-    if depth is not None and depth <= 0:
-        group_dict["children_count"] = len(node.children)
-    else:
-        next_depth = None if depth is None else depth - 1
-        group_dict["children"] = [
-            _serialize_knowledge_node(
-                child,
-                path_prefix=cur_path,
-                ceiling_mode=ceiling_mode,
-                anchor_date=anchor_date,
-                scoring_config=scoring_config,
-                depth=next_depth,
-            )
-            for child in node.children
-        ]
-    return group_dict
-
-
-def _serialize_module(
-    module: ModuleNode,
-    *,
-    course_name: str,
-    ceiling_mode: CeilingMode,
-    anchor_date: date,
-    scoring_config: ScoringConfig,
-    depth: int | None,
-) -> dict[str, Any]:
-    mod_path = f"{course_name}/{module.name}"
-    mod_leaves = collect_leaves(module.children)
-    measured_cnt = sum(1 for lf in mod_leaves if lf.is_measured)
-    mod_dict: dict[str, Any] = {
-        "id": module.id,
-        "name": module.name,
-        "path": mod_path,
-        "node_kind": "module",
-        "prior": module.prior,
-        "computed_mastery": module.computed_mastery,
-        "tier": get_mastery_tier(module.computed_mastery).value,
-        "label": get_mastery_label(module.computed_mastery),
-        "has_measured_leaves": measured_cnt > 0,
-        "measured_leaf_count": measured_cnt,
-        "total_leaf_count": len(mod_leaves),
-    }
-    if depth is not None and depth <= 0:
-        mod_dict["children_count"] = len(module.children)
-    else:
-        next_depth = None if depth is None else depth - 1
-        mod_dict["children"] = [
-            _serialize_knowledge_node(
-                child,
-                path_prefix=mod_path,
-                ceiling_mode=ceiling_mode,
-                anchor_date=anchor_date,
-                scoring_config=scoring_config,
-                depth=next_depth,
-            )
-            for child in module.children
-        ]
-    return mod_dict
-
-
 def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
     prefix = "  " * indent
     kind = data["node_kind"]
@@ -451,74 +276,8 @@ def _cmd_get(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    if args.depth is not None and args.depth < 0:
-        raise ValueError("--depth must be >= 0")
-
-    target = store.resolve_path(args.path)
-    scoring_config = (
-        store.load_config().scoring if store.is_initialized() else ScoringConfig()
-    )
-    anchor_date = resolve_date(args.date)
-    course = target.course
-
-    if target.node_kind == "course":
-        payload: dict[str, Any] = {
-            "course_id": course.course_id,
-            "discipline": course.discipline,
-            "name": course.name,
-            "path": course.name,
-            "node_kind": "course",
-            "origin": course.origin.value,
-            "ceiling_mode": course.ceiling_mode.value,
-            "initial_rating": course.initial_rating,
-            "computed_mastery": course.computed_mastery,
-            "tier": get_mastery_tier(course.computed_mastery).value,
-            "label": get_mastery_label(course.computed_mastery),
-            "sources": list(course.sources),
-        }
-        effective_depth = (
-            None
-            if args.full
-            else (args.depth if args.depth is not None else 1)
-        )
-        if effective_depth is not None and effective_depth <= 0:
-            payload["module_count"] = len(course.modules)
-        else:
-            next_depth = None if effective_depth is None else effective_depth - 1
-            payload["modules"] = [
-                _serialize_module(
-                    m,
-                    course_name=course.name,
-                    ceiling_mode=course.ceiling_mode,
-                    anchor_date=anchor_date,
-                    scoring_config=scoring_config,
-                    depth=next_depth,
-                )
-                for m in course.modules
-            ]
-    elif target.node_kind == "module":
-        assert isinstance(target.node, ModuleNode)
-        payload = _serialize_module(
-            target.node,
-            course_name=course.name,
-            ceiling_mode=course.ceiling_mode,
-            anchor_date=anchor_date,
-            scoring_config=scoring_config,
-            depth=args.depth,
-        )
-        payload["ceiling_mode"] = course.ceiling_mode.value
-    else:
-        assert isinstance(target.node, (LeafNode, GroupNode))
-        parent_prefix = target.canonical_path.rsplit("/", 1)[0]
-        payload = _serialize_knowledge_node(
-            target.node,
-            path_prefix=parent_prefix,
-            ceiling_mode=course.ceiling_mode,
-            anchor_date=anchor_date,
-            scoring_config=scoring_config,
-            depth=args.depth,
-        )
-        payload["ceiling_mode"] = course.ceiling_mode.value
+    payload = build_get_payload(store, args.path, depth=args.depth,
+                                full=args.full, today=args.date)
 
     if args.json:
         output_fn(_dump_json(payload, compact=True))
@@ -538,27 +297,19 @@ def _cmd_search(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    hits = store.search_nodes(args.keyword, limit=args.limit)
-    results = []
-    for hit in hits:
-        item = hit.to_dict()
-        item["label"] = get_mastery_label(hit.mastery)
-        results.append(item)
-
-    payload = {
-        "keyword": args.keyword,
-        "count": len(results),
-        "results": results,
-    }
+    payload = build_search_payload(store, args.keywords, limit=args.limit)
+    results = payload["results"]
+    if len(args.keywords) == 1:
+        payload["keyword"] = args.keywords[0]
     if args.json:
         output_fn(_dump_json(payload, compact=True))
         return 0
 
     if not results:
-        output_fn(f"未找到与 {args.keyword!r} 匹配的知识点。")
+        output_fn(f"未找到与 {' / '.join(args.keywords)!r} 匹配的知识点。")
         return 0
 
-    lines = [f"检索 {args.keyword!r}（共 {len(results)} 条）："]
+    lines = [f"检索 {' / '.join(args.keywords)!r}（共 {len(results)} 条）："]
     for item in results:
         note_hint = f" | notes: {item['notes'][-1]}" if item["notes"] else ""
         lines.append(
@@ -821,25 +572,9 @@ def _cmd_history(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    course_id: str | None = None
-    if args.course:
-        course_id = store.find_course(args.course).course_id
-
-    if args.date:
-        entries = store.read_changelog(on_date=args.date, course_id=course_id)
-    else:
-        entries = store.read_changelog(
-            days=args.days,
-            today=args.today,
-            course_id=course_id,
-        )
-
-    history = summarize_changelog(entries)
-    payload = {
-        "summary": history["summary"],
-        "daily": history["daily"],
-        "entries": history["entries"],
-    }
+    payload = build_history_payload(store, days=args.days, date=args.date,
+                                    today=args.today, course=args.course)
+    entries = payload["entries"]
     if args.json:
         output_fn(_dump_json(payload, compact=True))
         return 0
@@ -862,19 +597,15 @@ def _cmd_history(
             f"净变化 {day_stat['net_delta']:+d}"
         )
         for entry in entries:
-            if entry.date != day_stat["date"]:
+            if entry.get("date") != day_stat["date"]:
                 continue
-            status_tag = (
-                f"skipped:{entry.skip_reason.value}"
-                if entry.status == UpdateStatus.SKIPPED and entry.skip_reason
-                else (entry.signal or entry.source.value)
-            )
-            redir = (
-                f" (from {entry.redirected_from})" if entry.redirected_from else ""
-            )
-            note = f" — {entry.note}" if entry.note else ""
+            status_tag = (f"skipped:{entry.get('skip_reason')}"
+                          if entry.get("status") == "skipped" and entry.get("skip_reason")
+                          else (entry.get("signal") or entry.get("source")))
+            redir = f" (from {entry.get('redirected_from')})" if entry.get("redirected_from") else ""
+            note = f" — {entry.get('note')}" if entry.get("note") else ""
             lines.append(
-                f"  - {entry.resolved_path}: {entry.before} → {entry.after} "
+                f"  - {entry.get('resolved_path')}: {entry.get('before')} → {entry.get('after')} "
                 f"({status_tag}){redir}{note}"
             )
     output_fn("\n".join(lines))
@@ -991,7 +722,7 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[shared],
         help="Fuzzy-search node names, ids, and misconception notes across courses",
     )
-    p_search.add_argument("keyword", help="Search keyword")
+    p_search.add_argument("keywords", nargs="+", help="One or more OR-matched search keywords")
     p_search.add_argument("--limit", type=_parse_int_strict, default=10, help="Max results")
     p_search.add_argument("--json", action="store_true", help="Emit JSON output")
 

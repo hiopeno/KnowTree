@@ -49,6 +49,8 @@ KnowTree/
 │   ├── curriculum_agent.py              # `agy` 调用、stream-json 实时进度流、防漂移 Prompt 与 Spec 校验
 │   ├── onboarding.py                    # 统一初始化与引导引擎（Skill 挂载、内置向导、断点续传与课程编排）
 │   ├── cli.py                           # 11 个核心子命令 CLI（三层渐进式披露）
+│   ├── queries.py                       # CLI 与 MCP 共用的 summary/get/search/history payload
+│   ├── mcp_server.py                    # stdlib MCP JSON-RPC 2.0 stdio 适配器
 │   └── viz.py                           # 零依赖纯静态单页 HTML 看板生成器
 └── tests/
     ├── test_scoring.py
@@ -64,6 +66,12 @@ KnowTree/
 ├── courses/<course_id>.json             # 每门课程独立知识树文件
 └── changelog.jsonl                      # 追加式变更日志
 ```
+
+### 2.5 伴随工作流接入层
+- `knowtree search <kw1> [kw2 ...]` 支持多关键词 OR 检索、关键词命中数排序和跨课程轮询。
+- `通用工程基础`（`general_foundations`）是懒创建的独立学科，含 4 个空 L3 分类桶；首次写入通用概念时创建，不进入其他专业课均分。
+- `knowtree-mcp` 通过标准库实现 stdio MCP，暴露 summary/get/search/update/set/review/history 七个领域工具；所有持久化仍由 `KnowTreeStore` 完成。
+- 初始化按 `--target` 注册对应 MCP（默认 `agents` 对应 Codex，`all` 包含 Codex 与 Antigravity）；`--skip-skills` 时需显式 `--install-mcp`。Sticky Rule 与 MCP 配置由 `onboarding.py` 幂等管理，卸载脚本按目标客户端移除对应项并保留其他用户配置。
 
 ### 2.2 `config.json` Schema
 ```json

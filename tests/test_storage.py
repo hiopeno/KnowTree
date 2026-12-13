@@ -34,6 +34,7 @@ from knowtree.storage import (
     AlreadyInitializedError,
     ConfigNotFoundError,
     CourseAlreadyExistsError,
+    CourseModuleNotFoundError,
     CourseNotFoundError,
     ENV_KNOWTREE_HOME,
     InvalidPathError,
@@ -947,6 +948,57 @@ class TestChangelogSearchAndEdgeCases:
 
         assert len(store.search_nodes("wakeup")) == 1
         assert store.search_nodes("虚假唤醒")[0].matched_in == "note"
+
+    def test_multi_keyword_search_ranks_joint_matches_and_spreads_courses(self, tmp_path: Path) -> None:
+        store = _init_os_store(tmp_path, os_rating=60)
+        store.add_course(
+            course_id="os_extra", discipline="工程", name="并发工程",
+            initial_rating=0, modules=[{"id": "mod", "name": "并发", "concepts": ["幂等性", "compaction"]}],
+            today="2026-12-11",
+        )
+        store.update_node("操作系统/并发与同步/上下文压缩 compaction", Signal.UNFAMILIAR,
+                          today="2026-12-11")
+        hits = store.search_nodes(["上下文压缩", "compaction"])
+        assert any(hit.course_id == "cs_os" and hit.match_count == 2 for hit in hits)
+        assert any(hit.course_id == "os_extra" for hit in hits)
+        assert store.search_nodes(["  ", "\t"]) == []
+
+    def test_general_inbox_is_lazy_and_has_only_four_empty_buckets(self, tmp_path: Path) -> None:
+        store = _init_os_store(tmp_path, os_rating=60)
+        assert "general_foundations" not in {course.course_id for course in store.list_courses()}
+        outcome = store.update_node(
+            "通用工程基础/编程语言与运行时/REPL", Signal.UNFAMILIAR,
+            today="2026-12-11",
+        )
+        assert outcome.resolved_path == "通用工程基础/编程语言与运行时/REPL"
+        inbox = store.load_course("general_foundations")
+        assert [module.id for module in inbox.modules] == [
+            "programming_and_runtime", "systems_and_networking",
+            "engineering_and_tooling", "general_concepts",
+        ]
+        assert all(len(module.children) <= 1 for module in inbox.modules)
+        assert not any("REPL" in hit.path for hit in store.search_nodes("REPL")
+                       if hit.course_id == "cs_os")
+
+    def test_failed_general_inbox_writes_leave_no_disk_artifacts(self, tmp_path: Path) -> None:
+        store = KnowTreeStore(tmp_path / "fresh")
+        with pytest.raises(CourseModuleNotFoundError):
+            store.update_node(
+                "通用工程基础/拼错模块/REPL", Signal.UNFAMILIAR,
+                today="2026-12-13",
+            )
+        assert not store.course_path("general_foundations").exists()
+        assert not store.changelog_path.exists()
+        assert not store.config_path.exists()
+
+        with pytest.raises(CourseModuleNotFoundError):
+            store.update_batch([
+                {"path": "通用工程基础/编程语言与运行时/REPL", "signal": "unfamiliar"},
+                {"path": "通用工程基础/拼错模块/另一个", "signal": "applied"},
+            ], today="2026-12-13")
+        assert not store.course_path("general_foundations").exists()
+        assert not store.changelog_path.exists()
+        assert not store.config_path.exists()
 
     def test_invalid_paths_and_missing_targets_raise_clear_errors(
         self,

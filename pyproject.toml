@@ -22,6 +22,7 @@ dev = [
 
 [project.scripts]
 knowtree = "knowtree.cli:main"
+knowtree-mcp = "knowtree.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/knowtree"]

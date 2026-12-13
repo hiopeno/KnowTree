@@ -73,6 +73,22 @@ class CourseTemplate:
     sources: tuple[str, ...] = ()
 
 
+GENERAL_FOUNDATIONS_TEMPLATE = CourseTemplate(
+    course_id="general_foundations",
+    discipline="通用基础",
+    name="通用工程基础",
+    default_origin=CourseOrigin.ADDED,
+    default_ceiling_mode=CeilingMode.EBBINGHAUS,
+    aliases=("通识收件箱", "通用基础"),
+    modules=(
+        ModuleTemplate("programming_and_runtime", "编程语言与运行时", ()),
+        ModuleTemplate("systems_and_networking", "系统、终端与网络基础", ()),
+        ModuleTemplate("engineering_and_tooling", "软件工程与开发工具", ()),
+        ModuleTemplate("general_concepts", "跨领域通用概念", ()),
+    ),
+)
+
+
 LINEAR_ALGEBRA_TEMPLATE = CourseTemplate(
     course_id="math_linear_algebra",
     discipline="数学基础",

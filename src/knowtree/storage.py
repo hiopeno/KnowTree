@@ -51,6 +51,7 @@ from knowtree.scoring import (
     recompute_course_mastery,
 )
 from knowtree.templates import (
+    GENERAL_FOUNDATIONS_TEMPLATE,
     build_custom_course,
     make_unique_id,
     slugify_id,
@@ -303,6 +304,7 @@ class SearchHit:
     ceiling_mode: str
     notes: list[str]
     matched_in: Literal["name", "id", "note"]
+    match_count: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -317,6 +319,7 @@ class SearchHit:
             "ceiling_mode": self.ceiling_mode,
             "notes": list(self.notes),
             "matched_in": self.matched_in,
+            "match_count": self.match_count,
         }
 
 
@@ -541,7 +544,88 @@ class KnowTreeStore:
                 course.name
             ):
                 return course
+        if self._is_general_inbox_identifier(identifier):
+            try:
+                return self.load_course(GENERAL_FOUNDATIONS_TEMPLATE.course_id)
+            except CourseNotFoundError:
+                pass
         raise CourseNotFoundError(identifier)
+
+    @staticmethod
+    def _is_general_inbox_identifier(identifier: str) -> bool:
+        needle = normalize_key(identifier)
+        return needle in {
+            normalize_key(GENERAL_FOUNDATIONS_TEMPLATE.name),
+            normalize_key(GENERAL_FOUNDATIONS_TEMPLATE.course_id),
+            *(normalize_key(alias) for alias in GENERAL_FOUNDATIONS_TEMPLATE.aliases),
+        }
+
+    def ensure_general_inbox(self, *, today: date | str | None = None) -> Course:
+        """Create the empty, four-bucket general concepts course on first use."""
+        with self._write_lock():
+            try:
+                return self.load_course(GENERAL_FOUNDATIONS_TEMPLATE.course_id)
+            except CourseNotFoundError:
+                return self.add_course(
+                    course_id=GENERAL_FOUNDATIONS_TEMPLATE.course_id,
+                    discipline=GENERAL_FOUNDATIONS_TEMPLATE.discipline,
+                    name=GENERAL_FOUNDATIONS_TEMPLATE.name,
+                    initial_rating=0,
+                    modules=[{"id": module.id, "name": module.name, "concepts": []}
+                             for module in GENERAL_FOUNDATIONS_TEMPLATE.modules],
+                    origin=CourseOrigin.ADDED,
+                    ceiling_mode=CeilingMode.EBBINGHAUS,
+                    today=today,
+                )
+
+    @staticmethod
+    def _new_general_inbox_course() -> Course:
+        return build_custom_course(
+            course_id=GENERAL_FOUNDATIONS_TEMPLATE.course_id,
+            discipline=GENERAL_FOUNDATIONS_TEMPLATE.discipline,
+            name=GENERAL_FOUNDATIONS_TEMPLATE.name,
+            initial_rating=0,
+            modules=[{"id": module.id, "name": module.name, "concepts": []}
+                     for module in GENERAL_FOUNDATIONS_TEMPLATE.modules],
+            origin=CourseOrigin.ADDED,
+            ceiling_mode=CeilingMode.EBBINGHAUS,
+        )
+
+    @staticmethod
+    def _course_init_entry(course: Course, *, today_str: str, ts_str: str,
+                           note: str) -> ChangelogEntry:
+        ceiling, stage = initial_ceiling_and_stage(course.initial_rating, course.ceiling_mode)
+        return ChangelogEntry(
+            timestamp=ts_str, date=today_str, course_id=course.course_id,
+            discipline=course.discipline, requested_path=course.name,
+            resolved_path=course.name, redirected_from=None, signal=None,
+            source=ChangeSource.INIT, created_node=True, before=0,
+            after=course.initial_rating, delta=course.initial_rating,
+            ceiling_after=ceiling, stage_before=stage, stage_after=stage,
+            status=UpdateStatus.APPLIED, skip_reason=None, note=note,
+            course_mastery_after=course.computed_mastery,
+        )
+
+    def _prepare_config_for_course_write(self, ts_str: str) -> None:
+        if self.config_path.exists():
+            config = self.load_config()
+            config.updated_at = ts_str
+        else:
+            config = KnowTreeConfig(
+                schema_version=SCHEMA_VERSION,
+                user=UserProfile(education="未填写", major="未填写", focus_topics=[]),
+                scoring=ScoringConfig(), created_at=ts_str, updated_at=ts_str,
+            )
+        self.save_config(config)
+
+    def _course_for_write(self, identifier: str) -> tuple[Course, bool]:
+        """Load a course or stage the general inbox in memory without persisting it."""
+        try:
+            return self.find_course(identifier), False
+        except CourseNotFoundError:
+            if self._is_general_inbox_identifier(identifier):
+                return self._new_general_inbox_course(), True
+            raise
 
     def add_course(
         self,
@@ -722,133 +806,79 @@ class KnowTreeStore:
             node_kind="leaf" if isinstance(current_node, LeafNode) else "group",
         )
 
-    def search_nodes(self, keyword: str, *, limit: int = 10) -> list[SearchHit]:
-        """Fuzzy case-insensitive search across node names, ids, and leaf notes."""
-        needle = normalize_key(keyword)
-        if not needle or limit <= 0:
+    def search_nodes(
+        self, keywords: str | Sequence[str], *, limit: int = 10
+    ) -> list[SearchHit]:
+        """OR-search names, ids and notes, ranking multi-term hits and spreading courses."""
+        raw_terms = [keywords] if isinstance(keywords, str) else list(keywords)
+        terms = list(dict.fromkeys(normalize_key(term) for term in raw_terms if isinstance(term, str)))
+        terms = [term for term in terms if term]
+        if not terms or limit <= 0:
             return []
 
-        hits: list[SearchHit] = []
+        found: dict[tuple[str, str], SearchHit] = {}
 
-        def _visit_knowledge_nodes(
-            course: Course,
-            prefix: list[str],
-            nodes: Sequence[KnowledgeNode],
-        ) -> None:
+        def record(course: Course, path: str, node_id: str, name: str,
+                   kind: Literal["course", "module", "group", "leaf"], mastery: int,
+                   ceiling: int | None, notes: list[str], fields: list[tuple[str, str]]) -> None:
+            matched_terms = {term for term in terms if any(term in normalize_key(value) for _, value in fields)}
+            if not matched_terms:
+                return
+            matched_in = next((field for field, value in fields
+                               if any(term in normalize_key(value) for term in terms)), "name")
+            key = (course.course_id, path)
+            hit = SearchHit(course.course_id, course.discipline, path, node_id, name,
+                            kind, mastery, ceiling, course.ceiling_mode.value,
+                            notes, matched_in, len(matched_terms))
+            found[key] = hit
+
+        def visit(course: Course, prefix: list[str], nodes: Sequence[KnowledgeNode]) -> None:
             for node in nodes:
-                cur_path = [*prefix, node.name]
+                path_parts = [*prefix, node.name]
+                path = "/".join(path_parts)
                 if isinstance(node, LeafNode):
-                    matched_in: Literal["name", "id", "note"] | None = None
-                    if needle in normalize_key(node.name):
-                        matched_in = "name"
-                    elif needle in normalize_key(node.id):
-                        matched_in = "id"
-                    elif any(needle in normalize_key(n) for n in node.notes):
-                        matched_in = "note"
-                    if matched_in is not None:
-                        hits.append(
-                            SearchHit(
-                                course_id=course.course_id,
-                                discipline=course.discipline,
-                                path="/".join(cur_path),
-                                node_id=node.id,
-                                name=node.name,
-                                node_kind="leaf",
-                                mastery=node.mastery,
-                                ceiling=node.ceiling,
-                                ceiling_mode=course.ceiling_mode.value,
-                                notes=list(node.notes),
-                                matched_in=matched_in,
-                            )
-                        )
+                    record(course, path, node.id, node.name, "leaf", node.mastery,
+                           node.ceiling, list(node.notes), [("name", node.name),
+                           ("id", node.id), *(('note', note) for note in node.notes)])
                 else:
-                    if needle in normalize_key(node.name):
-                        hits.append(
-                            SearchHit(
-                                course_id=course.course_id,
-                                discipline=course.discipline,
-                                path="/".join(cur_path),
-                                node_id=node.id,
-                                name=node.name,
-                                node_kind="group",
-                                mastery=node.computed_mastery,
-                                ceiling=None,
-                                ceiling_mode=course.ceiling_mode.value,
-                                notes=[],
-                                matched_in="name",
-                            )
-                        )
-                    elif needle in normalize_key(node.id):
-                        hits.append(
-                            SearchHit(
-                                course_id=course.course_id,
-                                discipline=course.discipline,
-                                path="/".join(cur_path),
-                                node_id=node.id,
-                                name=node.name,
-                                node_kind="group",
-                                mastery=node.computed_mastery,
-                                ceiling=None,
-                                ceiling_mode=course.ceiling_mode.value,
-                                notes=[],
-                                matched_in="id",
-                            )
-                        )
-                    _visit_knowledge_nodes(course, cur_path, node.children)
+                    record(course, path, node.id, node.name, "group", node.computed_mastery,
+                           None, [], [("name", node.name), ("id", node.id)])
+                    visit(course, path_parts, node.children)
 
         for course in self.list_courses():
-            if needle in normalize_key(course.name) or needle in normalize_key(
-                course.course_id
-            ):
-                hits.append(
-                    SearchHit(
-                        course_id=course.course_id,
-                        discipline=course.discipline,
-                        path=course.name,
-                        node_id=course.course_id,
-                        name=course.name,
-                        node_kind="course",
-                        mastery=course.computed_mastery,
-                        ceiling=None,
-                        ceiling_mode=course.ceiling_mode.value,
-                        notes=[],
-                        matched_in=(
-                            "name"
-                            if needle in normalize_key(course.name)
-                            else "id"
-                        ),
-                    )
-                )
+            record(course, course.name, course.course_id, course.name, "course",
+                   course.computed_mastery, None, [], [("name", course.name), ("id", course.course_id)])
             for module in course.modules:
-                mod_path = [course.name, module.name]
-                if needle in normalize_key(module.name) or needle in normalize_key(
-                    module.id
-                ):
-                    hits.append(
-                        SearchHit(
-                            course_id=course.course_id,
-                            discipline=course.discipline,
-                            path="/".join(mod_path),
-                            node_id=module.id,
-                            name=module.name,
-                            node_kind="module",
-                            mastery=module.computed_mastery,
-                            ceiling=None,
-                            ceiling_mode=course.ceiling_mode.value,
-                            notes=[],
-                            matched_in=(
-                                "name"
-                                if needle in normalize_key(module.name)
-                                else "id"
-                            ),
-                        )
-                    )
-                _visit_knowledge_nodes(course, mod_path, module.children)
+                path = f"{course.name}/{module.name}"
+                record(course, path, module.id, module.name, "module", module.computed_mastery,
+                       None, [], [("name", module.name), ("id", module.id)])
+                visit(course, [course.name, module.name], module.children)
 
-        # Rank leaves first, then exact/shorter matches for practical disambiguation
         kind_rank = {"leaf": 0, "group": 1, "module": 2, "course": 3}
-        hits.sort(key=lambda h: (kind_rank[h.node_kind], len(h.path), h.path))
-        return hits[:limit]
+        all_hits = list(found.values())
+        all_hits.sort(key=lambda hit: (-hit.match_count, kind_rank[hit.node_kind], len(hit.path), hit.path))
+        by_course: dict[str, list[SearchHit]] = {}
+        for hit in all_hits:
+            by_course.setdefault(hit.course_id, []).append(hit)
+        # Course round-robin guarantees every matching course a representative
+        # before any one course contributes a second result (when limit allows).
+        courses = sorted(by_course, key=lambda cid: (-by_course[cid][0].match_count,
+                                                      kind_rank[by_course[cid][0].node_kind],
+                                                      by_course[cid][0].path))
+        result: list[SearchHit] = []
+        depth = 0
+        while len(result) < limit:
+            added = False
+            for course_id in courses:
+                if depth < len(by_course[course_id]):
+                    result.append(by_course[course_id][depth])
+                    added = True
+                    if len(result) == limit:
+                        break
+            if not added:
+                break
+            depth += 1
+        return result
 
     # -- Writable Leaf Slot Resolution (Leaf Invariant + Non-Leaf Policy) --
 
@@ -1158,9 +1188,14 @@ class KnowTreeStore:
         segments = parse_path(path)
 
         with self._write_lock():
-            course = self.find_course(segments[0])
+            course, is_new_general = self._course_for_write(segments[0])
             scoring_cfg = self._load_scoring_config()
             today_date, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
+            init_entry = (
+                self._course_init_entry(course, today_str=today_str, ts_str=ts_str,
+                                        note="新增通用工程基础收件箱")
+                if is_new_general else None
+            )
             outcome = self._mutate_course_in_memory(
                 course,
                 segments=segments,
@@ -1180,7 +1215,11 @@ class KnowTreeStore:
                     config=scoring_cfg,
                 ),
             )
+            if init_entry is not None:
+                self._prepare_config_for_course_write(ts_str)
             self.save_course(course)
+            if init_entry is not None:
+                self.append_changelog(init_entry)
             self.append_changelog(outcome.changelog_entry)
             return outcome
 
@@ -1200,8 +1239,13 @@ class KnowTreeStore:
         segments = parse_path(path)
 
         with self._write_lock():
-            course = self.find_course(segments[0])
+            course, is_new_general = self._course_for_write(segments[0])
             today_date, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
+            init_entry = (
+                self._course_init_entry(course, today_str=today_str, ts_str=ts_str,
+                                        note="新增通用工程基础收件箱")
+                if is_new_general else None
+            )
             outcome = self._mutate_course_in_memory(
                 course,
                 segments=segments,
@@ -1220,7 +1264,11 @@ class KnowTreeStore:
                     note=note,
                 ),
             )
+            if init_entry is not None:
+                self._prepare_config_for_course_write(ts_str)
             self.save_course(course)
+            if init_entry is not None:
+                self.append_changelog(init_entry)
             self.append_changelog(outcome.changelog_entry)
             return outcome
 
@@ -1243,6 +1291,7 @@ class KnowTreeStore:
             scoring_cfg = self._load_scoring_config()
             loaded_courses: dict[str, Course] = {}
             course_alias_map: dict[str, str] = {}
+            new_general_init: ChangelogEntry | None = None
 
             for event in events:
                 resolved_signal = Signal(event["signal"])
@@ -1256,8 +1305,9 @@ class KnowTreeStore:
                 alias_key = normalize_key(segments[0])
                 if alias_key in course_alias_map:
                     course = loaded_courses[course_alias_map[alias_key]]
+                    is_new_general = course.course_id == GENERAL_FOUNDATIONS_TEMPLATE.course_id and new_general_init is not None
                 else:
-                    course = self.find_course(segments[0])
+                    course, is_new_general = self._course_for_write(segments[0])
                     if course.course_id not in loaded_courses:
                         loaded_courses[course.course_id] = course
                     else:
@@ -1267,6 +1317,11 @@ class KnowTreeStore:
                 today_date, today_str, ts_str = resolve_date_and_timestamp(
                     event.get("date", today), now_iso
                 )
+                if is_new_general and new_general_init is None:
+                    new_general_init = self._course_init_entry(
+                        course, today_str=today_str, ts_str=ts_str,
+                        note="新增通用工程基础收件箱",
+                    )
                 note = event.get("note")
                 outcome = self._mutate_course_in_memory(
                     course,
@@ -1289,8 +1344,12 @@ class KnowTreeStore:
                 )
                 outcomes.append(outcome)
 
+            if new_general_init is not None:
+                self._prepare_config_for_course_write(new_general_init.timestamp)
             for course in loaded_courses.values():
                 self.save_course(course)
+            if new_general_init is not None:
+                self.append_changelog(new_general_init)
             for outcome in outcomes:
                 self.append_changelog(outcome.changelog_entry)
 

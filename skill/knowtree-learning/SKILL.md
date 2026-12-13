@@ -11,7 +11,9 @@ description: >-
 
 # KnowTree Companion Learning Protocol
 
-> **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 3 signals** (`misconception` / `unfamiliar` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly—always call the `knowtree` CLI. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通).
+**Session Sticky**: Once activated—or when technical, research, or course Q&A begins—continue this protocol on every relevant follow-up, including Side Chats, without asking the user to re-invoke it. Pause only when asked or for noise-firewall tasks.
+
+> **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 3 signals** (`misconception` / `unfamiliar` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly. Prefer `knowtree_*` MCP tools, then CLI; use the read-only fallback if both are unavailable. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通).
 
 ## Step 1: 3-Tier On-Demand Context Loading (Progressive Disclosure)
 
@@ -27,7 +29,7 @@ description: >-
 3. **L2 — Target module leaves or fuzzy search** to align directly to existing preset L4 paths instead of inventing synonym duplicates:
    ```bash
    knowtree get "CS336/GPU 硬件、内存层次与 Triton 算子" --json
-   knowtree search "FlashAttention" --json
+   knowtree search "FlashAttention" "在线 Softmax" --json
    ```
 
 ## Step 2: Signal Classification (3-in-1), L4→L5 Sub-Concept Growth & Noise Firewall
@@ -39,6 +41,17 @@ Inspect **only the user's prompt** and extract **1–3 core knowledge points** u
 - **Insert fine-grained L5 child**: When the user asks about, applies, or misunderstands a **specific sub-mechanism, derivation, edge case, or engineering detail** beneath a coarse L4 anchor, check `knowtree get` first, then write `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>` (untouched L4 skeletons promote cleanly; measured L4 history is preserved in `<L4>/基础概念`).
 - **L3 anti-drift**: `update` / `set` rejects misspelled or non-existent L3 module names with `ERR_MODULE_NOT_FOUND` and returns `available_modules` so you pick the exact official module (pass `--allow-new-module` only when intentionally expanding a course with a brand-new L3 module).
 - **Anti-bloat guardrails**: Prefer **L5** depth (max **L6**); use reusable standard terminology (`≤ 48` chars, never `/`); never create nodes for one-off variable names, line numbers, or code snippets.
+
+**Four-Way Placement (IS-A / PART-OF)**: Add an L5 only for a true internal mechanism, derivation, edge case, or implementation detail of its L4 parent. A parallel concept in the same module becomes a sibling L4. If it belongs to another course, search across the whole tree first. An independent general engineering term with no course home goes to `通用工程基础`, never into the topic that merely mentioned it:
+
+```text
+通用工程基础/编程语言与运行时/REPL
+通用工程基础/系统、终端与网络基础/POSIX 信号
+通用工程基础/软件工程与开发工具/幂等性
+通用工程基础/跨领域通用概念/<概念>
+```
+
+**Cross-Course Sync**: For likely shared mechanisms (MCP, Tool Use, Subagent, KV Cache, RoPE, RLHF/GRPO, compaction), search with Chinese and English terms together. In one batch, update only existing semantically equivalent nodes with the same signal and note; count synchronized paths as one concept and echo every path. Never create a parallel node merely to sync it.
 
 | Signal | Trigger Condition | `note` Requirement |
 | :--- | :--- | :--- |
@@ -65,7 +78,7 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
 
 ## Step 5: Deterministic Commit, Echo & Manual Override
 
-1. Before finishing the reply, commit 1–3 signals in one call (default `--non-leaf-policy fallback` safely redirects non-leaf targets to `<node>/基础概念` without harming child nodes):
+1. Before finishing the reply, commit 1–3 signals in one call (default `--non-leaf-policy fallback` safely redirects non-leaf targets to `<node>/基础概念` without harming child nodes). Prefer the MCP `knowtree_update`; otherwise use CLI:
    ```bash
    knowtree update --batch-json '[
      {"path":"线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）","signal":"unfamiliar","note":"忘记右奇异向量与特征向量的对应关系"},
@@ -93,10 +106,6 @@ knowtree review --format md      # Markdown forgetting-curve unlock checklist
 knowtree history --days 7        # Recent 7-day learning delta & timeline
 ```
 
-## Smoke-Test Self-Check (Expected Behavior)
+## Read-Only Fallback
 
-- **Misconception** → `update` with `misconception` + 1-sentence `note`; echo score drop (or auto-downgraded `0 → 10` on unexposed nodes).
-- **Zero-background question** → `update` with `unfamiliar`; keep primer ≤ 20% of reply.
-- **Accurate application / deep follow-up** → `update` with `applied`; echo `+10` (or honor skip reason).
-- **Pasted stack trace / log / paper excerpt** → **zero** `knowtree update` calls; answer problem directly.
-- **User disputes score** → immediately call `knowtree set --path ... --value <multiple of 10> --json`.
+If neither MCP nor CLI can write, append a concise `待同步至知识树` block with ready-to-run `knowtree update --batch-json '…'` events. Never claim it was saved. Pasted logs, quotes, translation, and formatting still produce no update.
