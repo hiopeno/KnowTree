@@ -54,8 +54,12 @@ from knowtree.scoring import (
     recompute_course_mastery,
 )
 from knowtree.templates import (
-    OTHER_KNOWLEDGE_TEMPLATE,
+    OTHER_KNOWLEDGE_COURSE_NAMES,
+    OTHER_KNOWLEDGE_DISCIPLINE,
+    build_course_from_template,
     build_custom_course,
+    find_other_knowledge_template,
+    is_other_knowledge_course,
     validate_and_build_course_spec,
 )
 from knowtree.utils import (
@@ -107,10 +111,20 @@ class AlreadyInitializedError(KnowTreeError):
 
 class CourseNotFoundError(KnowTreeError):
     def __init__(self, identifier: str) -> None:
+        details: dict[str, Any] = {"course": identifier}
+        if normalize_key(identifier) == normalize_key(OTHER_KNOWLEDGE_DISCIPLINE):
+            categories = "、".join(OTHER_KNOWLEDGE_COURSE_NAMES)
+            message = (
+                f"Course not found: {identifier!r}. "
+                f"'{OTHER_KNOWLEDGE_DISCIPLINE}' is an L1 discipline; use one of its fixed L2 category courses directly: {categories}"
+            )
+            details["available_other_knowledge_courses"] = list(OTHER_KNOWLEDGE_COURSE_NAMES)
+        else:
+            message = f"Course not found: {identifier!r}"
         super().__init__(
-            f"Course not found: {identifier!r}",
+            message,
             code=ERR_COURSE_NOT_FOUND,
-            details={"course": identifier},
+            details=details,
         )
 
 
@@ -309,11 +323,11 @@ class ResolvedTarget:
 
 def resolve_path_in_courses(courses: Sequence[Course], path: str) -> ResolvedTarget:
     segments = parse_path(path)
-    course_alias = KnowTreeStore._is_other_knowledge_identifier(segments[0])
+    other_tpl = find_other_knowledge_template(segments[0])
     course = next(
         (item for item in courses
          if _matches_node(item.course_id, item.name, segments[0])
-         or (course_alias and item.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id)),
+         or (other_tpl is not None and item.course_id == other_tpl.course_id)),
         None,
     )
     if course is None:
@@ -511,33 +525,15 @@ class KnowTreeStore:
                 course.name
             ):
                 return course
-        if self._is_other_knowledge_identifier(identifier):
-            alias_match = next((course for course in courses
-                                if course.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id), None)
+        other_tpl = find_other_knowledge_template(identifier)
+        if other_tpl is not None:
+            alias_match = next(
+                (course for course in courses if course.course_id == other_tpl.course_id),
+                None,
+            )
             if alias_match is not None:
                 return alias_match
         raise CourseNotFoundError(identifier)
-
-    @staticmethod
-    def _is_other_knowledge_identifier(identifier: str) -> bool:
-        needle = normalize_key(identifier)
-        return needle in {
-            normalize_key(OTHER_KNOWLEDGE_TEMPLATE.name),
-            normalize_key(OTHER_KNOWLEDGE_TEMPLATE.course_id),
-            *(normalize_key(alias) for alias in OTHER_KNOWLEDGE_TEMPLATE.aliases),
-        }
-
-    @staticmethod
-    def _new_other_knowledge_course() -> Course:
-        return build_custom_course(
-            course_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
-            discipline=OTHER_KNOWLEDGE_TEMPLATE.discipline,
-            name=OTHER_KNOWLEDGE_TEMPLATE.name,
-            initial_rating=0,
-            modules=[],
-            origin=CourseOrigin.ADDED,
-            ceiling_mode=CeilingMode.EBBINGHAUS,
-        )
 
     @staticmethod
     def _course_init_entry(course: Course, *, today_str: str, ts_str: str,
@@ -567,12 +563,13 @@ class KnowTreeStore:
         self.save_config(config)
 
     def _course_for_write(self, identifier: str) -> tuple[Course, bool]:
-        """Load a course or stage Other Knowledge in memory without persisting it."""
+        """Load a course or stage one of the fixed `其他知识` L2 categories in memory."""
         try:
             return self.find_course(identifier), False
         except CourseNotFoundError:
-            if self._is_other_knowledge_identifier(identifier):
-                return self._new_other_knowledge_course(), True
+            other_tpl = find_other_knowledge_template(identifier)
+            if other_tpl is not None:
+                return build_course_from_template(other_tpl, 0), True
             raise
 
     def add_course(
@@ -700,7 +697,7 @@ class KnowTreeStore:
             None,
         )
         effective_allow_new_module = (
-            allow_new_module or course.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id
+            allow_new_module or is_other_knowledge_course(course)
         )
         if module is None and not effective_allow_new_module:
             raise CourseModuleNotFoundError(
@@ -1034,7 +1031,7 @@ class KnowTreeStore:
             new_other_init = (
                 self._course_init_entry(
                     course, today_str=today_str, ts_str=ts_str,
-                    note="初始化其他知识兜底树",
+                    note=f"初始化其他知识大类：{course.name}",
                 )
                 if is_new_other else None
             )
@@ -1069,7 +1066,7 @@ class KnowTreeStore:
         with self._write_lock():
             loaded_courses: dict[str, Course] = {}
             course_alias_map: dict[str, str] = {}
-            new_other_init: ChangelogEntry | None = None
+            new_other_inits: dict[str, ChangelogEntry] = {}
 
             for event in events:
                 resolved_signal = Signal(event["signal"])
@@ -1090,17 +1087,18 @@ class KnowTreeStore:
                     course_alias_map[alias_key] = course.course_id
                     course_alias_map[normalize_key(course.name)] = course.course_id
                     course_alias_map[normalize_key(course.course_id)] = course.course_id
-                    if course.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
-                        for alias in OTHER_KNOWLEDGE_TEMPLATE.aliases:
+                    other_tpl = find_other_knowledge_template(course.course_id)
+                    if other_tpl is not None:
+                        for alias in other_tpl.aliases:
                             course_alias_map[normalize_key(alias)] = course.course_id
 
                 today_date, today_str, ts_str = resolve_date_and_timestamp(
                     event.get("date", today), now_iso
                 )
-                if staged_new_other and new_other_init is None:
-                    new_other_init = self._course_init_entry(
+                if staged_new_other and course.course_id not in new_other_inits:
+                    new_other_inits[course.course_id] = self._course_init_entry(
                         course, today_str=today_str, ts_str=ts_str,
-                        note="初始化其他知识兜底树",
+                        note=f"初始化其他知识大类：{course.name}",
                     )
                 note = event.get("note")
                 outcome = self._mutate_course_in_memory(
@@ -1122,12 +1120,13 @@ class KnowTreeStore:
                 )
                 outcomes.append(outcome)
 
-            if new_other_init is not None:
-                self._prepare_config_for_course_write(new_other_init.timestamp)
+            if new_other_inits:
+                last_init_ts = list(new_other_inits.values())[-1].timestamp
+                self._prepare_config_for_course_write(last_init_ts)
             for course in loaded_courses.values():
                 self.save_course(course)
-            if new_other_init is not None:
-                self.append_changelog(new_other_init)
+            for init_entry in new_other_inits.values():
+                self.append_changelog(init_entry)
             for outcome in outcomes:
                 self.append_changelog(outcome.changelog_entry)
 

@@ -196,10 +196,9 @@ def _print_interaction_preview(
                 f"  - [重置课程] {item['name']} ({item['course_id']}): "
                 f"{'，'.join(detail_parts)}（{source_label}）"
             )
-        other = report["reset_other_knowledge"]
-        if other is not None and other["changed"]:
+        for other in report["reset_other_courses"]:
             output_fn(
-                f"  - [清空兜底树] {other['name']} ({other['course_id']}): "
+                f"  - [清空其他知识大类] {other['name']} ({other['course_id']}): "
                 f"移除 {other['leaf_count']} 个交互新增叶节点并保留空树 ({other['path']})"
             )
         if report["changelog_removed"] > 0:
@@ -356,8 +355,7 @@ def _run_interactions_clean(
             continue
         result = reset_interactions(KnowTreeStore(d), spec_dirs=spec_dirs, dry_run=False)
         reset_courses_total += len(result["courses_reset"])
-        if result["reset_other_knowledge"] is not None and result["reset_other_knowledge"]["changed"]:
-            reset_other_total += 1
+        reset_other_total += len(result["reset_other_courses"])
         removed_changelog_total += int(result["changelog_removed"])
 
     removed_dashboards = remove_targets(stale_dashboards)
@@ -365,7 +363,7 @@ def _run_interactions_clean(
     if reset_courses_total:
         parts.append(f"重置 {reset_courses_total} 门课程")
     if reset_other_total:
-        parts.append(f"清空 {reset_other_total} 棵其他知识兜底树")
+        parts.append(f"清空 {reset_other_total} 门其他知识大类课程")
     if removed_changelog_total:
         parts.append(f"移除 {removed_changelog_total} 条交互日志")
     if removed_dashboards:

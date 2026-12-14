@@ -60,10 +60,11 @@ from knowtree.storage import (
 )
 from knowtree.templates import (
     CourseTemplate,
-    OTHER_KNOWLEDGE_TEMPLATE,
+    OTHER_KNOWLEDGE_TEMPLATES,
     build_course_from_template,
     default_ceiling_mode,
     find_template,
+    is_other_knowledge_course,
     list_builtin_templates,
     validate_and_build_course_spec,
 )
@@ -168,17 +169,20 @@ def _make_course_plan_entry(
     }
 
 
-def _other_knowledge_entry(curriculum_dir: Path) -> dict[str, Any]:
-    return _make_course_plan_entry(
-        name=OTHER_KNOWLEDGE_TEMPLATE.name,
-        course_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
-        rating=0,
-        origin=OTHER_KNOWLEDGE_TEMPLATE.default_origin,
-        ceiling_mode=default_ceiling_mode(OTHER_KNOWLEDGE_TEMPLATE.default_origin),
-        source_kind="builtin",
-        curriculum_dir=curriculum_dir,
-        template_id=OTHER_KNOWLEDGE_TEMPLATE.course_id,
-    )
+def _other_knowledge_entries(curriculum_dir: Path) -> list[dict[str, Any]]:
+    return [
+        _make_course_plan_entry(
+            name=tpl.name,
+            course_id=tpl.course_id,
+            rating=0,
+            origin=tpl.default_origin,
+            ceiling_mode=default_ceiling_mode(tpl.default_origin),
+            source_kind="builtin",
+            curriculum_dir=curriculum_dir,
+            template_id=tpl.course_id,
+        )
+        for tpl in OTHER_KNOWLEDGE_TEMPLATES
+    ]
 
 
 def _collect_extra_spec_entries(
@@ -226,8 +230,8 @@ def _append_extra_specs_and_inbox(
 ) -> None:
     for entry in _collect_extra_spec_entries(spec_paths, curriculum_dir=curriculum_dir):
         _append_unique_entry(entries, seen_ids, entry)
-    if OTHER_KNOWLEDGE_TEMPLATE.course_id not in seen_ids:
-        _append_unique_entry(entries, seen_ids, _other_knowledge_entry(curriculum_dir))
+    for entry in _other_knowledge_entries(curriculum_dir):
+        _append_unique_entry(entries, seen_ids, entry)
 
 
 def _build_plan_from_config_file(
@@ -278,7 +282,11 @@ def _build_plan_from_config_file(
                     default_ceiling_mode(origin).value,
                 )
             )
-            source_kind = "builtin" if (use_builtin and tpl is not None) else "agent"
+            source_kind = (
+                "builtin"
+                if (tpl is not None and (use_builtin or is_other_knowledge_course(tpl)))
+                else "agent"
+            )
             entry = _make_course_plan_entry(
                 name=name,
                 course_id=item.get("course_id") or (tpl.course_id if tpl else None),
@@ -421,7 +429,7 @@ def _collect_noninteractive_plan(args: argparse.Namespace, curriculum_dir: Path,
 
     for c_name, c_rating, c_origin, c_mode in extra_courses:
         tpl = find_template(c_name)
-        if tpl is not None and tpl.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
+        if tpl is not None and is_other_knowledge_course(tpl):
             continue
         entry = _make_course_plan_entry(
             name=c_name,
@@ -530,7 +538,7 @@ def _collect_interactive_plan(args: argparse.Namespace, curriculum_dir: Path,
     for raw_c in args.courses or []:
         c_name, c_rating, c_origin, c_mode = _parse_course_arg(raw_c)
         tpl = find_template(c_name)
-        if tpl is not None and tpl.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
+        if tpl is not None and is_other_knowledge_course(tpl):
             continue
         pending_selections.append(
             (

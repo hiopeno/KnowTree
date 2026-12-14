@@ -15,7 +15,12 @@ from knowtree.scoring import collect_leaves, initial_ceiling, make_leaf, recompu
 from knowtree.storage import (
     InvalidPathError, KnowTreeStore, atomic_write_text, parse_path,
 )
-from knowtree.templates import OTHER_KNOWLEDGE_TEMPLATE, find_template, validate_and_build_course_spec
+from knowtree.templates import (
+    build_course_from_template,
+    find_other_knowledge_template,
+    is_other_knowledge_course,
+    validate_and_build_course_spec,
+)
 from knowtree.utils import normalize_key
 
 
@@ -168,7 +173,7 @@ def reset_interactions(
                     if not entry.created_paths and len(parts) >= 3:
                         created_by_course.setdefault(entry.course_id, set()).add(tuple(parts[1:]))
 
-        reset_other: dict[str, Any] | None = None
+        reset_other_courses: list[dict[str, Any]] = []
         reset_courses: list[dict[str, Any]] = []
         unchanged: list[str] = []
         if store.courses_dir.is_dir():
@@ -177,15 +182,20 @@ def reset_interactions(
                     course = Course.from_dict(json.loads(path.read_text(encoding="utf-8")))
                 except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
                     continue
-                if course.course_id == OTHER_KNOWLEDGE_TEMPLATE.course_id:
+                if is_other_knowledge_course(course):
                     leaf_count = sum(len(collect_leaves(module.children)) for module in course.modules)
-                    empty = store._new_other_knowledge_course()
+                    other_tpl = find_other_knowledge_template(course.course_id)
+                    assert other_tpl is not None
+                    empty = build_course_from_template(other_tpl, 0)
                     recompute_course_mastery(empty)
                     changed = course.to_dict() != empty.to_dict()
-                    reset_other = {"course_id": course.course_id, "name": course.name,
-                                   "path": str(path), "leaf_count": leaf_count,
-                                   "changed": changed}
                     if changed:
+                        reset_other_courses.append({
+                            "course_id": course.course_id,
+                            "name": course.name,
+                            "path": str(path),
+                            "leaf_count": leaf_count,
+                        })
                         if not dry_run:
                             store.save_course(empty)
                     else:
@@ -225,8 +235,8 @@ def reset_interactions(
                 atomic_write_text(store.changelog_path, "\n".join(e.to_json_line() for e in kept) + "\n")
             elif store.changelog_path.exists():
                 store.changelog_path.unlink()
-        changed = bool(reset_courses or (reset_other and reset_other["changed"]) or removed)
+        changed = bool(reset_courses or reset_other_courses or removed)
         return {"data_dir": str(store.data_dir), "dry_run": dry_run, "changed": changed,
                 "courses_reset": reset_courses, "courses_unchanged": unchanged,
-                "reset_other_knowledge": reset_other, "changelog_removed": removed,
+                "reset_other_courses": reset_other_courses, "changelog_removed": removed,
                 "changelog_kept": len(kept)}

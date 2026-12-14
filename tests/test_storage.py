@@ -47,9 +47,12 @@ from knowtree.storage import (
     resolve_data_dir,
 )
 from knowtree.templates import (
-    OTHER_KNOWLEDGE_TEMPLATE,
+    OTHER_KNOWLEDGE_COURSE_IDS,
+    OTHER_KNOWLEDGE_COURSE_NAMES,
+    OTHER_KNOWLEDGE_TEMPLATES,
     build_course_from_template,
     build_custom_course,
+    find_other_knowledge_template,
     find_template,
     list_builtin_templates,
     validate_and_build_course_spec,
@@ -113,7 +116,12 @@ class TestTemplatesAndCurriculumImport:
             "learn_claude_code",
             "cmu_11768_ai_agents",
         ]
-        assert len((*list_builtin_templates(), OTHER_KNOWLEDGE_TEMPLATE)) == 5
+        assert len((*list_builtin_templates(), *OTHER_KNOWLEDGE_TEMPLATES)) == 16
+        assert len(OTHER_KNOWLEDGE_TEMPLATES) == 12
+        assert OTHER_KNOWLEDGE_COURSE_NAMES == (
+            "数学", "英语", "语文", "化学", "物理", "地理",
+            "生物", "历史", "政治", "计算机", "电子", "经济",
+        )
         assert len(list_builtin_templates()) == 4
         assert sorted(len(item.modules) for item in list_builtin_templates()) == [10, 17, 17, 23]
 
@@ -998,17 +1006,26 @@ class TestChangelogSearchAndEdgeCases:
         ]
         assert all(not path.endswith("/基础概念") for path in promoted.created_paths)
 
-    def test_other_knowledge_alias_resolves_without_second_course_load(self, tmp_path: Path) -> None:
+    def test_other_knowledge_category_alias_and_l1_rejection(self, tmp_path: Path) -> None:
         store = KnowTreeStore(tmp_path / "data")
         store.initialize_cold_start(
             user=UserProfile(education="研究生", major="计算机"), courses=[],
             today="2026-12-13",
         )
-        outcome = store.update_node("其他/语言运行时/REPL", Signal.UNFAMILIAR,
+        # Writing directly to L1 "其他知识" is rejected with a hint listing all 11 L2 categories
+        with pytest.raises(CourseNotFoundError) as exc_info:
+            store.update_node("其他知识/语言运行时/REPL", Signal.UNFAMILIAR, today="2026-12-13")
+        assert exc_info.value.details["available_other_knowledge_courses"] == list(
+            OTHER_KNOWLEDGE_COURSE_NAMES
+        )
+
+        outcome = store.update_node("CS/语言运行时/REPL", Signal.UNFAMILIAR,
                                     today="2026-12-13")
-        assert outcome.course.course_id == "other_knowledge"
-        assert store.resolve_path("other/语言运行时/REPL").node.name == "REPL"
-        assert store.find_course("其他").course_id == "other_knowledge"
+        assert outcome.course.course_id == "other_cs"
+        assert outcome.course.discipline == "其他知识"
+        assert outcome.resolved_path == "计算机/语言运行时/REPL"
+        assert store.resolve_path("Computer Science/语言运行时/REPL").node.name == "REPL"
+        assert store.find_course("CS").course_id == "other_cs"
         init = next(entry for entry in store.read_changelog() if entry.source == ChangeSource.INIT)
         assert init.course_mastery_after == 0
 
@@ -1091,30 +1108,36 @@ class TestChangelogSearchAndEdgeCases:
         assert any(hit.course_id == "os_extra" for hit in hits)
         assert search_nodes(store.list_courses(), ["  ", "\t"]) == []
 
-    def test_other_knowledge_creates_l3_modules_on_demand(self, tmp_path: Path) -> None:
+    def test_other_knowledge_category_creates_l3_modules_on_demand(self, tmp_path: Path) -> None:
         store = _init_os_store(tmp_path, os_rating=60)
-        assert "other_knowledge" not in {course.course_id for course in store.list_courses()}
+        assert "other_cs" not in {course.course_id for course in store.list_courses()}
         outcome = store.update_node(
-            "其他知识/编程语言与运行时/REPL", Signal.UNFAMILIAR,
+            "计算机/编程语言与运行时/REPL", Signal.UNFAMILIAR,
             today="2026-12-11",
         )
-        assert outcome.resolved_path == "其他知识/编程语言与运行时/REPL"
-        inbox = store.load_course("other_knowledge")
+        assert outcome.resolved_path == "计算机/编程语言与运行时/REPL"
+        inbox = store.load_course("other_cs")
+        assert inbox.discipline == "其他知识"
         assert [module.name for module in inbox.modules] == ["编程语言与运行时"]
         assert inbox.modules[0].children[0].name == "REPL"
         assert not any("REPL" in hit.path for hit in search_nodes(store.list_courses(), "REPL")
                        if hit.course_id == "cs_os")
 
-    def test_update_batch_resolves_other_knowledge_aliases_once(self, tmp_path: Path) -> None:
+    def test_update_batch_handles_multiple_other_knowledge_categories_and_aliases(self, tmp_path: Path) -> None:
         store = KnowTreeStore(tmp_path / "data")
         outcomes = store.update_batch([
-            {"path": "其他知识/运行时/REPL", "signal": "unfamiliar"},
-            {"path": "其他/网络基础/POSIX 信号", "signal": "applied"},
+            {"path": "计算机/运行时/REPL", "signal": "unfamiliar"},
+            {"path": "CS/网络基础/POSIX 信号", "signal": "applied"},
+            {"path": "数学/概率论/贝叶斯定理", "signal": "unfamiliar"},
         ], today="2026-12-13")
-        assert len(outcomes) == 2
-        other = store.load_course("other_knowledge")
-        assert [module.name for module in other.modules] == ["运行时", "网络基础"]
-        assert sum(e.course_id == "other_knowledge" and e.source == ChangeSource.INIT
+        assert len(outcomes) == 3
+        cs_course = store.load_course("other_cs")
+        math_course = store.load_course("other_math")
+        assert [module.name for module in cs_course.modules] == ["运行时", "网络基础"]
+        assert [module.name for module in math_course.modules] == ["概率论"]
+        assert sum(e.course_id == "other_cs" and e.source == ChangeSource.INIT
+                   for e in store.read_changelog()) == 1
+        assert sum(e.course_id == "other_math" and e.source == ChangeSource.INIT
                    for e in store.read_changelog()) == 1
 
     def test_nested_basic_concepts_group_is_rejected_as_corrupt_tree(self, tmp_path: Path) -> None:
@@ -1138,10 +1161,10 @@ class TestChangelogSearchAndEdgeCases:
         store = KnowTreeStore(tmp_path / "fresh")
         with pytest.raises(CourseNotFoundError):
             store.update_batch([
-                {"path": "其他知识/编程语言与运行时/REPL", "signal": "unfamiliar"},
+                {"path": "计算机/编程语言与运行时/REPL", "signal": "unfamiliar"},
                 {"path": "不存在的课程/模块/另一个", "signal": "applied"},
             ], today="2026-12-13")
-        assert not store.course_path("other_knowledge").exists()
+        assert not store.course_path("other_cs").exists()
         assert not store.changelog_path.exists()
         assert not store.config_path.exists()
 
@@ -1270,7 +1293,7 @@ class TestChangelogSearchAndEdgeCases:
         )
         store.set_node("基础数学/矩阵/特征值", 90, today="2026-12-11")
         store.update_node(
-            "其他知识/编程语言与运行时/REPL",
+            "计算机/编程语言与运行时/REPL",
             Signal.UNFAMILIAR,
             today="2026-12-11",
         )
@@ -1282,16 +1305,16 @@ class TestChangelogSearchAndEdgeCases:
             "course_spec", "course_plain", "course_empty_module"
         }
         assert dry["courses_unchanged"] == ["干净课程"]
-        assert dry["reset_other_knowledge"]["course_id"] == "other_knowledge"
+        assert [c["course_id"] for c in dry["reset_other_courses"]] == ["other_cs"]
         assert dry["changelog_kept"] == 5
         assert dry["changelog_removed"] >= 8
-        assert store.course_path("other_knowledge").exists()
+        assert store.course_path("other_cs").exists()
 
         # Execute actual reset
         done = reset_interactions(store, spec_dirs=[spec_dir], dry_run=False)
         assert done["changed"] is True
-        assert store.course_path("other_knowledge").exists()
-        assert store.load_course("other_knowledge").modules == []
+        assert store.course_path("other_cs").exists()
+        assert store.load_course("other_cs").modules == []
         assert store.load_config().user.major == "计算机"
 
         # Course 1 (spec restore): back to 1 module, 2 pristine leaves, mastery=0
@@ -1315,11 +1338,11 @@ class TestChangelogSearchAndEdgeCases:
         assert [module.name for module in empty_module_course.modules] == ["初始空模块"]
         assert empty_module_course.modules[0].children == []
 
-        # Changelog keeps only original INIT entries, including Other Knowledge.
+        # Changelog keeps only original INIT entries, including Other Knowledge category.
         entries = store.read_changelog()
         assert len(entries) == 5
         assert all(e.source == ChangeSource.INIT for e in entries)
-        assert sum(e.course_id == "other_knowledge" for e in entries) == 1
+        assert sum(e.course_id == "other_cs" for e in entries) == 1
 
         # Running reset again is an idempotent no-op
         second = reset_interactions(store, spec_dirs=[spec_dir], dry_run=True)

@@ -57,15 +57,62 @@ class CourseTemplate:
     order: int = 0
 
 
-OTHER_KNOWLEDGE_TEMPLATE = CourseTemplate(
-    course_id="other_knowledge",
-    discipline="其他知识",
-    name="其他知识",
-    default_origin=CourseOrigin.ADDED,
-    default_ceiling_mode=CeilingMode.EBBINGHAUS,
-    aliases=("其他", "other"),
-    modules=(),
+OTHER_KNOWLEDGE_DISCIPLINE: str = "其他知识"
+
+_OTHER_KNOWLEDGE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("other_math", "数学", ("Mathematics", "Math")),
+    ("other_english", "英语", ("English",)),
+    ("other_chinese", "语文", ("Chinese",)),
+    ("other_chemistry", "化学", ("Chemistry",)),
+    ("other_physics", "物理", ("Physics",)),
+    ("other_geography", "地理", ("Geography",)),
+    ("other_biology", "生物", ("Biology",)),
+    ("other_history", "历史", ("History",)),
+    ("other_politics", "政治", ("Politics",)),
+    ("other_cs", "计算机", ("Computer Science", "CS")),
+    ("other_electronics", "电子", ("Electronics",)),
+    ("other_economics", "经济", ("Economics", "Econ")),
 )
+
+OTHER_KNOWLEDGE_TEMPLATES: tuple[CourseTemplate, ...] = tuple(
+    CourseTemplate(
+        course_id=course_id,
+        discipline=OTHER_KNOWLEDGE_DISCIPLINE,
+        name=name,
+        default_origin=CourseOrigin.ADDED,
+        default_ceiling_mode=CeilingMode.EBBINGHAUS,
+        aliases=aliases,
+        modules=(),
+        order=idx,
+    )
+    for idx, (course_id, name, aliases) in enumerate(_OTHER_KNOWLEDGE_SPECS, start=1)
+)
+OTHER_KNOWLEDGE_COURSE_IDS: frozenset[str] = frozenset(
+    tpl.course_id for tpl in OTHER_KNOWLEDGE_TEMPLATES
+)
+OTHER_KNOWLEDGE_COURSE_NAMES: tuple[str, ...] = tuple(
+    tpl.name for tpl in OTHER_KNOWLEDGE_TEMPLATES
+)
+
+
+def is_other_knowledge_course(course: Course | CourseTemplate | str) -> bool:
+    """Return True if `course` (or its course_id) is one of the fixed `其他知识` L2 categories."""
+    if isinstance(course, str):
+        return course in OTHER_KNOWLEDGE_COURSE_IDS
+    return course.course_id in OTHER_KNOWLEDGE_COURSE_IDS
+
+
+def find_other_knowledge_template(query: str) -> CourseTemplate | None:
+    """Find one of the fixed `其他知识` L2 category templates by id, name, or alias."""
+    needle = normalize_key(query)
+    if not needle:
+        return None
+    for tpl in OTHER_KNOWLEDGE_TEMPLATES:
+        if needle == normalize_key(tpl.course_id) or needle == normalize_key(tpl.name):
+            return tpl
+        if any(needle == normalize_key(alias) for alias in tpl.aliases):
+            return tpl
+    return None
 
 
 _BUILTIN_DIR = Path(__file__).resolve().parent / "builtin_curricula"
@@ -104,7 +151,7 @@ def find_template(query: str) -> CourseTemplate | None:
     needle = normalize_key(query)
     if not needle:
         return None
-    for tpl in (*list_builtin_templates(), OTHER_KNOWLEDGE_TEMPLATE):
+    for tpl in (*list_builtin_templates(), *OTHER_KNOWLEDGE_TEMPLATES):
         if needle == normalize_key(tpl.course_id) or needle == normalize_key(tpl.name):
             return tpl
         if any(needle == normalize_key(alias) for alias in tpl.aliases):

@@ -429,11 +429,18 @@ def recompute_course_mastery(course: Course) -> int:
 
 
 def compute_discipline_mastery(courses: Sequence[Course]) -> dict[str, int]:
-    """Aggregate L1 discipline mastery as arithmetic mean of L2 course masteries."""
-    grouped: dict[str, list[int]] = {}
+    """Aggregate L1 discipline mastery as arithmetic mean of L2 course masteries.
+
+    When a discipline contains both populated courses and empty fallback categories
+    (e.g. `其他知识`), empty courses are excluded so they do not dilute active scores.
+    """
+    grouped: dict[str, list[Course]] = {}
     for course in courses:
-        grouped.setdefault(course.discipline, []).append(course.computed_mastery)
-    return {
-        discipline: round_half_up_div(sum(scores), len(scores))
-        for discipline, scores in grouped.items()
-    }
+        grouped.setdefault(course.discipline, []).append(course)
+    result: dict[str, int] = {}
+    for discipline, disc_courses in grouped.items():
+        populated = [c for c in disc_courses if c.modules]
+        active = populated if populated else disc_courses
+        scores = [c.computed_mastery for c in active]
+        result[discipline] = round_half_up_div(sum(scores), len(scores))
+    return result

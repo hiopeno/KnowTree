@@ -241,6 +241,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "CS336" in cfg.user.focus_topics
     assert "Learn Claude Code" in cfg.user.focus_topics
     assert "CMU 11-768" in cfg.user.focus_topics
+    from knowtree.templates import OTHER_KNOWLEDGE_COURSE_IDS
     courses = {c.course_id: c for c in store.list_courses()}
     assert set(courses.keys()) == {
         "math_linear_algebra",
@@ -248,7 +249,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         "learn_claude_code",
         "cmu_11768_ai_agents",
         "mit_6s081",
-        "other_knowledge",
+        *OTHER_KNOWLEDGE_COURSE_IDS,
     }
     assert courses["math_linear_algebra"].origin == CourseOrigin.COLD_START
     assert courses["math_linear_algebra"].ceiling_mode == CeilingMode.FULL
@@ -261,8 +262,10 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert courses["cmu_11768_ai_agents"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["cmu_11768_ai_agents"].initial_rating == 0
     assert courses["mit_6s081"].initial_rating == 30
-    assert courses["other_knowledge"].initial_rating == 0
-    assert courses["other_knowledge"].modules == []
+    for cid in OTHER_KNOWLEDGE_COURSE_IDS:
+        assert courses[cid].discipline == "其他知识"
+        assert courses[cid].initial_rating == 0
+        assert courses[cid].modules == []
 
     # Re-running without --force-data preserves existing tree and skips existing symlinks
     out.clear()
@@ -487,10 +490,15 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         "probability_statistics.json",
     ]
 
+    from knowtree.templates import OTHER_KNOWLEDGE_COURSE_NAMES
     store = KnowTreeStore(data_dir)
     courses = {c.name: c for c in store.list_courses()}
-    assert set(courses.keys()) == {"线性代数", "CS336", "概率论与数理统计", "其他知识"}
-    assert courses["其他知识"].modules == []
+    assert set(courses.keys()) == {
+        "线性代数", "CS336", "概率论与数理统计", *OTHER_KNOWLEDGE_COURSE_NAMES,
+    }
+    for cat in OTHER_KNOWLEDGE_COURSE_NAMES:
+        assert courses[cat].discipline == "其他知识"
+        assert courses[cat].modules == []
     assert courses["线性代数"].ceiling_mode == CeilingMode.FULL
     assert courses["CS336"].ceiling_mode == CeilingMode.EBBINGHAUS
     assert courses["概率论与数理统计"].origin == CourseOrigin.COLD_START
@@ -498,16 +506,19 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
 
 
 def test_init_skills_always_creates_other_knowledge_fallback(tmp_path: Path) -> None:
+    from knowtree.templates import OTHER_KNOWLEDGE_COURSE_IDS
     data_dir = tmp_path / "data"
     home = tmp_path / "home"
     home.mkdir()
     code = onboarding.run_onboarding(
-        ["--non-interactive", "--use-builtin", "--skip-course", "其他知识",
+        ["--non-interactive", "--use-builtin", "--skip-course", "计算机",
          "--skip-skills", "--data-dir", str(data_dir)],
         home_dir=home, output_fn=lambda _: None,
     )
     assert code == 0
-    assert "other_knowledge" in {c.course_id for c in KnowTreeStore(data_dir).list_courses()}
+    assert OTHER_KNOWLEDGE_COURSE_IDS.issubset(
+        {c.course_id for c in KnowTreeStore(data_dir).list_courses()}
+    )
 
 
 def test_init_skills_rerun_skips_imported_courses_and_reuses_archive(tmp_path: Path) -> None:
@@ -576,7 +587,7 @@ def test_config_dry_run_is_read_only_and_adds_general_inbox(tmp_path: Path) -> N
         "--data-dir", str(data_dir),
     ], home_dir=home, output_fn=out.append)
     assert code == 0
-    assert "2 门课程" in "\n".join(out)
+    assert "13 门课程" in "\n".join(out)
     assert not data_dir.exists()
 
 
@@ -868,7 +879,7 @@ def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
     assert out_html.is_file()
     assert opened == [out_html.resolve()]
     joined = "\n".join(out)
-    assert "5 门课程" in joined
+    assert "16 门课程" in joined
     assert "已在默认浏览器中打开看板" in joined
 
     # 3. --no-open refreshes HTML without invoking browser
@@ -1177,7 +1188,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
         today="2026-12-11",
     )
     store.update_node(
-        "其他知识/编程语言与运行时/REPL",
+        "计算机/编程语言与运行时/REPL",
         Signal.UNFAMILIAR,
         today="2026-12-11",
     )
@@ -1194,9 +1205,9 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert code == 0
     preview_text = "\n".join(out)
     assert "归档大纲还原" in preview_text
-    assert "其他知识" in preview_text
+    assert "计算机" in preview_text
     assert "dry-run" in preview_text
-    assert store.course_path("other_knowledge").exists()
+    assert store.course_path("other_cs").exists()
     assert stale_board.exists()
 
     # 2. Interactive choice: pick '1' (interactions) then confirm 'y'
@@ -1210,8 +1221,8 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     )
     assert code == 0
     assert "交互痕迹清理完成" in "\n".join(out)
-    assert store.course_path("other_knowledge").exists()
-    assert store.load_course("other_knowledge").modules == []
+    assert store.course_path("other_cs").exists()
+    assert store.load_course("other_cs").modules == []
     assert not stale_board.exists()
     assert (fake_home_data / "config.json").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()

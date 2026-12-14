@@ -8,7 +8,7 @@ AI 时代个人动态知识图谱与伴随式学习工具（Python 3.11+，纯�
 - **原子存储、防漂移与并发锁（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、跨进程 `flock` 写锁、中英文标点容错路径匹配、L3 官方模块防漂移保护（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 显式放行）、未实测 L4 骨架干净升格与已实测 `<L4>/基础概念` 无损保留，以及忠实官方目录优先的大纲校验导入。
 - **语义路由两步检索与遗忘曲线解锁追踪（`cli.py` / `queries.py` / `review.py`）**：覆盖 `summary`（全局 L2 课程概述与 L3 模块目录）/ `get`（一次批量拉取多路径，`--full` 展开全树）/ `search`（多关键词 OR 辅助反查）/ `update` / `set` / `import-course` / `review` / `history` / `export-viz`。
 - **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出；中断后重跑会跳过已导入课程并复用有效归档大纲。
-- **通用概念兜底树与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；初始化时即存在空的 `其他知识` 树，无专业课程归属的概念可在其中按需建立 L3 模块，不污染专业课程。
+- **固定大类兜底树与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；初始化时即存在 L1 `其他知识` 下的 12 门固定空大类课程（`数学` / `英语` / `语文` / `化学` / `物理` / `地理` / `生物` / `历史` / `政治` / `计算机` / `电子` / `经济`），无专业课程归属的概念按 `<大类>/<模块>/<概念>` 动态建模块落位，不污染专业课程。
 - **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 summary/get/search/update/set/review/history 七个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
 - **零依赖静态可视化看板与运维脚本（`viz.py` / `scripts/`）**：一键导出并打开本地单页交互看板，配套一体化初始化（支持幂等续跑）、清理与 Skill 卸载脚本。
 

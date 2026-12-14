@@ -1243,7 +1243,9 @@ aside.drawer.open { transform: translateX(0); }
 
       if (!courseBlocks.length) continue;
 
-      const discCollapsed = treeState.forceExpand === false ? " collapsed" : "";
+      const discCollapsed = treeState.forceExpand === false
+        ? " collapsed"
+        : (!autoOpen && (disc.total_leaf_count || 0) === 0 ? " collapsed" : "");
       discBlocks.push(
         '<div class="disc-card' + discCollapsed + '">' +
         '<div class="node-header" data-toggle="1">' +

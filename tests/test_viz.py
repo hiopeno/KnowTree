@@ -28,7 +28,7 @@ from knowtree.models import (
 )
 from knowtree.storage import KnowTreeStore
 from knowtree.templates import (
-    OTHER_KNOWLEDGE_TEMPLATE,
+    OTHER_KNOWLEDGE_TEMPLATES,
     build_course_from_template,
     build_custom_course,
     find_template,
@@ -167,7 +167,7 @@ class TestEmptyDashboard:
         store = KnowTreeStore(tmp_path / "data")
         store.initialize_cold_start(
             user=UserProfile(education="研究生", major="计算机"),
-            courses=[build_course_from_template(OTHER_KNOWLEDGE_TEMPLATE, 0)],
+            courses=[build_course_from_template(tpl, 0) for tpl in OTHER_KNOWLEDGE_TEMPLATES],
             today="2026-12-14",
         )
         html_path, _ = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-14")
@@ -464,36 +464,39 @@ class TestLargeDatasetExport:
 
 
 def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_path: Path) -> None:
-    from knowtree.templates import build_course_from_template
-
     store = KnowTreeStore(tmp_path / "data")
     domain = build_custom_course(
         course_id="domain", discipline="领域学科", name="领域课", initial_rating=60,
         modules=[{"id": "module", "name": "领域模块", "concepts": ["领域概念"]}],
         origin=CourseOrigin.COLD_START,
     )
-    other = build_course_from_template(OTHER_KNOWLEDGE_TEMPLATE, 0)
+    others = [build_course_from_template(tpl, 0) for tpl in OTHER_KNOWLEDGE_TEMPLATES]
     store.initialize_cold_start(
         user=UserProfile(education="研究生", major="计算机"),
-        courses=[domain, other], today="2026-12-13",
+        courses=[domain, *others], today="2026-12-13",
     )
 
     summary = build_summary_payload(store, today="2026-12-13")
-    other_summary = next(c for c in summary["courses"] if c["name"] == "其他知识")
-    assert other_summary["modules"] == []
-    assert other_summary["measured"] == 0
-    assert other_summary["total"] == 0
+    other_courses = [c for c in summary["courses"] if c["discipline"] == "其他知识"]
+    assert len(other_courses) == 12
+    assert all(c["modules"] == [] and c["measured"] == 0 and c["total"] == 0 for c in other_courses)
     assert summary["disciplines"] == {"领域学科": 60, "其他知识": 0}
     assert not summary["weak_nodes"]
     assert not summary["review_due"]
+
+    # Adding a concept under one category (计算机) does not get diluted by the 10 empty siblings
+    store.update_node("计算机/数据结构与存储/键值对（Key-Value）", Signal.UNFAMILIAR, today="2026-12-13")
+    summary_after = build_summary_payload(store, today="2026-12-13")
+    assert summary_after["disciplines"] == {"领域学科": 60, "其他知识": 10}
 
     html_path, dashboard_data = export_dashboard(
         store, tmp_path / "dashboard.html", today="2026-12-13"
     )
     html = html_path.read_text(encoding="utf-8")
-    assert dashboard_data["stats"]["course_count"] == 2
-    assert dashboard_data["stats"]["average_mastery"] == 60
+    assert dashboard_data["stats"]["course_count"] == 13
+    assert dashboard_data["stats"]["average_mastery"] == 35  # (60 + 10) / 2 populated courses
     assert "其他知识" in html
+    assert "计算机" in html
     assert "暂无归入的零散知识点" in html
 
 
