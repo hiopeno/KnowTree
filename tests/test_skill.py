@@ -8,13 +8,24 @@ import re
 from typing import Any, Sequence
 
 from knowtree.cli import main
-from knowtree.models import ChangeSource, Signal, SkipReason, UpdateStatus
+from knowtree.models import ChangeSource, CourseOrigin, Signal, SkipReason, UpdateStatus, UserProfile
 from knowtree.storage import KnowTreeStore
+from knowtree.templates import build_course_from_template, find_template
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_MD = REPO_ROOT / "skill" / "knowtree-learning" / "SKILL.md"
 CURRICULUM_SKILL_MD = REPO_ROOT / "skill" / "knowtree-curriculum" / "SKILL.md"
 README_MD = REPO_ROOT / "README.md"
+
+
+def _initialize_learning_store(data_dir: Path) -> None:
+    store = KnowTreeStore(data_dir)
+    store.initialize_cold_start(
+        user=UserProfile(education="研究生一年级", major="计算机科学与技术", focus_topics=["CS336"]),
+        courses=[build_course_from_template(find_template("线性代数"), 60),
+                 build_course_from_template(find_template("CS336"), 0)],
+        today="2026-12-12",
+    )
 
 
 def _run_cli(argv: Sequence[str]) -> tuple[int, str, str]:
@@ -108,7 +119,7 @@ class TestSkillDocumentContract:
             "--allow-new-module",
             "--full",
             "knowtree set",
-            "knowtree add-course",
+            "knowtree import-course --builtin",
             "knowtree-curriculum",
             "knowtree import-course",
             "knowtree review",
@@ -173,37 +184,7 @@ class TestSkillDocumentContract:
         assert isinstance(events, list) and len(events) == 2
 
         data_dir = tmp_path / "kt"
-        cfg_file = tmp_path / "init.json"
-        cfg_file.write_text(
-            json.dumps(
-                {
-                    "user": {
-                        "education": "研究生一年级",
-                        "major": "计算机科学与技术",
-                        "focus_topics": ["CS336"],
-                    },
-                    "courses": [
-                        {"course_id": "math_linear_algebra", "rating": 60},
-                        {"course_id": "cs336_llm_scratch", "rating": 0},
-                    ],
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        code, _, err = _run_cli(
-            [
-                "init",
-                "--data-dir",
-                str(data_dir),
-                "--non-interactive",
-                "--config",
-                str(cfg_file),
-                "--date",
-                "2026-12-12",
-            ]
-        )
-        assert code == 0, err
+        _initialize_learning_store(data_dir)
 
         code, out, err = _run_cli(
             [
@@ -253,55 +234,27 @@ class TestSkillDocumentContract:
 class TestFiveDialogueSmokeScenarios:
     def _setup_workspace(self, tmp_path: Path) -> Path:
         data_dir = tmp_path / "kt_smoke"
-        cfg_file = tmp_path / "init.json"
-        cfg_file.write_text(
-            json.dumps(
-                {
-                    "user": {
-                        "education": "研究生一年级",
-                        "major": "计算机科学与技术",
-                        "focus_topics": ["CS336"],
-                    },
-                    "courses": [
-                        {"course_id": "math_linear_algebra", "rating": 60},
-                        {"course_id": "cs336_llm_scratch", "rating": 0},
-                    ],
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        code, _, err = _run_cli(
-            [
-                "init",
-                "--data-dir",
-                str(data_dir),
-                "--non-interactive",
-                "--config",
-                str(cfg_file),
-                "--date",
-                "2026-12-12",
-            ]
-        )
-        assert code == 0, err
+        _initialize_learning_store(data_dir)
         return data_dir
 
     def test_five_dialogue_smoke_scenarios(self, tmp_path: Path) -> None:
         data_dir = self._setup_workspace(tmp_path)
         store = KnowTreeStore(data_dir)
 
-        # Step 1 (Session Start): global L2+L3 catalog via compact summary
+        # Step 1 (Session Start): global L2+L3 catalog
         code, out_sum, err = _run_cli(
-            ["summary", "--data-dir", str(data_dir), "--json", "--compact"]
+            ["summary", "--data-dir", str(data_dir), "--json"]
         )
         assert code == 0, err
         sum_courses = {c["name"]: c for c in json.loads(out_sum)["courses"]}
         assert sum_courses["线性代数"]["mastery"] == 60
-        assert sum_courses["线性代数"]["measured"] == "0/40"
-        assert "奇异值分解与矩阵分解" in sum_courses["线性代数"]["modules"]
+        assert sum_courses["线性代数"]["measured"] == 0
+        assert sum_courses["线性代数"]["total"] == 60
+        assert "Ch7 奇异值分解（Singular Value Decomposition）" in [m["name"] for m in sum_courses["线性代数"]["modules"]]
         assert sum_courses["CS336"]["mastery"] == 0
-        assert sum_courses["CS336"]["measured"] == "0/48"
-        assert len(sum_courses["CS336"]["modules"]) == 8
+        assert sum_courses["CS336"]["measured"] == 0
+        assert sum_courses["CS336"]["total"] == 109
+        assert len(sum_courses["CS336"]["modules"]) == 17
 
         # Scenario (1): User exposes a clear misconception on a preset leaf
         code, out_s1, err = _run_cli(
@@ -313,7 +266,7 @@ class TestFiveDialogueSmokeScenarios:
                 json.dumps(
                     [
                         {
-                            "path": "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+                            "path": "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
                             "signal": "misconception",
                             "note": "误以为只有方阵才能做奇异值分解",
                         }
@@ -339,7 +292,7 @@ class TestFiveDialogueSmokeScenarios:
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "CS336/推理系统、评测与后训练对齐/KV Cache 显存管理与 PagedAttention",
+                "CS336/大模型推理优化（Inference）/PagedAttention 虚拟分页显存管理与前缀共享",
                 "--signal",
                 "unfamiliar",
                 "--note",
@@ -362,7 +315,7 @@ class TestFiveDialogueSmokeScenarios:
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "线性代数/特征值与特征向量/实对称矩阵与谱定理",
+                "线性代数/Ch6 特征值与特征向量（Eigenvalues and Eigenvectors）/实对称矩阵与谱定理（正交对角化）",
                 "--signal",
                 "applied",
                 "--date",
@@ -382,7 +335,7 @@ class TestFiveDialogueSmokeScenarios:
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "线性代数/特征值与特征向量/实对称矩阵与谱定理",
+                "线性代数/Ch6 特征值与特征向量（Eigenvalues and Eigenvectors）/实对称矩阵与谱定理（正交对角化）",
                 "--signal",
                 "applied",
                 "--date",
@@ -413,7 +366,7 @@ class TestFiveDialogueSmokeScenarios:
                 "--data-dir",
                 str(data_dir),
                 "--path",
-                "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+                "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
                 "--value",
                 "60",
                 "--note",
@@ -432,14 +385,14 @@ class TestFiveDialogueSmokeScenarios:
         code, out_get, err = _run_cli(
             [
                 "get",
-                "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+                "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
                 "--data-dir",
                 str(data_dir),
                 "--json",
             ]
         )
         assert code == 0, err
-        leaf_state: dict[str, Any] = json.loads(out_get)
+        leaf_state: dict[str, Any] = json.loads(out_get)["items"][0]
         assert leaf_state["mastery"] == 60
         assert leaf_state["label"] == "熟悉"
         assert leaf_state["is_measured"] is True

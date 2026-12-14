@@ -1,7 +1,7 @@
 """Command-line interface (`knowtree`) for KnowTree.
 
-Implements all 11 CLI subcommands: `init`, `summary`, `get`, `search`, `update`,
-`set`, `add-course`, `import-course`, `review`, `history`, and `export-viz`.
+Implements nine CLI subcommands: `summary`, `get`, `search`, `update`, `set`,
+`import-course`, `review`, `history`, and `export-viz`.
 All mastery inputs/outputs are strictly `0 ~ 100` integers.
 """
 
@@ -17,20 +17,12 @@ from knowtree.models import (
     CeilingMode,
     ChangeSource,
     CourseOrigin,
+    ERR_INVALID_ARGUMENT,
     NonLeafPolicy,
-    ScoringConfig,
     Signal,
     UpdateStatus,
-    UserProfile,
 )
-from knowtree.onboarding import (
-    build_courses_from_init_config,
-    run_builtin_init_wizard,
-)
-from knowtree.review import (
-    build_store_review_report,
-    format_review_markdown,
-)
+from knowtree.review import build_store_review_report
 from knowtree.scoring import (
     collect_leaves,
 )
@@ -39,10 +31,9 @@ from knowtree.storage import (
     KnowTreeStore,
     UpdateOutcome,
 )
-from knowtree.templates import find_template
-from knowtree.viz import export_dashboard
+from knowtree.templates import build_course_from_template, find_template
+from knowtree.viz import export_dashboard, open_in_browser
 from knowtree.queries import (
-    build_batch_get_payload,
     build_get_payload,
     build_history_payload,
     build_search_payload,
@@ -55,20 +46,8 @@ from knowtree.queries import (
 # ---------------------------------------------------------------------------
 
 
-def _dump_json(payload: Any, *, compact: bool = False) -> str:
-    if compact:
-        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    return json.dumps(payload, ensure_ascii=False, indent=2)
-
-
-def _split_csv_items(raw_items: Sequence[str] | None) -> list[str]:
-    result: list[str] = []
-    for raw in raw_items or ():
-        for part in raw.replace("，", ",").split(","):
-            cleaned = part.strip()
-            if cleaned:
-                result.append(cleaned)
-    return result
+def _dump_json(payload: Any) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def _parse_int_strict(raw: str) -> int:
@@ -76,80 +55,6 @@ def _parse_int_strict(raw: str) -> int:
         return int(raw)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(f"expected integer, got {raw!r}") from exc
-
-
-# ---------------------------------------------------------------------------
-# Subcommand 1: `init`
-# ---------------------------------------------------------------------------
-
-
-def _cmd_init(
-    args: argparse.Namespace,
-    store: KnowTreeStore,
-    *,
-    input_fn: Callable[[str], str],
-    output_fn: Callable[[str], None],
-) -> int:
-    if args.non_interactive:
-        if not args.config:
-            raise ValueError("--non-interactive requires --config <file>")
-        cfg_path = Path(args.config).expanduser()
-        if not cfg_path.exists():
-            raise ValueError(f"Init config file not found: {cfg_path}")
-        raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        user = UserProfile.from_dict(raw_cfg["user"])
-        scoring = (
-            ScoringConfig.from_dict(raw_cfg["scoring"])
-            if "scoring" in raw_cfg
-            else ScoringConfig()
-        )
-        courses = build_courses_from_init_config(raw_cfg)
-        config = store.initialize_cold_start(
-            user=user,
-            courses=courses,
-            scoring=scoring,
-            force=args.force,
-            today=args.date,
-        )
-    else:
-        user, courses = run_builtin_init_wizard(
-            store,
-            force=args.force,
-            today=args.date,
-            input_fn=input_fn,
-            output_fn=output_fn,
-        )
-        config = store.load_config()
-
-    payload = {
-        "ok": True,
-        "data_dir": str(store.data_dir),
-        "user": config.user.to_dict(),
-        "course_count": len(courses),
-        "courses": [
-            {
-                "course_id": c.course_id,
-                "discipline": c.discipline,
-                "name": c.name,
-                "origin": c.origin.value,
-                "ceiling_mode": c.ceiling_mode.value,
-                "initial_rating": c.initial_rating,
-                "computed_mastery": c.computed_mastery,
-                "module_count": len(c.modules),
-            }
-            for c in courses
-        ],
-    }
-    if args.json:
-        output_fn(_dump_json(payload))
-    else:
-        full_cnt = sum(1 for c in courses if c.ceiling_mode == CeilingMode.FULL)
-        ebb_cnt = len(courses) - full_cnt
-        output_fn(
-            f"\n初始化完成：已生成 {len(courses)} 门课程（冷启动 full {full_cnt} 门｜遗忘曲线 ebbinghaus {ebb_cnt} 门），"
-            f"存储目录：{store.data_dir}"
-        )
-    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -164,41 +69,30 @@ def _cmd_summary(
     output_fn: Callable[[str], None],
 ) -> int:
     payload = build_summary_payload(
-        store,
-        compact=args.compact,
-        include_modules=args.include_modules,
-        today=args.date,
+        store, today=args.date,
     )
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        output_fn(_dump_json(payload))
         return 0
 
     user = payload["user"]
-    edu = user.get("education") or user.get("edu", "")
+    edu = user.get("education", "")
     major = user.get("major", "")
-    topics = user.get("focus_topics") or user.get("topics") or []
+    topics = user.get("focus_topics") or []
     lines = [
         f"用户画像：{edu} · {major}" + (f" · 主攻：{' / '.join(topics)}" if topics else ""),
         "学科总览："
         + "｜".join(f"{disc} {score}" for disc, score in payload["disciplines"].items()),
     ]
-    if args.compact:
-        lines.append("课程概览：")
-        for c in payload["courses"]:
-            mode_tag = "*" if c["mode"] == "ebbinghaus" else ""
-            lines.append(f"  - {c['name']}{mode_tag}:{c['mastery']}({c['measured']})")
-            if c.get("modules"):
-                lines.append("    模块：" + "｜".join(c["modules"]))
-    else:
-        lines.append("课程概览：")
-        for c in payload["courses"]:
-            mode_suffix = "(遗忘曲线)" if c["mode"] == "ebbinghaus" else ""
-            lines.append(
-                f"  - {c['name']}{mode_suffix}:{c['mastery']}"
-                f"({c['measured_leaf_count']}/{c['total_leaf_count']}叶,{c['module_count']}模块)"
-            )
-            if c.get("modules"):
-                lines.append("    模块：" + "｜".join(c["modules"]))
+    lines.append("课程概览：")
+    for course in payload["courses"]:
+        lines.append(
+            f"  - {course['name']} ({course['ceiling_mode']}): {course['mastery']} "
+            f"({course['measured']}/{course['total']}叶)"
+        )
+        for module in course["modules"]:
+            lines.append(f"    - {module['name']}: {module['mastery']} "
+                         f"({module['measured']}/{module['total']})")
 
     if payload["weak_nodes"]:
         weak_str = "；".join(
@@ -210,7 +104,7 @@ def _cmd_summary(
     if payload["review_due"]:
         due_str = "；".join(
             f"{d['path']}({d['mastery']}"
-            + (f"→{d['unlock_to']}" if "unlock_to" in d else "")
+            + (f"→{d['unlock_target_mastery']}" if "unlock_target_mastery" in d else "")
             + ")"
             for d in payload["review_due"]
         )
@@ -239,57 +133,33 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
     name = data.get("name") or str(data.get("path", "")).rsplit("/", 1)[-1]
     lines = []
     if kind == "course":
-        if "course_id" in data:
-            lines.append(
-                f"{prefix}[课程] {data['name']} ({data['course_id']}) — "
-                f"{data['computed_mastery']} ({data['label']}) | "
-                f"origin={data['origin']} | ceiling_mode={data['ceiling_mode']}"
-            )
-        else:
-            lines.append(
-                f"{prefix}[课程] {name} — {data['computed_mastery']} | "
-                f"ceiling_mode={data['ceiling_mode']}"
-            )
+        lines.append(
+            f"{prefix}[课程] {data['name']} ({data['course_id']}) — "
+            f"{data['mastery']} ({data['label']}) | "
+            f"ceiling_mode={data['ceiling_mode']}"
+        )
         for mod in data.get("modules", []):
             lines.extend(_render_get_text(mod, indent + 1))
     elif kind == "module":
-        if "has_measured_leaves" in data:
-            tag = "实测" if data["has_measured_leaves"] else "先验"
-            count_hint = (
-                f" · 共 {data['children_count']} 项，实测 {data['measured_leaf_count']}/{data['total_leaf_count']}"
-                if "children_count" in data
-                else ""
-            )
-            lines.append(
-                f"{prefix}[模块] {data['name']} — {data['computed_mastery']} "
-                f"({data['label']}, prior={data['prior']}, {tag}{count_hint})"
-            )
-        else:
-            count_hint = (
-                f", 共 {data['children_count']} 项" if "children_count" in data else ""
-            )
-            lines.append(
-                f"{prefix}[模块] {data.get('path', name)} — {data['computed_mastery']} "
-                f"(ceiling_mode={data['ceiling_mode']}, 实测 {data['measured']}{count_hint})"
-            )
+        count_hint = f", 共 {data['children_count']} 项" if "children_count" in data else ""
+        lines.append(f"{prefix}[模块] {name} — {data['mastery']} "
+                     f"({data['label']}, 实测 {data['measured']}/{data['total']}{count_hint})")
         for child in data.get("children", []):
             lines.extend(_render_get_text(child, indent + 1))
     elif kind == "group":
-        label_part = f" ({data['label']})" if "label" in data else ""
-        lines.append(f"{prefix}[分组] {name} — {data['computed_mastery']}{label_part}")
+        lines.append(f"{prefix}[分组] {name} — {data['mastery']} ({data['label']})")
         for child in data.get("children", []):
             lines.extend(_render_get_text(child, indent + 1))
     else:
-        extras = [f"ceiling={data['ceiling']}"]
+        extras = [f"ceiling={data.get('ceiling', 100)}"]
         if "stage" in data:
             extras.append(f"stage={data['stage']}")
         if data.get("next_eligible_date"):
             extras.append(f"next_eligible={data['next_eligible_date']}")
         if data.get("cooldown_ready"):
             extras.append("可解锁+10")
-        label_part = f"{data['label']}; " if "label" in data else ""
         lines.append(
-            f"{prefix}- {name} — {data['mastery']} ({label_part}{', '.join(extras)})"
+            f"{prefix}- {name} — {data['mastery']} ({data['label']}; {', '.join(extras)})"
         )
         for note in data.get("notes", []):
             lines.append(f"{prefix}    note: {note}")
@@ -302,28 +172,11 @@ def _cmd_get(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    if len(args.paths) == 1:
-        payload = build_get_payload(
-            store,
-            args.paths[0],
-            depth=args.depth,
-            full=args.full,
-            compact=args.compact,
-            today=args.date,
-        )
-    else:
-        effective_compact = True if args.compact else (not args.full)
-        payload = build_batch_get_payload(
-            store,
-            args.paths,
-            depth=args.depth,
-            full=args.full,
-            compact=effective_compact,
-            today=args.date,
-        )
+    payload = build_get_payload(store, args.paths, depth=args.depth,
+                                full=args.full, today=args.date)
 
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        output_fn(_dump_json(payload))
     else:
         output_fn("\n".join(_render_get_text(payload)))
     return 0
@@ -343,7 +196,7 @@ def _cmd_search(
     payload = build_search_payload(store, args.keywords, limit=args.limit)
     results = payload["results"]
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        output_fn(_dump_json(payload))
         return 0
 
     if not results:
@@ -393,15 +246,13 @@ def _load_batch_events(raw_batch: str) -> list[dict[str, Any]]:
         text = Path(text[1:]).expanduser().read_text(encoding="utf-8")
     parsed = json.loads(text)
     if isinstance(parsed, dict):
-        return [parsed]
+        parsed = [parsed]
     if isinstance(parsed, list):
         for item in parsed:
             if not isinstance(item, dict):
                 raise ValueError("Each item in --batch-json must be a JSON object")
-            if "path" not in item or "signal" not in item:
-                raise ValueError(
-                    f"Each batch item requires 'path' and 'signal', got {item!r}"
-                )
+            if not isinstance(item.get("path"), str) or item.get("signal") not in {s.value for s in Signal}:
+                raise ValueError("Each batch item requires a string path and valid signal")
         return parsed
     raise ValueError("--batch-json must decode to a JSON array or object")
 
@@ -447,7 +298,7 @@ def _cmd_update(
         "updates": [o.to_dict() for o in outcomes],
     }
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        output_fn(_dump_json(payload))
     else:
         summary_line = "｜".join(_format_outcome_echo(o) for o in outcomes)
         output_fn(f"知识图谱更新：{summary_line}")
@@ -473,67 +324,9 @@ def _cmd_set(
         "update": outcome.to_dict(),
     }
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        output_fn(_dump_json(payload))
     else:
         output_fn(f"知识图谱更新：{_format_outcome_echo(outcome)}")
-    return 0
-
-
-# ---------------------------------------------------------------------------
-# Subcommand 7: `add-course`
-# ---------------------------------------------------------------------------
-
-
-def _cmd_add_course(
-    args: argparse.Namespace,
-    store: KnowTreeStore,
-    *,
-    output_fn: Callable[[str], None],
-) -> int:
-    modules: list[str | tuple[str, str] | dict[str, Any]] = list(
-        _split_csv_items(args.modules)
-    )
-    tpl = find_template(args.name)
-    sources: tuple[str, ...] = ()
-    discipline = args.discipline
-    course_id = args.course_id
-
-    if not modules and tpl is not None:
-        modules = [
-            {"id": m.id, "name": m.name, "concepts": list(m.concepts)}
-            for m in tpl.modules
-        ]
-        sources = tpl.sources
-        if not discipline:
-            discipline = tpl.discipline
-        if not course_id:
-            course_id = tpl.course_id
-    elif not discipline:
-        raise ValueError("--discipline is required when adding a non-template course")
-
-    course = store.add_course(
-        discipline=discipline,
-        name=tpl.name if (tpl is not None and not args.modules) else args.name,
-        initial_rating=args.rating,
-        modules=modules,
-        course_id=course_id,
-        ceiling_mode=CeilingMode(args.ceiling_mode),
-        sources=sources,
-        today=args.date,
-    )
-    payload = {
-        "ok": True,
-        "course": course.to_dict(),
-    }
-    if args.json:
-        output_fn(_dump_json(payload, compact=True))
-    else:
-        leaf_cnt = sum(len(collect_leaves(m.children)) for m in course.modules)
-        output_fn(
-            f"已新增课程：{course.name} ({course.course_id})｜学科：{course.discipline}｜"
-            f"初始分：{course.initial_rating}｜上限模式：{course.ceiling_mode.value}｜"
-            f"模块数：{len(course.modules)}｜预设知识点：{leaf_cnt}"
-        )
     return 0
 
 
@@ -543,23 +336,31 @@ def _cmd_import_course(
     *,
     output_fn: Callable[[str], None],
 ) -> int:
-    if args.spec == "-":
-        raw_text = sys.stdin.read()
+    if args.builtin:
+        template = find_template(args.builtin)
+        if template is None:
+            raise ValueError(f"Unknown built-in course: {args.builtin!r}")
+        course = build_course_from_template(
+            template, args.rating if args.rating is not None else 0, origin=args.origin,
+            ceiling_mode=args.ceiling_mode,
+        )
+        course = store.persist_course(
+            course, force=args.force, today=args.date, now_iso=None,
+            note="导入内置课程大纲",
+        )
     else:
-        spec_path = Path(args.spec).expanduser()
-        if not spec_path.exists():
-            raise ValueError(f"Course spec file not found: {spec_path}")
-        raw_text = spec_path.read_text(encoding="utf-8")
-
-    spec = json.loads(raw_text)
-    course = store.import_course_spec(
-        spec,
-        rating_override=args.rating,
-        origin_override=args.origin,
-        ceiling_mode_override=args.ceiling_mode,
-        force=args.force,
-        today=args.date,
-    )
+        if args.spec == "-":
+            raw_text = sys.stdin.read()
+        else:
+            spec_path = Path(args.spec).expanduser()
+            if not spec_path.exists():
+                raise ValueError(f"Course spec file not found: {spec_path}")
+            raw_text = spec_path.read_text(encoding="utf-8")
+        course = store.import_course_spec(
+            json.loads(raw_text), rating_override=args.rating,
+            origin_override=args.origin, ceiling_mode_override=args.ceiling_mode,
+            force=args.force, today=args.date,
+        )
     leaf_cnt = sum(len(collect_leaves(m.children)) for m in course.modules)
     payload = {
         "ok": True,
@@ -568,7 +369,7 @@ def _cmd_import_course(
         "preset_leaf_count": leaf_cnt,
     }
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        output_fn(_dump_json(payload))
     else:
         output_fn(
             f"已导入课程大纲：{course.name} ({course.course_id})｜学科：{course.discipline}｜"
@@ -594,11 +395,22 @@ def _cmd_review(
         today=args.date,
         course_filter=args.course,
     )
-    fmt = "json" if args.json else args.format
-    if fmt == "json":
-        output_fn(_dump_json(report.to_dict(), compact=True))
+    if args.json:
+        output_fn(_dump_json(report.to_dict()))
     else:
-        output_fn(format_review_markdown(report).rstrip("\n"))
+        lines = [
+            f"# KnowTree 遗忘曲线复习与解锁清单（{report.as_of_date}）", "",
+            f"> 今日可突破上限：**{len(report.items)}** 项", "",
+        ]
+        if not report.items:
+            lines.append("今日暂无冷却到期的遗忘曲线节点，继续按节奏巩固即可！")
+        else:
+            for item in report.items:
+                note = f" — 备注：{item.notes[-1]}" if item.notes else ""
+                lines.append(f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，"
+                             f"今日巩固可解锁 `{item.unlock_target_mastery}`，"
+                             f"上次巩固 `{item.last_applied_date}`）{note}")
+        output_fn("\n".join(lines))
     return 0
 
 
@@ -614,13 +426,13 @@ def _cmd_history(
     output_fn: Callable[[str], None],
 ) -> int:
     payload = build_history_payload(store, days=args.days, date=args.date,
-                                    today=args.today, course=args.course)
-    entries = payload["entries"]
+                                    filter_date=args.filter_date, course=args.course)
+    timeline = payload["timeline"]
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        output_fn(_dump_json(payload))
         return 0
 
-    if not entries:
+    if not timeline:
         output_fn("所选时间范围内暂无知识图谱变更记录。")
         return 0
 
@@ -630,16 +442,17 @@ def _cmd_history(
         f"提分 {s['applied_gains']}｜误区 {s['misconceptions']}｜陌生 {s['unfamiliars']}｜"
         f"手动纠偏 {s['manual_sets']}｜跳过 {s['skipped']}｜净变化 {s['net_delta']:+d}）"
     ]
-    for day_stat in payload["daily"]:
-        lines.append(
-            f"\n[{day_stat['date']}] 事件 {day_stat['event_count']} | "
-            f"新增 {day_stat['created_nodes']} | 提分 {day_stat['applied_gains']} | "
-            f"误区 {day_stat['misconceptions']} | 陌生 {day_stat['unfamiliars']} | "
-            f"净变化 {day_stat['net_delta']:+d}"
-        )
-        for entry in entries:
-            if entry.get("date") != day_stat["date"]:
-                continue
+    daily_by_date = {item["date"]: item for item in payload["daily"]}
+    for day in timeline:
+        day_stat = daily_by_date.get(day["date"])
+        if day_stat is not None:
+            lines.append(
+                f"\n[{day_stat['date']}] 事件 {day_stat['event_count']} | "
+                f"新增 {day_stat['created_nodes']} | 提分 {day_stat['applied_gains']} | "
+                f"误区 {day_stat['misconceptions']} | 陌生 {day_stat['unfamiliars']} | "
+                f"净变化 {day_stat['net_delta']:+d}"
+            )
+        for entry in day["entries"]:
             status_tag = (f"skipped:{entry.get('skip_reason')}"
                           if entry.get("status") == "skipped" and entry.get("skip_reason")
                           else (entry.get("signal") or entry.get("source")))
@@ -654,7 +467,7 @@ def _cmd_history(
 
 
 # ---------------------------------------------------------------------------
-# Subcommand 10: `export-viz`
+# Subcommand 9: `export-viz`
 # ---------------------------------------------------------------------------
 
 
@@ -669,13 +482,16 @@ def _cmd_export_viz(
         output_path=args.output,
         today=args.date,
     )
+    opened = open_in_browser(out_path) if args.open else None
     payload = {
         "ok": True,
         "output": str(out_path.resolve()),
         "stats": data["stats"],
     }
     if args.json:
-        output_fn(_dump_json(payload, compact=True))
+        if args.open:
+            payload["opened"] = bool(opened)
+        output_fn(_dump_json(payload))
     else:
         s = data["stats"]
         output_fn(
@@ -693,347 +509,106 @@ def _cmd_export_viz(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument(
-        "--data-dir",
-        dest="data_dir",
-        default=argparse.SUPPRESS,
-        help="Override KnowTree data directory (default: $KNOWTREE_HOME or ~/.knowtree)",
-    )
-
     parser = argparse.ArgumentParser(
         prog="knowtree",
         description="KnowTree: personal dynamic knowledge graph and companion learning CLI",
     )
-    parser.add_argument(
-        "--data-dir",
-        dest="data_dir",
-        default=None,
-        help="Override KnowTree data directory (default: $KNOWTREE_HOME or ~/.knowtree)",
-    )
+    parser.add_argument("--data-dir", default=None,
+                        help="Override KnowTree data directory (default: KNOWTREE_HOME or ~/.knowtree)")
+    commands = parser.add_subparsers(dest="command", required=True)
 
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    def add(name: str, help_text: str, handler: Callable[..., int]) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help_text)
+        sub.add_argument("--data-dir", default=argparse.SUPPRESS)
+        sub.set_defaults(handler=handler)
+        return sub
 
-    # init
-    p_init = subparsers.add_parser(
-        "init",
-        parents=[shared],
-        help="Cold-start initialization wizard (course-level 5-tier rating only)",
-    )
-    p_init.add_argument("--non-interactive", action="store_true", help="Read setup from --config")
-    p_init.add_argument("--config", help="Path to JSON config for --non-interactive")
-    p_init.add_argument("--force", action="store_true", help="Overwrite existing data directory")
-    p_init.add_argument("--date", help="Override init date (YYYY-MM-DD)")
-    p_init.add_argument("--json", action="store_true", help="Emit JSON output")
+    summary = add("summary", "Read the global L2+L3 course catalog", _cmd_summary)
+    summary.add_argument("--json", action="store_true")
+    summary.add_argument("--date")
 
-    # summary
-    p_summary = subparsers.add_parser(
-        "summary",
-        parents=[shared],
-        help="Compact always-on L2+L3 knowledge graph catalog for semantic routing",
-    )
-    p_summary.add_argument("--json", action="store_true", help="Emit compact JSON output")
-    p_summary.add_argument("--compact", action="store_true", help="Emit ultra-compact overview")
-    p_summary.add_argument(
-        "--no-modules",
-        dest="include_modules",
-        action="store_false",
-        default=True,
-        help="Omit L3 module names from course entries",
-    )
-    p_summary.add_argument("--date", help="Reference date (YYYY-MM-DD) for review due check")
+    get = add("get", "Read one or more knowledge paths", _cmd_get)
+    get.add_argument("paths", nargs="+")
+    get.add_argument("--depth", type=_parse_int_strict)
+    get.add_argument("--full", action="store_true")
+    get.add_argument("--date")
+    get.add_argument("--json", action="store_true")
 
-    # get
-    p_get = subparsers.add_parser(
-        "get",
-        parents=[shared],
-        help="Inspect one or more course, module, group, or leaf subtrees on demand",
-    )
-    p_get.add_argument(
-        "paths",
-        nargs="+",
-        help="One or more course names/ids or slash-separated node paths",
-    )
-    p_get.add_argument(
-        "--compact",
-        action="store_true",
-        help="Emit compact L4/L5 subtree view (default for multi-path queries)",
-    )
-    p_get.add_argument(
-        "--depth",
-        type=_parse_int_strict,
-        default=None,
-        help="Max subtree depth (course queries default to 1 for L3 module TOC)",
-    )
-    p_get.add_argument(
-        "--full",
-        action="store_true",
-        help="Expand full course subtree (disables default compact mode in multi-path queries)",
-    )
-    p_get.add_argument("--date", help="Reference date (YYYY-MM-DD) for cooldown check")
-    p_get.add_argument("--json", action="store_true", help="Emit JSON output")
+    search = add("search", "Search names, IDs, and notes", _cmd_search)
+    search.add_argument("keywords", nargs="+")
+    search.add_argument("--limit", type=_parse_int_strict, default=10)
+    search.add_argument("--json", action="store_true")
 
-    # search
-    p_search = subparsers.add_parser(
-        "search",
-        parents=[shared],
-        help="Fuzzy-search node names, ids, and misconception notes across courses",
-    )
-    p_search.add_argument("keywords", nargs="+", help="One or more OR-matched search keywords")
-    p_search.add_argument("--limit", type=_parse_int_strict, default=10, help="Max results")
-    p_search.add_argument("--json", action="store_true", help="Emit JSON output")
+    update = add("update", "Apply one or more cognitive signals", _cmd_update)
+    update.add_argument("--path")
+    update.add_argument("--signal", choices=[signal.value for signal in Signal])
+    update.add_argument("--note")
+    update.add_argument("--batch-json")
+    update.add_argument("--non-leaf-policy", choices=[p.value for p in NonLeafPolicy], default="fallback")
+    update.add_argument("--allow-new-module", action="store_true")
+    update.add_argument("--date")
+    update.add_argument("--json", action="store_true")
 
-    # update
-    p_update = subparsers.add_parser(
-        "update",
-        parents=[shared],
-        help="Apply deterministic cognitive signal(s) and persist changelog",
-    )
-    p_update.add_argument("--path", help="Target slash-separated path")
-    p_update.add_argument(
-        "--signal",
-        choices=[s.value for s in Signal],
-        help="Cognitive signal: misconception | unfamiliar | applied",
-    )
-    p_update.add_argument("--note", default=None, help="Optional concise note/misconception")
-    p_update.add_argument(
-        "--batch-json",
-        dest="batch_json",
-        default=None,
-        help="JSON array of update events (or @path/to/file.json)",
-    )
-    p_update.add_argument(
-        "--non-leaf-policy",
-        dest="non_leaf_policy",
-        choices=[p.value for p in NonLeafPolicy],
-        default=NonLeafPolicy.FALLBACK.value,
-        help="Behavior when target is an existing non-leaf node (default: fallback)",
-    )
-    p_update.add_argument(
-        "--allow-new-module",
-        dest="allow_new_module",
-        action="store_true",
-        help="Allow creating a new L3 module if it does not already exist in the course",
-    )
-    p_update.add_argument("--date", default=None, help="Override event date (YYYY-MM-DD)")
-    p_update.add_argument("--json", action="store_true", help="Emit JSON output")
+    set_cmd = add("set", "Manually set a node's mastery", _cmd_set)
+    set_cmd.add_argument("--path", required=True)
+    set_cmd.add_argument("--value", required=True, type=_parse_int_strict)
+    set_cmd.add_argument("--note")
+    set_cmd.add_argument("--non-leaf-policy", choices=[p.value for p in NonLeafPolicy], default="fallback")
+    set_cmd.add_argument("--allow-new-module", action="store_true")
+    set_cmd.add_argument("--date")
+    set_cmd.add_argument("--json", action="store_true")
 
-    # set
-    p_set = subparsers.add_parser(
-        "set",
-        parents=[shared],
-        help="Manually override a node's mastery (0 ~ 100 multiple of 10)",
-    )
-    p_set.add_argument("--path", required=True, help="Target slash-separated path")
-    p_set.add_argument(
-        "--value",
-        required=True,
-        type=_parse_int_strict,
-        help="Mastery value (0 ~ 100 multiple of 10)",
-    )
-    p_set.add_argument("--note", default=None, help="Optional manual override note")
-    p_set.add_argument(
-        "--non-leaf-policy",
-        dest="non_leaf_policy",
-        choices=[p.value for p in NonLeafPolicy],
-        default=NonLeafPolicy.FALLBACK.value,
-        help="Behavior when target is an existing non-leaf node (default: fallback)",
-    )
-    p_set.add_argument(
-        "--allow-new-module",
-        dest="allow_new_module",
-        action="store_true",
-        help="Allow creating a new L3 module if it does not already exist in the course",
-    )
-    p_set.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
-    p_set.add_argument("--json", action="store_true", help="Emit JSON output")
+    imp = add("import-course", "Validate and import a curriculum spec or built-in course", _cmd_import_course)
+    source = imp.add_mutually_exclusive_group(required=True)
+    source.add_argument("--spec")
+    source.add_argument("--builtin")
+    imp.add_argument("--rating", default=None)
+    imp.add_argument("--origin", choices=[o.value for o in CourseOrigin])
+    imp.add_argument("--ceiling-mode", choices=[m.value for m in CeilingMode])
+    imp.add_argument("--force", action="store_true")
+    imp.add_argument("--date")
+    imp.add_argument("--json", action="store_true")
 
-    # add-course
-    p_add = subparsers.add_parser(
-        "add-course",
-        parents=[shared],
-        help="Add a new course or built-in elective (e.g. CS336; defaults to ceiling_mode=ebbinghaus)",
-    )
-    p_add.add_argument("--discipline", default=None, help="L1 discipline name (optional for built-in templates)")
-    p_add.add_argument("--name", required=True, help="L2 course name")
-    p_add.add_argument(
-        "--rating",
-        required=True,
-        help="5-tier initial self-assessment (0/10/30/60/90 or Chinese/English label)",
-    )
-    p_add.add_argument(
-        "--modules",
-        action="append",
-        default=None,
-        help="Comma-separated or repeated L3 module names",
-    )
-    p_add.add_argument("--course-id", dest="course_id", default=None, help="Optional custom course_id")
-    p_add.add_argument(
-        "--ceiling-mode",
-        dest="ceiling_mode",
-        choices=[m.value for m in CeilingMode],
-        default=CeilingMode.EBBINGHAUS.value,
-        help="Mastery ceiling strategy: full | ebbinghaus (default: ebbinghaus)",
-    )
-    p_add.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
-    p_add.add_argument("--json", action="store_true", help="Emit JSON output")
+    review = add("review", "List forgetting-curve review items", _cmd_review)
+    review.add_argument("--course")
+    review.add_argument("--date")
+    review.add_argument("--json", action="store_true")
 
-    # import-course
-    p_import = subparsers.add_parser(
-        "import-course",
-        parents=[shared],
-        help="Validate and import a structured course curriculum spec JSON (used by knowtree-curriculum)",
-    )
-    p_import.add_argument(
-        "--spec",
-        required=True,
-        help="Path to course spec JSON file, or '-' to read from stdin",
-    )
-    p_import.add_argument(
-        "--rating",
-        default=None,
-        help="Optional course-level 5-tier rating override (0/10/30/60/90)",
-    )
-    p_import.add_argument(
-        "--origin",
-        choices=[o.value for o in CourseOrigin],
-        default=None,
-        help="Optional origin override: cold_start | added",
-    )
-    p_import.add_argument(
-        "--ceiling-mode",
-        dest="ceiling_mode",
-        choices=[m.value for m in CeilingMode],
-        default=None,
-        help="Optional ceiling_mode override: full | ebbinghaus",
-    )
-    p_import.add_argument("--force", action="store_true", help="Overwrite if course_id already exists")
-    p_import.add_argument("--date", default=None, help="Override date (YYYY-MM-DD)")
-    p_import.add_argument("--json", action="store_true", help="Emit JSON output")
+    history = add("history", "Read daily change history", _cmd_history)
+    history.add_argument("--days", type=_parse_int_strict, default=7)
+    history.add_argument("--date", help="Reference date for the requested day range")
+    history.add_argument("--filter-date", help="Filter exactly one log date")
+    history.add_argument("--course")
+    history.add_argument("--json", action="store_true")
 
-    # review
-    p_review = subparsers.add_parser(
-        "review",
-        parents=[shared],
-        help="List forgetting-curve cooldown-ready nodes eligible to unlock the next +10 stage",
-    )
-    p_review.add_argument(
-        "--format",
-        choices=["md", "json"],
-        default="md",
-        help="Output format: md | json (default: md)",
-    )
-    p_review.add_argument("--json", action="store_true", help="Shorthand for --format json")
-    p_review.add_argument("--course", default=None, help="Optional course id or name filter")
-    p_review.add_argument("--date", default=None, help="Reference date (YYYY-MM-DD)")
-
-    # history
-    p_history = subparsers.add_parser(
-        "history",
-        parents=[shared],
-        help="Inspect daily changelog statistics and detailed change stream",
-    )
-    p_history.add_argument("--days", type=_parse_int_strict, default=7, help="Recent N days (default: 7)")
-    p_history.add_argument("--date", default=None, help="Inspect a single exact date (YYYY-MM-DD)")
-    p_history.add_argument("--today", default=None, help="Anchor date for --days (YYYY-MM-DD)")
-    p_history.add_argument("--course", default=None, help="Optional course id or name filter")
-    p_history.add_argument("--json", action="store_true", help="Emit JSON output")
-
-    # export-viz
-    p_viz = subparsers.add_parser(
-        "export-viz",
-        parents=[shared],
-        help="Export a self-contained static single-page HTML dashboard",
-    )
-    p_viz.add_argument(
-        "--output",
-        default="dashboard.html",
-        help="Output HTML path (default: dashboard.html)",
-    )
-    p_viz.add_argument("--date", default=None, help="Snapshot reference date (YYYY-MM-DD)")
-    p_viz.add_argument("--json", action="store_true", help="Emit JSON output")
-
+    viz = add("export-viz", "Export a static dashboard", _cmd_export_viz)
+    viz.add_argument("--output", default="dashboard.html")
+    viz.add_argument("--date")
+    viz.add_argument("--open", action="store_true")
+    viz.add_argument("--json", action="store_true")
     return parser
 
 
 def main(
     argv: Sequence[str] | None = None,
     *,
-    input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] | None = None,
     error_fn: Callable[[str], None] | None = None,
 ) -> int:
-    """CLI entry point returning POSIX exit code."""
     out = output_fn if output_fn is not None else print
     err = error_fn if error_fn is not None else (lambda msg: print(msg, file=sys.stderr))
-
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    want_json = bool(getattr(args, "json", False)) or (
-        getattr(args, "format", None) == "json"
-    )
     store = KnowTreeStore(args.data_dir)
-
     try:
-        cmd = args.command
-        if cmd == "init":
-            return _cmd_init(args, store, input_fn=input_fn, output_fn=out)
-        if cmd == "summary":
-            return _cmd_summary(args, store, output_fn=out)
-        if cmd == "get":
-            return _cmd_get(args, store, output_fn=out)
-        if cmd == "search":
-            return _cmd_search(args, store, output_fn=out)
-        if cmd == "update":
-            return _cmd_update(args, store, output_fn=out)
-        if cmd == "set":
-            return _cmd_set(args, store, output_fn=out)
-        if cmd == "add-course":
-            return _cmd_add_course(args, store, output_fn=out)
-        if cmd == "import-course":
-            return _cmd_import_course(args, store, output_fn=out)
-        if cmd == "review":
-            return _cmd_review(args, store, output_fn=out)
-        if cmd == "history":
-            return _cmd_history(args, store, output_fn=out)
-        if cmd == "export-viz":
-            return _cmd_export_viz(args, store, output_fn=out)
-        raise ValueError(f"Unknown command: {cmd!r}")
+        return args.handler(args, store, output_fn=out)
     except KnowTreeError as exc:
-        if want_json:
-            err(
-                _dump_json(
-                    {
-                        "ok": False,
-                        "error": {
-                            "code": exc.code,
-                            "message": str(exc),
-                            "details": exc.details,
-                        },
-                    },
-                    compact=True,
-                )
-            )
-        else:
-            err(f"Error [{exc.code}]: {exc}")
+        payload = {"ok": False, "error": {"code": exc.code, "message": str(exc), "details": exc.details}}
+        err(_dump_json(payload) if getattr(args, "json", False) else f"Error [{exc.code}]: {exc}")
         return 1
     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
-        if want_json:
-            err(
-                _dump_json(
-                    {
-                        "ok": False,
-                        "error": {
-                            "code": "ERR_INVALID_INPUT",
-                            "message": str(exc),
-                            "details": {},
-                        },
-                    },
-                    compact=True,
-                )
-            )
-        else:
-            err(f"Error [ERR_INVALID_INPUT]: {exc}")
+        payload = {"ok": False, "error": {"code": ERR_INVALID_ARGUMENT, "message": str(exc), "details": {}}}
+        err(_dump_json(payload) if getattr(args, "json", False) else f"Error [{ERR_INVALID_ARGUMENT}]: {exc}")
         return 1
 
 

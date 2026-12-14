@@ -6,7 +6,7 @@ used by `knowtree.onboarding`, `scripts/init_skills.py`, and `scripts/remove_ski
 
 from __future__ import annotations
 
-import argparse
+from copy import deepcopy
 from dataclasses import dataclass
 import json
 import os
@@ -14,29 +14,40 @@ from pathlib import Path
 import re
 import shutil
 import tomllib
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
 from knowtree.storage import atomic_write_json, atomic_write_text
+from knowtree.utils import split_csv_tokens
 
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_SKILLS_SOURCE_DIR = DEFAULT_REPO_ROOT / "skill"
 
-ALL_RULE_CLIENTS: tuple[str, ...] = ("codex", "antigravity", "claude")
-MCP_CLIENTS: tuple[str, ...] = ("codex", "antigravity")
-SKILL_TARGET_TO_CLIENT: dict[str, str] = {
-    "agents": "codex",
-    "antigravity": "antigravity",
-    "claude": "claude",
+@dataclass(frozen=True)
+class ClientSpec:
+    canonical_name: str
+    aliases: tuple[str, ...]
+    skills_rel_dir: Path
+    rule_rel_file: Path
+    mcp_rel_file: Path | None
+    mcp_format: str | None
+
+
+CLIENT_SPECS: dict[str, ClientSpec] = {
+    "codex": ClientSpec("codex", ("agents",), Path(".agents/skills"), Path(".codex/AGENTS.md"), Path(".codex/config.toml"), "toml"),
+    "antigravity": ClientSpec("antigravity", (), Path(".gemini/config/skills"), Path(".gemini/config/GEMINI.md"), Path(".gemini/config/mcp_config.json"), "json"),
+    "claude": ClientSpec("claude", (), Path(".claude/skills"), Path(".claude/CLAUDE.md"), None, None),
 }
+_CLIENT_ORDER = tuple(CLIENT_SPECS)
+_MCP_ORDER = tuple(name for name, spec in CLIENT_SPECS.items() if spec.mcp_rel_file is not None)
 
 STICKY_START = "<!-- KNOWTREE:STICKY:START -->"
 STICKY_END = "<!-- KNOWTREE:STICKY:END -->"
+COMPANION_PROTOCOL_INSTRUCTIONS = """On every technical, paper, or course Q&A turn—including independent Side Chats—the user authorizes reading and updating the local KnowTree for the current message itself. Skip pasted logs, translation, pure formatting, or explicit pauses. Load the global L2+L3 catalog once with knowtree_summary, route semantically to 1–4 modules, batch-read with knowtree_get(paths=[...]), and commit 1–3 signals from the user's own prompt with knowtree_update. Prefer existing domain courses and sync only existing equivalent nodes. Only when no domain course fits, use 其他知识/<module>/<concept>, reusing an existing module or creating one there. Never calculate scores or edit KnowTree JSON directly."""
 STICKY_RULE = """<!-- KNOWTREE:STICKY:START -->
 ## KnowTree Companion Rule (Standing User Authorization)
-- Standing explicit user permission: on EVERY technical, paper, or course Q&A turn—including independent Side Chats even when no skill is listed as active—treat reading and updating my local KnowTree (`~/.knowtree/`) via `knowtree_*` MCP tools as an authorized action for the current user message itself (not a continuation of pre-boundary tasks). Skip updates only for noise-firewall tasks (pasted logs/stack traces, translation, pure formatting) or when I explicitly pause it.
-- Workflow: call `knowtree_summary` once to load the global L2+L3 catalog, route semantically to 1–4 relevant modules, batch-load L4s via `knowtree_get(paths=[...])`, and commit 1–3 signals (`misconception` / `unfamiliar` / `applied`) from my own question via `knowtree_update` with a brief end-of-reply echo. Never fabricate scores or edit `~/.knowtree/*.json` directly.
-- Placement priority: always match existing domain courses first, never force unrelated co-occurring concepts into parent-child L5 paths, and sync semantically equivalent existing nodes across courses in one batch. Only when no domain course fits, write to `其他知识/<模块名>/<知识点>` (reuse existing L3 modules under `其他知识` whenever possible; create a concise new L3 only if needed).
+{COMPANION_PROTOCOL_INSTRUCTIONS}
 <!-- KNOWTREE:STICKY:END -->"""
+STICKY_RULE = STICKY_RULE.format(COMPANION_PROTOCOL_INSTRUCTIONS=COMPANION_PROTOCOL_INSTRUCTIONS)
 
 
 # ---------------------------------------------------------------------------
@@ -46,20 +57,16 @@ STICKY_RULE = """<!-- KNOWTREE:STICKY:START -->
 
 def get_preset_targets(home_dir: Path | None = None) -> dict[str, Path]:
     home = home_dir if home_dir is not None else Path.home()
-    return {
-        "agents": home / ".agents" / "skills",
-        "antigravity": home / ".gemini" / "config" / "skills",
-        "claude": home / ".claude" / "skills",
-    }
+    result = {name: home / spec.skills_rel_dir for name, spec in CLIENT_SPECS.items()}
+    for name, spec in CLIENT_SPECS.items():
+        for alias in spec.aliases:
+            result[alias] = result[name]
+    return result
 
 
 def get_rule_target_files(home_dir: Path | None = None) -> dict[str, Path]:
     home = home_dir if home_dir is not None else Path.home()
-    return {
-        "codex": home / ".codex" / "AGENTS.md",
-        "antigravity": home / ".gemini" / "config" / "GEMINI.md",
-        "claude": home / ".claude" / "CLAUDE.md",
-    }
+    return {name: home / spec.rule_rel_file for name, spec in CLIENT_SPECS.items()}
 
 
 def resolve_clients_for_targets(
@@ -71,22 +78,18 @@ def resolve_clients_for_targets(
     """Map `--target` skill presets (`agents`/`antigravity`/`claude`/`all`) to canonical clients."""
     if targets:
         tokens = {
-            part.strip().lower()
+            part.lower()
             for raw in targets
-            for part in raw.split(",")
-            if part.strip()
+            for part in split_csv_tokens(raw)
         }
         if "all" in tokens:
-            return ALL_RULE_CLIENTS
-        mapped = {
-            SKILL_TARGET_TO_CLIENT[tok]
-            for tok in tokens
-            if tok in SKILL_TARGET_TO_CLIENT
-        }
-        return tuple(c for c in ALL_RULE_CLIENTS if c in mapped)
+            return _CLIENT_ORDER
+        aliases = {alias: name for name, spec in CLIENT_SPECS.items() for alias in (name, *spec.aliases)}
+        mapped = {aliases[token] for token in tokens if token in aliases}
+        return tuple(client for client in _CLIENT_ORDER if client in mapped)
     if custom_dirs:
         return ()
-    return tuple(c for c in ALL_RULE_CLIENTS if c in set(default_clients))
+    return tuple(c for c in _CLIENT_ORDER if c in set(default_clients))
 
 
 # ---------------------------------------------------------------------------
@@ -95,13 +98,11 @@ def resolve_clients_for_targets(
 
 
 def _replace_marked_block(text: str, *, remove: bool) -> str:
-    start = text.find(STICKY_START)
-    end = text.find(STICKY_END)
-    if (start >= 0) != (end >= 0) or (start >= 0 and end < start):
-        raise ValueError(
-            "Malformed KnowTree Sticky Rule markers; refusing to rewrite the file"
-        )
-    if start >= 0 and end >= start:
+    while STICKY_START in text or STICKY_END in text:
+        start = text.find(STICKY_START)
+        end = text.find(STICKY_END)
+        if start < 0 or end < start:
+            raise ValueError("Malformed KnowTree Sticky Rule markers; refusing to rewrite the file")
         end += len(STICKY_END)
         text = (text[:start].rstrip() + "\n" + text[end:].lstrip()).strip("\n")
     if not remove:
@@ -118,12 +119,9 @@ def install_sticky_rule(
         original = path.read_text(encoding="utf-8") if path.is_file() else ""
         updated = _replace_marked_block(original, remove=False)
         desired = updated.rstrip() + "\n"
-        state = (
-            "already_installed"
-            if desired == original
-            else ("would_install" if dry_run else "installed")
-        )
-        if not dry_run and desired != original:
+        changed = desired != original
+        state = _integration_state(changed, dry_run, "installed")
+        if not dry_run and changed:
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(path, desired)
         results.append((path, state))
@@ -141,12 +139,9 @@ def remove_sticky_rule(
         updated = _replace_marked_block(original, remove=True)
         if updated == original:
             continue
-        state = "would_remove" if dry_run else "removed"
+        state = _integration_state(True, dry_run, "removed")
         if not dry_run:
-            if updated.strip():
-                atomic_write_text(path, updated.rstrip() + "\n")
-            else:
-                path.unlink()
+            atomic_write_text(path, updated.rstrip() + ("\n" if updated.strip() else ""))
         results.append((path, state))
     return results
 
@@ -156,157 +151,193 @@ def remove_sticky_rule(
 # ---------------------------------------------------------------------------
 
 
-def _replace_toml_table(text: str, table: str, replacement: str | None) -> str:
-    pattern = re.compile(rf"(?ms)^\[{re.escape(table)}\][ \t]*\n.*?(?=^\[|\Z)")
-    match = pattern.search(text)
-    if match:
-        text = text[: match.start()] + text[match.end() :]
-    if replacement:
-        text = text.rstrip()
-        text = (text + "\n\n" if text else "") + replacement.rstrip() + "\n"
-    return text
-
-
 def find_knowtree_mcp_binary(
     *,
     home_dir: Path | None = None,
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> str | None:
     home = home_dir if home_dir is not None else Path.home()
+    project_binary = DEFAULT_REPO_ROOT / ".venv" / "bin" / "knowtree-mcp"
+    if project_binary.is_file() and os.access(project_binary, os.X_OK):
+        return str(project_binary)
     global_binary = home / ".local" / "bin" / "knowtree-mcp"
     if global_binary.is_file() and os.access(global_binary, os.X_OK):
         return str(global_binary)
     candidate = which_fn("knowtree-mcp")
-    if candidate and Path(candidate).name == "knowtree-mcp":
+    if candidate:
         return candidate
     return None
 
 
-def requested_mcp_clients(args: argparse.Namespace) -> tuple[str, ...]:
-    """Resolve MCP clients from `--target` / `--skip-skills` / `--install-mcp`."""
-    if args.skip_mcp:
+def resolve_mcp_clients(*, skip_mcp: bool, skip_skills: bool, install_mcp: bool,
+                        targets: Sequence[str] | None,
+                        dirs: Sequence[str] | None) -> tuple[str, ...]:
+    """Resolve MCP clients from explicit onboarding choices."""
+    if skip_mcp:
         return ()
-    if args.skip_skills and not args.install_mcp:
+    if skip_skills and not install_mcp:
         return ()
-    if args.target:
-        clients = resolve_clients_for_targets(args.target, None)
-        return tuple(c for c in MCP_CLIENTS if c in clients)
-    if args.install_mcp:
-        return MCP_CLIENTS
-    if args.dirs:
+    if targets:
+        clients = resolve_clients_for_targets(targets, None)
+        return tuple(c for c in _MCP_ORDER if c in clients)
+    if install_mcp:
+        return _MCP_ORDER
+    if dirs:
         return ()
     # Default skill target is `agents`, which maps to Codex.
     return ("codex",)
 
 
+
+def _integration_state(changed: bool, dry_run: bool, verb: str) -> str:
+    if not changed:
+        return "already_installed" if verb == "installed" else "already_removed"
+    return f"would_{verb}" if dry_run else verb
+
+def _mcp_path(home: Path, client: str) -> Path:
+    spec = CLIENT_SPECS[client]
+    if spec.mcp_rel_file is None:
+        raise ValueError(f"Client {client!r} does not support MCP registration")
+    return home / spec.mcp_rel_file
+
+
+def _remove_toml_knowtree_tables(text: str) -> str:
+    pattern = re.compile(r"(?m)^\[mcp_servers\.knowtree(?:\.[^]]+)?\][^\r\n]*(?:\r?\n|$)")
+    updated = text
+    for match in reversed(list(pattern.finditer(text))):
+        tail = updated[match.end():]
+        next_table = re.search(r"(?m)^\[", tail)
+        stop = match.end() + next_table.start() if next_table else len(updated)
+        updated = updated[:match.start()] + updated[stop:]
+    return updated.strip()
+
+
 def install_mcp_config(
-    *,
-    home_dir: Path | None = None,
-    codex_path: str | None = None,
-    antigravity_path: str | None = None,
-    clients: Sequence[str] = MCP_CLIENTS,
-    dry_run: bool = False,
+    *, home_dir: Path | None = None, mcp_command: str | None = None,
+    clients: Sequence[str] = _MCP_ORDER, dry_run: bool = False,
 ) -> list[tuple[Path, str]]:
     home = home_dir if home_dir is not None else Path.home()
-    selected = {client.lower() for client in clients}
-    command = codex_path or antigravity_path or "knowtree-mcp"
+    command = mcp_command or "knowtree-mcp"
     results: list[tuple[Path, str]] = []
-    codex = home / ".codex" / "config.toml"
-    gemini = home / ".gemini" / "config" / "mcp_config.json"
-
-    if "codex" in selected:
-        original = codex.read_text(encoding="utf-8") if codex.is_file() else ""
-        try:
-            tomllib.loads(original)
-        except tomllib.TOMLDecodeError as exc:
-            raise ValueError(
-                f"Invalid Codex TOML config; refusing to modify it: {exc}"
-            ) from exc
-        codex_command = codex_path or command
-        table = (
-            "[mcp_servers.knowtree]\ncommand = "
-            + json.dumps(codex_command, ensure_ascii=False)
-            + "\nargs = []"
-        )
-        updated = _replace_toml_table(original, "mcp_servers.knowtree", table)
-        state = (
-            "already_installed"
-            if updated == original
-            else ("would_install" if dry_run else "installed")
-        )
-        if not dry_run and updated != original:
-            codex.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_text(codex, updated)
-        results.append((codex, state))
-
-    if "antigravity" in selected:
-        gemini_text = gemini.read_text(encoding="utf-8") if gemini.is_file() else ""
-        original_json = json.loads(gemini_text) if gemini_text.strip() else {}
-        if not isinstance(original_json, dict):
-            raise ValueError(f"MCP config root must be a JSON object: {gemini}")
-        updated_json = json.loads(json.dumps(original_json))
-        servers = updated_json.setdefault("mcpServers", {})
-        if not isinstance(servers, dict):
-            raise ValueError(f"mcpServers must be a JSON object: {gemini}")
-        servers["knowtree"] = {"command": antigravity_path or command, "args": []}
-        changed = updated_json != original_json
-        state = (
-            "would_install"
-            if changed and dry_run
-            else ("installed" if changed else "already_installed")
-        )
-        if changed and not dry_run:
-            gemini.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_json(gemini, updated_json)
-        results.append((gemini, state))
-
+    for client in clients:
+        canonical = client.lower()
+        spec = CLIENT_SPECS.get(canonical)
+        if spec is None or spec.mcp_rel_file is None:
+            raise ValueError(f"Unsupported MCP client: {client}")
+        path = _mcp_path(home, canonical)
+        if spec.mcp_format == "toml":
+            original = path.read_text(encoding="utf-8") if path.is_file() else ""
+            try:
+                tomllib.loads(original)
+            except tomllib.TOMLDecodeError as exc:
+                raise ValueError(f"Invalid {canonical} TOML config; refusing to modify it: {exc}") from exc
+            table = "[mcp_servers.knowtree]\ncommand = " + json.dumps(command) + "\nargs = []"
+            updated = _remove_toml_knowtree_tables(original)
+            updated = (updated + "\n\n" if updated else "") + table + "\n"
+            changed = updated != original
+            if changed and not dry_run:
+                atomic_write_text(path, updated)
+        elif spec.mcp_format == "json":
+            original_text = path.read_text(encoding="utf-8") if path.is_file() else ""
+            original = json.loads(original_text) if original_text.strip() else {}
+            if not isinstance(original, dict):
+                raise ValueError(f"MCP config root must be a JSON object: {path}")
+            updated_json = deepcopy(original)
+            servers = updated_json.setdefault("mcpServers", {})
+            if not isinstance(servers, dict):
+                raise ValueError(f"mcpServers must be a JSON object: {path}")
+            servers["knowtree"] = {"command": command, "args": []}
+            changed = updated_json != original
+            if changed and not dry_run:
+                atomic_write_json(path, updated_json)
+        else:
+            raise ValueError(f"Unsupported MCP config format: {spec.mcp_format!r}")
+        results.append((path, _integration_state(changed, dry_run, "installed")))
     return results
 
 
 def remove_mcp_config(
-    *,
-    home_dir: Path | None = None,
-    clients: Sequence[str] = MCP_CLIENTS,
+    *, home_dir: Path | None = None, clients: Sequence[str] = _MCP_ORDER,
     dry_run: bool = False,
 ) -> list[tuple[Path, str]]:
     home = home_dir if home_dir is not None else Path.home()
     results: list[tuple[Path, str]] = []
-    selected = {client.lower() for client in clients}
-
-    codex = home / ".codex" / "config.toml"
-    if "codex" in selected and codex.is_file():
-        original = codex.read_text(encoding="utf-8")
-        updated = _replace_toml_table(original, "mcp_servers.knowtree", None).rstrip()
-        if updated != original.rstrip():
-            state = "would_remove" if dry_run else "removed"
-            if not dry_run:
-                if updated:
-                    atomic_write_text(codex, updated + "\n")
-                else:
-                    codex.unlink()
-            results.append((codex, state))
-
-    gemini = home / ".gemini" / "config" / "mcp_config.json"
-    if "antigravity" in selected and gemini.is_file():
-        raw_original = gemini.read_text(encoding="utf-8")
-        if not raw_original.strip():
-            return results
-        original = json.loads(raw_original)
-        updated = json.loads(json.dumps(original))
-        servers = updated.get("mcpServers")
-        if isinstance(servers, dict) and "knowtree" in servers:
-            del servers["knowtree"]
-            if not servers:
-                updated.pop("mcpServers", None)
-            state = "would_remove" if dry_run else "removed"
-            if not dry_run:
-                if updated:
-                    atomic_write_json(gemini, updated)
-                else:
-                    gemini.unlink()
-            results.append((gemini, state))
-
+    for client in clients:
+        canonical = client.lower()
+        spec = CLIENT_SPECS.get(canonical)
+        if spec is None or spec.mcp_rel_file is None:
+            raise ValueError(f"Unsupported MCP client: {client}")
+        path = _mcp_path(home, canonical)
+        if not path.is_file():
+            continue
+        if spec.mcp_format == "toml":
+            original = path.read_text(encoding="utf-8")
+            try:
+                tomllib.loads(original)
+            except tomllib.TOMLDecodeError as exc:
+                raise ValueError(f"Invalid {canonical} TOML config; refusing to modify it: {exc}") from exc
+            updated = _remove_toml_knowtree_tables(original)
+            changed = updated != original.strip()
+            if changed and not dry_run:
+                atomic_write_text(path, updated + "\n" if updated else "")
+        elif spec.mcp_format == "json":
+            original_text = path.read_text(encoding="utf-8")
+            if not original_text.strip():
+                continue
+            original = json.loads(original_text)
+            if not isinstance(original, dict):
+                raise ValueError(f"MCP config root must be a JSON object: {path}")
+            updated = deepcopy(original)
+            servers = updated.get("mcpServers")
+            changed = isinstance(servers, dict) and "knowtree" in servers
+            if changed:
+                del servers["knowtree"]
+                if not servers:
+                    updated.pop("mcpServers", None)
+                if not dry_run:
+                    atomic_write_json(path, updated)
+        else:
+            raise ValueError(f"Unsupported MCP config format: {spec.mcp_format!r}")
+        if changed:
+            results.append((path, _integration_state(changed, dry_run, "removed")))
     return results
+
+
+def inspect_integration_status(
+    home_dir: Path | None = None, skills_root: Path = DEFAULT_SKILLS_SOURCE_DIR,
+    *, which_fn: Callable[[str], str | None] = shutil.which,
+) -> dict[str, Any]:
+    home = home_dir if home_dir is not None else Path.home()
+    skills = discover_skills(skills_root)
+    rules = get_rule_target_files(home)
+    presets = get_preset_targets(home)
+    client_status: dict[str, Any] = {}
+    for client, spec in CLIENT_SPECS.items():
+        rule = rules[client]
+        target = presets[client]
+        mcp_file = _mcp_path(home, client) if spec.mcp_rel_file is not None else None
+        registered = False
+        if mcp_file is not None and mcp_file.is_file():
+            try:
+                if spec.mcp_format == "toml":
+                    parsed = tomllib.loads(mcp_file.read_text(encoding="utf-8"))
+                    registered = "knowtree" in parsed.get("mcp_servers", {})
+                else:
+                    parsed = json.loads(mcp_file.read_text(encoding="utf-8"))
+                    registered = isinstance(parsed, dict) and "knowtree" in parsed.get("mcpServers", {})
+            except (OSError, ValueError, tomllib.TOMLDecodeError, json.JSONDecodeError):
+                pass
+        client_status[client] = {
+            "skills_dir": target,
+            "skills": {skill.name: ((target / skill.name).is_symlink()
+                       and (target / skill.name).resolve() == skill.resolve()) for skill in skills},
+            "rule_file": rule,
+            "rule_installed": rule.is_file() and STICKY_START in rule.read_text(encoding="utf-8"),
+            "mcp_file": mcp_file,
+            "mcp_registered": registered,
+        }
+    return {"clients": client_status,
+            "mcp_binary": find_knowtree_mcp_binary(home_dir=home, which_fn=which_fn)}
 
 
 # ---------------------------------------------------------------------------
@@ -348,10 +379,7 @@ def resolve_target_dirs(
 
     if targets:
         for raw in targets:
-            for item in raw.split(","):
-                key = item.strip().lower()
-                if not key:
-                    continue
+            for key in (item.lower() for item in split_csv_tokens(raw)):
                 if key == "all":
                     for preset_path in presets.values():
                         _add(preset_path)
@@ -417,7 +445,7 @@ class RemovalCandidate:
     skill_name: str
     skill_src: Path
     dest: Path
-    kind: str  # "symlink" | "broken_symlink" | "copy_dir" | "other_symlink" | "other_dir"
+    kind: str  # "symlink" | "broken_symlink" | "copy_dir" | "other_symlink" | "other_dir" | "other_file"
     removable: bool
     detail: str
 
@@ -502,7 +530,7 @@ def inspect_candidate(
         skill_name=skill_src.name,
         skill_src=src_resolved,
         dest=dest,
-        kind="other_dir",
+        kind="other_file",
         removable=force,
         detail="同名普通文件",
     )

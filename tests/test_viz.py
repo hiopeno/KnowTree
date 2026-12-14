@@ -28,13 +28,12 @@ from knowtree.models import (
 )
 from knowtree.storage import KnowTreeStore
 from knowtree.templates import (
-    CS336_TEMPLATE,
-    LINEAR_ALGEBRA_TEMPLATE,
     OTHER_KNOWLEDGE_TEMPLATE,
     build_course_from_template,
     build_custom_course,
+    find_template,
 )
-from knowtree.viz import export_dashboard
+from knowtree.viz import _HTML_TEMPLATE, export_dashboard
 
 JSC_PATH = Path(
     "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
@@ -161,6 +160,58 @@ class TestEmptyDashboard:
         assert embedded["stats"]["average_mastery"] == 0
         assert embedded["stats"]["today_changes"] == 0
 
+    def test_empty_other_knowledge_render_tree_executes_in_jsc(self, tmp_path: Path) -> None:
+        if not JSC_PATH.is_file():
+            import pytest
+            pytest.skip("JavaScriptCore jsc is unavailable")
+        store = KnowTreeStore(tmp_path / "data")
+        store.initialize_cold_start(
+            user=UserProfile(education="研究生", major="计算机"),
+            courses=[build_course_from_template(OTHER_KNOWLEDGE_TEMPLATE, 0)],
+            today="2026-12-14",
+        )
+        html_path, _ = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-14")
+        html = html_path.read_text(encoding="utf-8")
+        embedded, inline_blocks = _extract_and_validate_html(html)
+        inline_js = inline_blocks[0]
+        start = inline_js.index("  function renderTree() {")
+        end = inline_js.index("  function renderTierChips()", start)
+        render_tree = inline_js[start:end]
+        script = tmp_path / "render_empty_course.js"
+        script.write_text(
+            "const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
+            const treeState = {query:"",tier:"ALL",onlyMeasured:false,forceExpand:null};
+            const root = {innerHTML:""};
+            const document = {getElementById: id => id === "tree-root" ? root : {innerHTML:""}};
+            const highlightText = value => String(value);
+            const esc = value => String(value);
+            const scoreBar = () => "";
+            const tierPill = () => "";
+            """ + render_tree + "\nrenderTree();\nprint(root.innerHTML);\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run([str(JSC_PATH), str(script)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        assert "暂无归入的零散知识点" in proc.stdout
+
+        script.write_text(
+            "const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
+            const treeState = {query:"",tier:"ALL",onlyMeasured:false,forceExpand:null};
+            const root = {innerHTML:""};
+            const document = {getElementById: id => id === "tree-root" ? root : {innerHTML:""}};
+            const highlightText = value => String(value);
+            const esc = value => String(value);
+            const scoreBar = () => "";
+            const tierPill = () => "";
+            """ + render_tree + "\nrenderTree();\n" +
+            "treeState.query = 'no matching course';\nrenderTree();\nprint(root.innerHTML);\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run([str(JSC_PATH), str(script)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        assert "empty-state" in proc.stdout
+        assert "disc-card" not in proc.stdout
+
 
 # ---------------------------------------------------------------------------
 # 2. Rich Mixed Features (`线性代数` + `CS336`), Preset vs Measured & XSS Safety
@@ -173,8 +224,8 @@ class TestRichDashboardFeatures:
         tmp_path: Path,
     ) -> None:
         store = KnowTreeStore(tmp_path / "kt")
-        la_course = build_course_from_template(LINEAR_ALGEBRA_TEMPLATE, 60)
-        cs336_course = build_course_from_template(CS336_TEMPLATE, 0)
+        la_course = build_course_from_template(find_template("线性代数"), 60)
+        cs336_course = build_course_from_template(find_template("CS336"), 0)
         store.initialize_cold_start(
             user=UserProfile(
                 education="研究生一年级",
@@ -188,21 +239,21 @@ class TestRichDashboardFeatures:
 
         evil_note = "曾混淆 </script><script>alert('xss')</script> 与奇异值分解"
         store.update_node(
-            "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+            "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
             Signal.UNFAMILIAR,
             note=evil_note,
             today="2026-12-01",
             now_iso="2026-12-01T14:00:00+08:00",
         )
         store.update_node(
-            "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+            "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
             Signal.APPLIED,
             today="2026-12-02",
             now_iso="2026-12-02T14:00:00+08:00",
         )
 
         # Ebbinghaus leaf in CS336 ready to unlock on Dec 12: 0->10 (Dec 1) -> 20 (Dec 2) -> 30 (Dec 3)
-        paged_path = "CS336/推理系统、评测与后训练对齐/KV Cache 显存管理与 PagedAttention"
+        paged_path = "CS336/大模型推理优化（Inference）/PagedAttention 虚拟分页显存管理与前缀共享"
         store.update_node(
             paged_path,
             Signal.APPLIED,
@@ -224,7 +275,7 @@ class TestRichDashboardFeatures:
 
         # Today's update on 2026-12-12
         store.update_node(
-            "CS336/Transformer 核心架构与演进/旋转位置编码（RoPE）",
+            "CS336/Transformer 架构与超参数（Architectures & Hyperparameters）/旋转位置编码（RoPE）数学原理与实现",
             Signal.APPLIED,
             today="2026-12-12",
             now_iso="2026-12-12T09:30:00+08:00",
@@ -272,7 +323,7 @@ class TestRichDashboardFeatures:
         s = embedded["stats"]
         assert s["discipline_count"] == 2
         assert s["course_count"] == 2
-        assert s["total_leaf_count"] == 88  # 40 LA + 48 CS336
+        assert s["total_leaf_count"] == 169  # 60 LA + 109 CS336
         assert s["measured_leaf_count"] == 3
         assert s["today_changes"] == 1
         assert s["unlock_ready_count"] == 1
@@ -280,7 +331,7 @@ class TestRichDashboardFeatures:
 
         # Raising SVD to 60 (>= 60) removes it from weak_leaves even though it has an old note
         store.set_node(
-            "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）",
+            "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
             value=60,
             today="2026-12-12",
         )
@@ -291,21 +342,21 @@ class TestRichDashboardFeatures:
             now_iso="2026-12-12T12:05:00+08:00",
         )
         weak_paths = [m["path"] for m in data_after["review_queue"]["weak_leaves"]]
-        assert "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）" not in weak_paths
+        assert "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD" not in weak_paths
 
         math_disc = next(d for d in embedded["tree"] if d["name"] == "数学基础")
         la_node = math_disc["courses"][0]
-        svd_mod = next(m for m in la_node["modules"] if m["id"] == "svd_decomp")
-        eigen_mod = next(m for m in la_node["modules"] if m["id"] == "eigen")
+        svd_mod = next(m for m in la_node["modules"] if m["name"].startswith("Ch7"))
+        eigen_mod = next(m for m in la_node["modules"] if m["name"].startswith("Ch6"))
         assert svd_mod["is_prior_only"] is False
         assert svd_mod["measured_leaf_count"] == 1
         assert svd_mod["total_leaf_count"] == 6
         assert eigen_mod["is_prior_only"] is True
         assert eigen_mod["measured_leaf_count"] == 0
-        assert eigen_mod["total_leaf_count"] == 6
+        assert eigen_mod["total_leaf_count"] == 7
 
-        svd_leaf = next(c for c in svd_mod["children"] if c["name"] == "奇异值分解（SVD）")
-        pca_leaf = next(c for c in svd_mod["children"] if c["name"] == "主成分分析（PCA）")
+        svd_leaf = next(c for c in svd_mod["children"] if c["name"] == "奇异值、左右奇异向量与完整 SVD")
+        pca_leaf = next(c for c in svd_mod["children"] if c["name"] == "主成分分析（PCA）与数据降维")
         assert svd_leaf["is_measured"] is True
         assert svd_leaf["notes"] == [evil_note]
         assert [h["after"] for h in svd_leaf["history"]] == [20, 30]
@@ -313,9 +364,9 @@ class TestRichDashboardFeatures:
 
         rq = embedded["review_queue"]
         assert [i["name"] for i in rq["items"]] == [
-            "KV Cache 显存管理与 PagedAttention"
+            "PagedAttention 虚拟分页显存管理与前缀共享"
         ]
-        assert any(i["name"] == "奇异值分解（SVD）" for i in rq["weak_leaves"])
+        assert any(i["name"] == "奇异值、左右奇异向量与完整 SVD" for i in rq["weak_leaves"])
 
 
 # ---------------------------------------------------------------------------
@@ -334,7 +385,7 @@ class TestLargeDatasetExport:
                 discipline=f"学科_{idx % 4}",
                 name=f"课程{idx:02d}",
                 initial_rating=ratings[idx % len(ratings)],
-                modules=[(f"m{j}", f"模块{j}") for j in range(6)],
+                modules=[{"id": f"m{j}", "name": f"模块{j}"} for j in range(6)],
                 origin=CourseOrigin.COLD_START,
             )
             for idx in range(15)
@@ -427,10 +478,11 @@ def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_
         courses=[domain, other], today="2026-12-13",
     )
 
-    summary = build_summary_payload(store, compact=True, today="2026-12-13")
+    summary = build_summary_payload(store, today="2026-12-13")
     other_summary = next(c for c in summary["courses"] if c["name"] == "其他知识")
     assert other_summary["modules"] == []
-    assert other_summary["measured"] == "0/0"
+    assert other_summary["measured"] == 0
+    assert other_summary["total"] == 0
     assert summary["disciplines"] == {"领域学科": 60, "其他知识": 0}
     assert not summary["weak_nodes"]
     assert not summary["review_due"]
@@ -440,7 +492,9 @@ def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_
     )
     html = html_path.read_text(encoding="utf-8")
     assert dashboard_data["stats"]["course_count"] == 2
+    assert dashboard_data["stats"]["average_mastery"] == 60
     assert "其他知识" in html
+    assert "暂无归入的零散知识点" in html
 
 
 def test_group_box_aligns_flush_with_sibling_leaf_rows(tmp_path: Path) -> None:

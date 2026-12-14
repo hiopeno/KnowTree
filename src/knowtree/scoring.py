@@ -29,12 +29,9 @@ from knowtree.models import (
     MASTERY_TIER_LABELS,
     MAX_MASTERY,
     MAX_NOTES_PER_NODE,
-    MAX_STAGE,
-    MIN_STAGE,
     MasteryTier,
     ModuleNode,
     STAGE_STEP,
-    ScoringConfig,
     Signal,
     SkipReason,
     TransitionResult,
@@ -97,7 +94,9 @@ def resolve_initial_rating(rating: int | str | MasteryTier) -> int:
         for tier, score in INITIAL_RATING_TIER_MAP.items():
             if upper == tier.value:
                 return score
-        if cleaned.isdigit():
+        if upper == MasteryTier.MASTERED.value:
+            raise ValueError("MasteryTier.MASTERED is not allowed for self-assessment")
+        if cleaned.isascii() and cleaned.isdigit():
             return validate_initial_rating(int(cleaned), "rating")
         raise ValueError(
             f"Invalid initial rating {rating!r}; expected one of "
@@ -108,18 +107,16 @@ def resolve_initial_rating(rating: int | str | MasteryTier) -> int:
     )
 
 
-def initial_ceiling_and_stage(
+def initial_ceiling(
     prior: int,
     ceiling_mode: CeilingMode | str,
-) -> tuple[int, int]:
-    """Compute initial `(ceiling, stage)` for a leaf initialized at `prior`."""
+) -> int:
+    """Compute the initial mastery ceiling for a leaf initialized at `prior`."""
     checked_prior = validate_mastery(prior, "prior")
     mode = CeilingMode(ceiling_mode)
     if mode == CeilingMode.FULL:
-        return MAX_MASTERY, MAX_STAGE
-    ceiling = max(STAGE_STEP, checked_prior)
-    stage = max(MIN_STAGE, min(MAX_STAGE, ceiling // STAGE_STEP))
-    return ceiling, stage
+        return MAX_MASTERY
+    return max(STAGE_STEP, min(MAX_MASTERY, ((checked_prior + 9) // 10) * 10))
 
 
 def make_leaf(
@@ -130,13 +127,12 @@ def make_leaf(
 ) -> LeafNode:
     """Instantiate an untouched LeafNode at `prior` with `evidence_count=0`."""
     checked_prior = validate_mastery(prior, "prior")
-    ceiling, stage = initial_ceiling_and_stage(checked_prior, ceiling_mode)
+    ceiling = initial_ceiling(checked_prior, ceiling_mode)
     return LeafNode(
         id=node_id,
         name=name,
         mastery=checked_prior,
         ceiling=ceiling,
-        stage=stage,
         last_applied_date=None,
         last_seen_at=None,
         evidence_count=0,
@@ -156,10 +152,17 @@ def _append_note(notes: list[str], note: str | None) -> list[str]:
     return deduped[-MAX_NOTES_PER_NODE:]
 
 
-def _cooldown_table(config: ScoringConfig | None) -> tuple[int, ...]:
-    if config is None:
-        return EBBINGHAUS_COOLDOWN_DAYS
-    return tuple(config.ebbinghaus_cooldown_days)
+def _next_eligible_date_obj(
+    node: LeafNode,
+    mode: CeilingMode,
+    cooldown_days: Sequence[int],
+) -> date | None:
+    if node.mastery >= MAX_MASTERY or node.last_applied_date is None:
+        return None
+    last_date = date.fromisoformat(node.last_applied_date)
+    if mode == CeilingMode.FULL or node.mastery < node.ceiling:
+        return last_date + timedelta(days=1)
+    return last_date + timedelta(days=cooldown_days[node.stage - 1])
 
 
 def apply_signal(
@@ -171,13 +174,12 @@ def apply_signal(
     today: date | str | None = None,
     now_iso: str | None = None,
     note: str | None = None,
-    config: ScoringConfig | None = None,
+    cooldown_days: Sequence[int] = EBBINGHAUS_COOLDOWN_DAYS,
 ) -> TransitionResult:
     """Apply a deterministic cognitive signal to `node` in-place."""
     resolved_signal = Signal(signal)
     resolved_mode = CeilingMode(ceiling_mode)
     today_date, today_str, timestamp_str = resolve_date_and_timestamp(today, now_iso)
-    cooldowns = _cooldown_table(config)
     cleaned_note = note.strip() if note is not None and note.strip() else None
 
     base = node.mastery
@@ -186,7 +188,6 @@ def apply_signal(
 
     new_score = base
     new_ceiling = ceiling_before
-    new_stage = stage_before
     new_last_applied = node.last_applied_date
     status = UpdateStatus.APPLIED
     skip_reason: SkipReason | None = None
@@ -200,8 +201,15 @@ def apply_signal(
         else resolved_signal
     )
 
-    if effective_signal == Signal.MISCONCEPTION:
-        new_score = max(MIN_ACTIVE_SCORE, base - MISCONCEPTION_PENALTY)
+    if effective_signal in {Signal.MISCONCEPTION, Signal.UNFAMILIAR}:
+        if effective_signal == Signal.MISCONCEPTION:
+            new_score = max(MIN_ACTIVE_SCORE, base - MISCONCEPTION_PENALTY)
+        else:
+            new_score = (
+                UNFAMILIAR_HIGH_RESET
+                if base > UNFAMILIAR_THRESHOLD
+                else UNFAMILIAR_LOW_RESET
+            )
         if resolved_mode == CeilingMode.EBBINGHAUS:
             # Monotonic unlocked ceiling: preserve ceiling/stage; clear stale past
             # date (keep today's date for same-day anti-farming cap).
@@ -209,21 +217,6 @@ def apply_signal(
                 new_last_applied = None
         else:
             new_ceiling = MAX_MASTERY
-            new_stage = MAX_STAGE
-        node.notes = _append_note(node.notes, cleaned_note)
-
-    elif effective_signal == Signal.UNFAMILIAR:
-        new_score = (
-            UNFAMILIAR_HIGH_RESET
-            if base > UNFAMILIAR_THRESHOLD
-            else UNFAMILIAR_LOW_RESET
-        )
-        if resolved_mode == CeilingMode.EBBINGHAUS:
-            if new_last_applied != today_str:
-                new_last_applied = None
-        else:
-            new_ceiling = MAX_MASTERY
-            new_stage = MAX_STAGE
         node.notes = _append_note(node.notes, cleaned_note)
 
     elif effective_signal == Signal.APPLIED:
@@ -238,11 +231,11 @@ def apply_signal(
         elif resolved_mode == CeilingMode.FULL or base < ceiling_before:
             if resolved_mode == CeilingMode.FULL:
                 new_ceiling = MAX_MASTERY
-                new_stage = MAX_STAGE
             new_score = min(new_ceiling, base + STEP_UP)
             new_last_applied = today_str
         else:
-            required_days = cooldowns[stage_before - 1]
+            eligible_date = _next_eligible_date_obj(node, resolved_mode, cooldown_days)
+            required_days = cooldown_days[stage_before - 1]
             if node.last_applied_date is None:
                 new_score = base
                 new_last_applied = today_str
@@ -252,25 +245,17 @@ def apply_signal(
                     today_date + timedelta(days=required_days)
                 ).isoformat()
             else:
-                last_date = date.fromisoformat(node.last_applied_date)
-                if (today_date - last_date).days >= required_days:
-                    new_stage = min(MAX_STAGE, stage_before + 1)
-                    new_ceiling = min(MAX_MASTERY, new_stage * STAGE_STEP)
+                if eligible_date is not None and today_date >= eligible_date:
+                    new_ceiling = min(MAX_MASTERY, (stage_before + 1) * STAGE_STEP)
                     new_score = min(new_ceiling, base + STEP_UP)
                     new_last_applied = today_str
                 else:
                     new_score = base
                     status = UpdateStatus.SKIPPED
                     skip_reason = SkipReason.COOLDOWN_ACTIVE
-                    next_eligible_date = (
-                        last_date + timedelta(days=required_days)
-                    ).isoformat()
-    else:
-        raise ValueError(f"Unsupported signal: {signal!r}")
-
+                    next_eligible_date = eligible_date.isoformat() if eligible_date else None
     node.mastery = new_score
     node.ceiling = new_ceiling
-    node.stage = new_stage
     node.last_applied_date = new_last_applied
     node.last_seen_at = timestamp_str
     if created_node:
@@ -288,10 +273,7 @@ def apply_signal(
         before=base,
         after=new_score,
         delta=new_score - base,
-        ceiling_before=ceiling_before,
         ceiling_after=new_ceiling,
-        stage_before=stage_before,
-        stage_after=new_stage,
         status=status,
         skip_reason=skip_reason,
         next_eligible_date=next_eligible_date,
@@ -325,20 +307,14 @@ def apply_manual_set(
     cleaned_note = note.strip() if note is not None and note.strip() else None
 
     before = node.mastery
-    ceiling_before = node.ceiling
-    stage_before = node.stage
-
     if resolved_mode == CeilingMode.FULL:
         new_ceiling = MAX_MASTERY
-        new_stage = MAX_STAGE
     else:
         new_ceiling = max(STAGE_STEP, checked_value)
-        new_stage = new_ceiling // STAGE_STEP
-        node.last_applied_date = None
+    node.last_applied_date = None
 
     node.mastery = checked_value
     node.ceiling = new_ceiling
-    node.stage = new_stage
     node.last_seen_at = timestamp_str
     node.evidence_count = 1 if created_node else node.evidence_count + 1
 
@@ -350,10 +326,7 @@ def apply_manual_set(
         before=before,
         after=checked_value,
         delta=checked_value - before,
-        ceiling_before=ceiling_before,
         ceiling_after=new_ceiling,
-        stage_before=stage_before,
-        stage_after=new_stage,
         status=UpdateStatus.APPLIED,
         skip_reason=None,
         next_eligible_date=None,
@@ -364,36 +337,28 @@ def apply_manual_set(
 def get_next_eligible_date(
     node: LeafNode,
     ceiling_mode: CeilingMode | str,
-    config: ScoringConfig | None = None,
+    cooldown_days: Sequence[int] = EBBINGHAUS_COOLDOWN_DAYS,
 ) -> str | None:
     """Return ISO YYYY-MM-DD when `node` can next gain +10 via `applied`, or None."""
-    if node.mastery >= MAX_MASTERY or node.last_applied_date is None:
-        return None
     mode = CeilingMode(ceiling_mode)
-    last_date = date.fromisoformat(node.last_applied_date)
-    if mode == CeilingMode.FULL or node.mastery < node.ceiling:
-        return (last_date + timedelta(days=1)).isoformat()
-    required_days = _cooldown_table(config)[node.stage - 1]
-    return (last_date + timedelta(days=required_days)).isoformat()
+    eligible = _next_eligible_date_obj(node, mode, cooldown_days)
+    return eligible.isoformat() if eligible is not None else None
 
 
 def is_ebbinghaus_cooldown_ready(
     node: LeafNode,
     ceiling_mode: CeilingMode | str,
     today: date | str,
-    config: ScoringConfig | None = None,
+    cooldown_days: Sequence[int] = EBBINGHAUS_COOLDOWN_DAYS,
 ) -> bool:
     """Return True if an `ebbinghaus` leaf at its ceiling (< 100) has finished cooldown today."""
     if CeilingMode(ceiling_mode) != CeilingMode.EBBINGHAUS:
         return False
     if node.mastery >= MAX_MASTERY or node.mastery < node.ceiling:
         return False
-    if node.last_applied_date is None:
-        return False
     today_date = resolve_date(today)
-    last_date = date.fromisoformat(node.last_applied_date)
-    required_days = _cooldown_table(config)[node.stage - 1]
-    return (today_date - last_date).days >= required_days
+    eligible = _next_eligible_date_obj(node, CeilingMode.EBBINGHAUS, cooldown_days)
+    return eligible is not None and today_date >= eligible
 
 
 def round_half_up_div(numerator: int, denominator: int) -> int:
@@ -437,7 +402,7 @@ def compute_module_mastery(
     checked_prior = validate_mastery(prior, "prior")
     if not child_scores:
         return checked_prior
-    total = sum(validate_mastery(score, "child_score") for score in child_scores)
+    total = sum(child_scores)
     return round_half_up_div(total, len(child_scores))
 
 

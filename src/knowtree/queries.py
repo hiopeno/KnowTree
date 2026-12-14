@@ -1,457 +1,293 @@
-"""Shared read/query payload builders used by the CLI and MCP adapters."""
+"""Shared query and serialization layer for CLI and MCP adapters."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 
 from knowtree.models import (
-    CeilingMode,
-    GroupNode,
-    KnowledgeNode,
-    LeafNode,
-    ModuleNode,
-    ScoringConfig,
+    EBBINGHAUS_COOLDOWN_DAYS, CeilingMode, Course, GroupNode, KnowledgeNode,
+    LeafNode, ModuleNode,
 )
-from knowtree.review import build_review_report, select_recent_weak_nodes
+from knowtree.review import build_review_report
 from knowtree.scoring import (
-    collect_leaves,
-    compute_discipline_mastery,
-    get_mastery_label,
-    get_mastery_tier,
-    get_next_eligible_date,
-    is_ebbinghaus_cooldown_ready,
+    collect_leaves, compute_discipline_mastery, get_mastery_label,
+    get_mastery_tier, get_next_eligible_date, is_ebbinghaus_cooldown_ready,
 )
-from knowtree.storage import KnowTreeError, KnowTreeStore
+from knowtree.storage import (
+    KnowTreeError, KnowTreeStore, ResolvedTarget,
+    resolve_path_in_courses,
+)
 from knowtree.utils import normalize_key, resolve_date, summarize_changelog
 
 
-def build_summary_payload(
-    store: KnowTreeStore,
-    *,
-    compact: bool = True,
-    include_modules: bool = True,
-    today: str | None = None,
-) -> dict[str, Any]:
+@dataclass(frozen=True)
+class SearchHit:
+    course_id: str
+    discipline: str
+    path: str
+    node_id: str
+    name: str
+    node_kind: Literal["course", "module", "group", "leaf"]
+    mastery: int
+    ceiling: int | None
+    ceiling_mode: str
+    notes: list[str]
+    matched_in: Literal["name", "id", "note"]
+    match_count: int = 1
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "course_id": self.course_id, "discipline": self.discipline,
+            "path": self.path, "node_id": self.node_id, "name": self.name,
+            "node_kind": self.node_kind, "mastery": self.mastery,
+            "ceiling": self.ceiling, "ceiling_mode": self.ceiling_mode,
+            "notes": list(self.notes), "matched_in": self.matched_in,
+            "match_count": self.match_count,
+        }
+
+
+def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, limit: int = 10) -> list[SearchHit]:
+    raw = [keywords] if isinstance(keywords, str) else list(keywords)
+    terms = list(dict.fromkeys(normalize_key(term) for term in raw if isinstance(term, str)))
+    terms = [term for term in terms if term]
+    if not terms or limit <= 0:
+        return []
+    found: dict[tuple[str, str], SearchHit] = {}
+
+    def record(course: Course, path: str, node_id: str, name: str,
+               kind: Literal["course", "module", "group", "leaf"], mastery: int,
+               ceiling: int | None, notes: list[str], fields: list[tuple[str, str]]) -> None:
+        normalized = [(field, normalize_key(value)) for field, value in fields]
+        matches = {term for term in terms if any(term in value for _, value in normalized)}
+        if not matches:
+            return
+        matched_in = next((field for field, value in normalized
+                           if any(term in value for term in terms)), "name")
+        found[(course.course_id, path)] = SearchHit(
+            course.course_id, course.discipline, path, node_id, name, kind,
+            mastery, ceiling, course.ceiling_mode.value, notes, matched_in, len(matches),
+        )
+
+    def visit(course: Course, prefix: list[str], nodes: Sequence[KnowledgeNode]) -> None:
+        for node in nodes:
+            parts = [*prefix, node.name]
+            path = "/".join(parts)
+            if isinstance(node, LeafNode):
+                fields = [("name", node.name), ("id", node.id),
+                          *(('note', note) for note in node.notes)]
+                record(course, path, node.id, node.name, "leaf", node.mastery,
+                       node.ceiling, list(node.notes), fields)
+            else:
+                record(course, path, node.id, node.name, "group", node.computed_mastery,
+                       None, [], [("name", node.name), ("id", node.id)])
+                visit(course, parts, node.children)
+
+    for course in courses:
+        record(course, course.name, course.course_id, course.name, "course",
+               course.computed_mastery, None, [], [("name", course.name), ("id", course.course_id)])
+        for module in course.modules:
+            path = f"{course.name}/{module.name}"
+            record(course, path, module.id, module.name, "module", module.computed_mastery,
+                   None, [], [("name", module.name), ("id", module.id)])
+            visit(course, [course.name, module.name], module.children)
+    ranks = {"leaf": 0, "group": 1, "module": 2, "course": 3}
+    hits = list(found.values())
+    hits.sort(key=lambda hit: (-hit.match_count, ranks[hit.node_kind], len(hit.path), hit.path))
+    by_course: dict[str, list[SearchHit]] = {}
+    for hit in hits:
+        by_course.setdefault(hit.course_id, []).append(hit)
+    course_ids = sorted(by_course, key=lambda cid: (-by_course[cid][0].match_count,
+                         ranks[by_course[cid][0].node_kind], by_course[cid][0].path))
+    result: list[SearchHit] = []
+    depth = 0
+    while len(result) < limit:
+        added = False
+        for course_id in course_ids:
+            if depth < len(by_course[course_id]):
+                result.append(by_course[course_id][depth])
+                added = True
+                if len(result) == limit:
+                    break
+        if not added:
+            break
+        depth += 1
+    return result
+
+
+def build_summary_payload(store: KnowTreeStore, *, today: str | None = None) -> dict[str, Any]:
     config = store.load_config()
     courses = store.list_courses()
-    disciplines = compute_discipline_mastery(courses)
-    weak_nodes = select_recent_weak_nodes(courses, limit=5)
-    report = build_review_report(courses, today=today, config=config.scoring)
-    review_due = [
-        {
-            "path": item.path,
-            "mastery": item.mastery,
-            "reason": item.reason,
-            "unlock_to": item.unlock_target_mastery,
-        }
-        for item in report.items[:3]
-    ]
-    if compact:
-        compact_courses: list[dict[str, Any]] = []
-        for course in courses:
-            leaves = [
-                leaf
-                for module in course.modules
-                for leaf in collect_leaves(module.children)
-            ]
-            measured = sum(leaf.is_measured for leaf in leaves)
-            entry: dict[str, Any] = {
-                "name": course.name,
-                "discipline": course.discipline,
-                "mode": course.ceiling_mode.value,
-                "mastery": course.computed_mastery,
-                "measured": f"{measured}/{len(leaves)}",
-            }
-            if include_modules:
-                entry["modules"] = [module.name for module in course.modules]
-            compact_courses.append(entry)
-        return {
-            "user": {
-                "edu": config.user.education,
-                "major": config.user.major,
-                "topics": config.user.focus_topics,
-            },
-            "disciplines": disciplines,
-            "courses": compact_courses,
-            "weak_nodes": weak_nodes,
-            "review_due": review_due,
-        }
-    summaries: list[dict[str, Any]] = []
+    review = build_review_report(courses, today=today)
+    summaries = []
     for course in courses:
-        leaves = [
-            leaf
-            for module in course.modules
-            for leaf in collect_leaves(module.children)
-        ]
-        summary_entry: dict[str, Any] = {
-            "id": course.course_id,
-            "name": course.name,
-            "discipline": course.discipline,
+        course_leaves = [leaf for module in course.modules for leaf in collect_leaves(module.children)]
+        modules = []
+        for module in course.modules:
+            leaves = collect_leaves(module.children)
+            modules.append({
+                "name": module.name, "mastery": module.computed_mastery,
+                "measured": sum(leaf.is_measured for leaf in leaves), "total": len(leaves),
+            })
+        summaries.append({
+            "course_id": course.course_id, "name": course.name,
+            "discipline": course.discipline, "ceiling_mode": course.ceiling_mode.value,
             "mastery": course.computed_mastery,
-            "mode": course.ceiling_mode.value,
-            "module_count": len(course.modules),
-            "measured_leaf_count": sum(leaf.is_measured for leaf in leaves),
-            "total_leaf_count": len(leaves),
-        }
-        if include_modules:
-            summary_entry["modules"] = [module.name for module in course.modules]
-        summaries.append(summary_entry)
+            "measured": sum(leaf.is_measured for leaf in course_leaves),
+            "total": len(course_leaves), "modules": modules,
+        })
     return {
-        "user": config.user.to_dict(),
-        "disciplines": disciplines,
-        "courses": summaries,
-        "weak_nodes": weak_nodes,
-        "review_due": review_due,
+        "as_of_date": resolve_date(today).isoformat(),
+        "user": {"education": config.user.education, "major": config.user.major,
+                 "focus_topics": list(config.user.focus_topics)},
+        "disciplines": compute_discipline_mastery(courses), "courses": summaries,
+        "weak_nodes": _select_recent_weak_nodes(courses, limit=5),
+        "review_due": [{"path": item.path, "mastery": item.mastery,
+                        "unlock_target_mastery": item.unlock_target_mastery}
+                       for item in review.items[:3]],
     }
 
 
-def _serialize_node(
-    node: KnowledgeNode,
-    *,
-    prefix: str,
-    mode: CeilingMode,
-    anchor: date,
-    scoring: ScoringConfig,
-    depth: int | None,
-    compact: bool = False,
-) -> dict[str, Any]:
+def _select_recent_weak_nodes(courses: Sequence[Course], *, limit: int) -> list[dict[str, Any]]:
+    from knowtree.utils import is_weak_leaf, iter_course_leaves
+    records = [r for course in courses for r in iter_course_leaves(course) if is_weak_leaf(r.leaf)]
+    records.sort(key=lambda rec: rec.leaf.mastery)
+    records.sort(key=lambda rec: rec.leaf.last_seen_at or "", reverse=True)
+    return [{"path": rec.path, "mastery": rec.leaf.mastery,
+             **({"note": rec.leaf.notes[-1]} if rec.leaf.notes else {})}
+            for rec in records[:limit]]
+
+
+def _serialize_node(node: KnowledgeNode, *, prefix: str, mode: CeilingMode,
+                    anchor: date, depth: int | None) -> dict[str, Any]:
     path = f"{prefix}/{node.name}"
     if isinstance(node, LeafNode):
-        cooldown_ready = is_ebbinghaus_cooldown_ready(
-            node, mode, anchor, config=scoring
-        )
-        next_eligible = get_next_eligible_date(node, mode, config=scoring)
-        if compact:
-            payload: dict[str, Any] = {
-                "path": path,
-                "mastery": node.mastery,
-                "ceiling": node.ceiling,
-            }
-            if node.is_measured:
-                payload["is_measured"] = True
-            if node.notes:
-                payload["notes"] = list(node.notes)
-            if cooldown_ready:
-                payload["cooldown_ready"] = True
-            elif next_eligible is not None:
-                payload["next_eligible_date"] = next_eligible
-            return payload
-        return {
-            "id": node.id,
-            "name": node.name,
-            "path": path,
-            "node_kind": "leaf",
-            "mastery": node.mastery,
-            "tier": get_mastery_tier(node.mastery).value,
-            "label": get_mastery_label(node.mastery),
-            "ceiling": node.ceiling,
-            "stage": node.stage,
-            "ceiling_mode": mode.value,
-            "last_applied_date": node.last_applied_date,
-            "last_seen_at": node.last_seen_at,
-            "evidence_count": node.evidence_count,
-            "is_measured": node.is_measured,
-            "notes": list(node.notes),
-            "next_eligible_date": next_eligible,
-            "cooldown_ready": cooldown_ready,
+        result: dict[str, Any] = {
+            "node_kind": "leaf", "name": node.name, "path": path,
+            "mastery": node.mastery, "tier": get_mastery_tier(node.mastery).value,
+            "label": get_mastery_label(node.mastery), "is_measured": node.is_measured,
         }
-    if compact:
-        payload = {
-            "path": path,
-            "node_kind": "group",
-            "computed_mastery": node.computed_mastery,
-        }
-    else:
-        payload = {
-            "id": node.id,
-            "name": node.name,
-            "path": path,
-            "node_kind": "group",
-            "computed_mastery": node.computed_mastery,
-            "tier": get_mastery_tier(node.computed_mastery).value,
-            "label": get_mastery_label(node.computed_mastery),
-        }
+        next_date = get_next_eligible_date(node, mode)
+        ready = is_ebbinghaus_cooldown_ready(node, mode, anchor)
+        if node.is_measured or node.ceiling != 100:
+            result.update({"ceiling": node.ceiling, "stage": node.stage,
+                           "evidence_count": node.evidence_count,
+                           "last_applied_date": node.last_applied_date,
+                           "last_seen_at": node.last_seen_at, "notes": list(node.notes),
+                           "next_eligible_date": next_date, "cooldown_ready": ready})
+        return result
+    result = {
+        "node_kind": "group", "name": node.name, "path": path,
+        "mastery": node.computed_mastery,
+        "tier": get_mastery_tier(node.computed_mastery).value,
+        "label": get_mastery_label(node.computed_mastery),
+    }
     if depth is not None and depth <= 0:
-        payload["children_count"] = len(node.children)
+        result["children_count"] = len(node.children)
     else:
-        next_depth = None if depth is None else depth - 1
-        payload["children"] = [
-            _serialize_node(
-                child,
-                prefix=path,
-                mode=mode,
-                anchor=anchor,
-                scoring=scoring,
-                depth=next_depth,
-                compact=compact,
-            )
-            for child in node.children
-        ]
-    return payload
+        child_depth = None if depth is None else depth - 1
+        result["children"] = [_serialize_node(child, prefix=path, mode=mode,
+                                                anchor=anchor, depth=child_depth)
+                              for child in node.children]
+    return result
 
 
-def _serialize_module(
-    module: ModuleNode,
-    *,
-    course_name: str,
-    mode: CeilingMode,
-    anchor: date,
-    scoring: ScoringConfig,
-    depth: int | None,
-    compact: bool = False,
-) -> dict[str, Any]:
+def _serialize_module(module: ModuleNode, *, course_name: str, mode: CeilingMode,
+                      anchor: date, depth: int | None) -> dict[str, Any]:
     path = f"{course_name}/{module.name}"
     leaves = collect_leaves(module.children)
-    measured = sum(leaf.is_measured for leaf in leaves)
-    if compact:
-        payload: dict[str, Any] = {
-            "path": path,
-            "node_kind": "module",
-            "computed_mastery": module.computed_mastery,
-            "ceiling_mode": mode.value,
-            "measured": f"{measured}/{len(leaves)}",
-        }
-    else:
-        payload = {
-            "id": module.id,
-            "name": module.name,
-            "path": path,
-            "node_kind": "module",
-            "prior": module.prior,
-            "computed_mastery": module.computed_mastery,
-            "tier": get_mastery_tier(module.computed_mastery).value,
-            "label": get_mastery_label(module.computed_mastery),
-            "has_measured_leaves": measured > 0,
-            "measured_leaf_count": measured,
-            "total_leaf_count": len(leaves),
-        }
+    result: dict[str, Any] = {
+        "node_kind": "module", "name": module.name, "path": path,
+        "mastery": module.computed_mastery,
+        "tier": get_mastery_tier(module.computed_mastery).value,
+        "label": get_mastery_label(module.computed_mastery),
+        "measured": sum(leaf.is_measured for leaf in leaves), "total": len(leaves),
+    }
     if depth is not None and depth <= 0:
-        payload["children_count"] = len(module.children)
+        result["children_count"] = len(module.children)
     else:
-        next_depth = None if depth is None else depth - 1
-        payload["children"] = [
-            _serialize_node(
-                child,
-                prefix=path,
-                mode=mode,
-                anchor=anchor,
-                scoring=scoring,
-                depth=next_depth,
-                compact=compact,
-            )
-            for child in module.children
-        ]
-    return payload
+        child_depth = None if depth is None else depth - 1
+        result["children"] = [_serialize_node(child, prefix=path, mode=mode,
+                                                anchor=anchor, depth=child_depth)
+                              for child in module.children]
+    return result
 
 
-def build_get_payload(
-    store: KnowTreeStore,
-    path: str,
-    *,
-    depth: int | None = None,
-    full: bool = False,
-    compact: bool = False,
-    today: str | None = None,
-) -> dict[str, Any]:
-    if not isinstance(path, str):
-        raise TypeError("path must be a string")
-    if depth is not None:
-        if isinstance(depth, bool) or not isinstance(depth, int):
-            raise TypeError("depth must be an integer")
-        if depth < 0:
-            raise ValueError("depth must be >= 0")
-    target = store.resolve_path(path)
+def _get_one(target: ResolvedTarget, *, depth: int | None, full: bool,
+             anchor: date) -> dict[str, Any]:
     course = target.course
-    scoring = (
-        store.load_config().scoring if store.is_initialized() else ScoringConfig()
-    )
-    anchor = resolve_date(today)
     if target.node_kind == "course":
-        if compact:
-            payload: dict[str, Any] = {
-                "name": course.name,
-                "path": course.name,
-                "node_kind": "course",
-                "ceiling_mode": course.ceiling_mode.value,
-                "computed_mastery": course.computed_mastery,
-            }
-        else:
-            payload = {
-                "course_id": course.course_id,
-                "discipline": course.discipline,
-                "name": course.name,
-                "path": course.name,
-                "node_kind": "course",
-                "origin": course.origin.value,
-                "ceiling_mode": course.ceiling_mode.value,
-                "initial_rating": course.initial_rating,
-                "computed_mastery": course.computed_mastery,
-                "tier": get_mastery_tier(course.computed_mastery).value,
-                "label": get_mastery_label(course.computed_mastery),
-                "sources": list(course.sources),
-            }
-        effective = None if full else (depth if depth is not None else 1)
+        result: dict[str, Any] = {
+            "node_kind": "course", "course_id": course.course_id, "name": course.name,
+            "path": course.name, "discipline": course.discipline,
+            "ceiling_mode": course.ceiling_mode.value, "mastery": course.computed_mastery,
+            "tier": get_mastery_tier(course.computed_mastery).value,
+            "label": get_mastery_label(course.computed_mastery),
+        }
+        effective = None if full else (1 if depth is None else depth)
         if effective is not None and effective <= 0:
-            payload["module_count"] = len(course.modules)
+            result["module_count"] = len(course.modules)
         else:
             child_depth = None if effective is None else effective - 1
-            payload["modules"] = [
-                _serialize_module(
-                    m,
-                    course_name=course.name,
-                    mode=course.ceiling_mode,
-                    anchor=anchor,
-                    scoring=scoring,
-                    depth=child_depth,
-                    compact=compact,
-                )
-                for m in course.modules
-            ]
-    elif target.node_kind == "module":
+            result["modules"] = [_serialize_module(m, course_name=course.name,
+                mode=course.ceiling_mode, anchor=anchor, depth=child_depth) for m in course.modules]
+        return result
+    if target.node_kind == "module":
         assert isinstance(target.node, ModuleNode)
-        payload = _serialize_module(
-            target.node,
-            course_name=course.name,
-            mode=course.ceiling_mode,
-            anchor=anchor,
-            scoring=scoring,
-            depth=depth,
-            compact=compact,
-        )
-        if not compact:
-            payload["ceiling_mode"] = course.ceiling_mode.value
-    else:
-        assert isinstance(target.node, (LeafNode, GroupNode))
-        prefix = target.canonical_path.rsplit("/", 1)[0]
-        payload = _serialize_node(
-            target.node,
-            prefix=prefix,
-            mode=course.ceiling_mode,
-            anchor=anchor,
-            scoring=scoring,
-            depth=depth,
-            compact=compact,
-        )
-        if not compact:
-            payload["ceiling_mode"] = course.ceiling_mode.value
-    return payload
+        return _serialize_module(target.node, course_name=course.name,
+                                 mode=course.ceiling_mode, anchor=anchor, depth=depth)
+    assert isinstance(target.node, (LeafNode, GroupNode))
+    return _serialize_node(target.node, prefix=target.canonical_path.rsplit("/", 1)[0],
+                           mode=course.ceiling_mode, anchor=anchor, depth=depth)
 
 
-def build_batch_get_payload(
-    store: KnowTreeStore,
-    paths: Sequence[str],
-    *,
-    depth: int | None = None,
-    full: bool = False,
-    compact: bool = True,
-    today: str | None = None,
-) -> dict[str, Any]:
-    if isinstance(paths, str) or not isinstance(paths, Sequence):
-        raise TypeError("paths must be an array of path strings")
-    if not paths:
-        raise ValueError("paths must contain at least one path")
-    if depth is not None:
-        if isinstance(depth, bool) or not isinstance(depth, int):
-            raise TypeError("depth must be an integer")
-        if depth < 0:
-            raise ValueError("depth must be >= 0")
-
-    unique_paths: list[str] = []
-    seen_input_keys: set[tuple[str, ...]] = set()
-    for raw in paths:
-        if not isinstance(raw, str) or not raw.strip():
-            raise ValueError("each path in paths must be a non-empty string")
-        key = tuple(normalize_key(seg) for seg in raw.split("/"))
-        if key not in seen_input_keys:
-            seen_input_keys.add(key)
-            unique_paths.append(raw)
-
-    items: list[dict[str, Any]] = []
-    seen_canonical_paths: set[str] = set()
-    errors: list[dict[str, Any]] = []
-    first_error: KnowTreeError | None = None
-
-    for raw_path in unique_paths:
+def build_get_payload(store: KnowTreeStore, paths: Sequence[str], *,
+                      depth: int | None = None, full: bool = False,
+                      today: str | None = None) -> dict[str, Any]:
+    if isinstance(paths, str) or not isinstance(paths, Sequence) or not paths:
+        raise ValueError("paths must be a non-empty array of path strings")
+    if depth is not None and (isinstance(depth, bool) or not isinstance(depth, int) or depth < 0):
+        raise ValueError("depth must be a non-negative integer")
+    courses = store.list_courses()
+    anchor = resolve_date(today)
+    items, errors = [], []
+    seen: set[str] = set()
+    for path in dict.fromkeys(paths):
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("each path must be a non-empty string")
         try:
-            item = build_get_payload(
-                store,
-                raw_path,
-                depth=depth,
-                full=full,
-                compact=compact,
-                today=today,
-            )
+            target = resolve_path_in_courses(courses, path)
+            item = _get_one(target, depth=depth, full=full, anchor=anchor)
+            canonical = item["path"]
+            if canonical not in seen:
+                seen.add(canonical)
+                items.append(item)
         except KnowTreeError as exc:
-            if first_error is None:
-                first_error = exc
-            errors.append(
-                {
-                    "path": raw_path,
-                    "code": exc.code,
-                    "message": str(exc),
-                    "details": exc.details,
-                }
-            )
-            continue
-        canonical = item.get("path")
-        if isinstance(canonical, str):
-            if canonical in seen_canonical_paths:
-                continue
-            seen_canonical_paths.add(canonical)
-        items.append(item)
-
-    if not items and first_error is not None:
-        raise first_error
-
-    return {
-        "count": len(items) + len(errors),
-        "ok_count": len(items),
-        "error_count": len(errors),
-        "items": items,
-        "errors": errors,
-    }
+            errors.append({"path": path, "code": exc.code,
+                           "message": str(exc), "details": exc.details})
+    return {"items": items, "errors": errors, "count": len(items)}
 
 
-def build_search_payload(
-    store: KnowTreeStore,
-    keywords: str | Sequence[str],
-    *,
-    limit: int = 10,
-) -> dict[str, Any]:
+def build_search_payload(store: KnowTreeStore, keywords: str | Sequence[str], *,
+                         limit: int = 10) -> dict[str, Any]:
     terms = [keywords] if isinstance(keywords, str) else list(keywords)
-    hits = store.search_nodes(terms, limit=limit)
-    results = []
-    for hit in hits:
-        item = hit.to_dict()
-        item["label"] = get_mastery_label(hit.mastery)
-        item["match_count"] = hit.match_count
-        results.append(item)
-    return {
-        "keywords": terms,
-        "keyword": terms[0] if len(terms) == 1 else None,
-        "count": len(results),
-        "results": results,
-    }
+    results = [hit.to_dict() | {"label": get_mastery_label(hit.mastery)}
+               for hit in search_nodes(store.list_courses(), terms, limit=limit)]
+    return {"keywords": terms, "count": len(results), "results": results}
 
 
-def build_history_payload(
-    store: KnowTreeStore,
-    *,
-    days: int = 7,
-    date: str | None = None,
-    today: str | None = None,
-    course: str | None = None,
-) -> dict[str, Any]:
+def build_history_payload(store: KnowTreeStore, *, days: int = 7,
+                          date: str | None = None, filter_date: str | None = None,
+                          course: str | None = None,
+                          limit: int | None = None) -> dict[str, Any]:
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
+        raise ValueError("limit must be a positive integer")
     course_id = store.find_course(course).course_id if course else None
-    entries = (
-        store.read_changelog(on_date=date, course_id=course_id)
-        if date
-        else store.read_changelog(days=days, today=today, course_id=course_id)
-    )
+    entries = store.read_changelog(on_date=filter_date, days=None if filter_date else days,
+                                   today=date, course_id=course_id)
+    if limit is not None:
+        entries = entries[-limit:]
     history = summarize_changelog(entries)
-    return {
-        "summary": history["summary"],
-        "daily": history["daily"],
-        "entries": history["entries"],
-    }
+    return {"summary": history["summary"], "daily": history["daily"],
+            "timeline": history["timeline"]}

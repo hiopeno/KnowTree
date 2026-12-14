@@ -43,14 +43,16 @@ KnowTree/
 │   ├── models.py                        # 数据模型、枚举、校验器与 JSON 序列化
 │   ├── utils.py                         # 单一事实来源：日期解析、标点容错归一化、薄弱判定与变更汇总
 │   ├── scoring.py                       # 6 档语义、3 信号转移、单调遗忘曲线上限、逐层等权整数均值聚合
-│   ├── storage.py                       # 原子 JSON/JSONL 读写、flock 写锁、真原子批量更新、L3 防漂移与 L4→L5 升格
-│   ├── templates.py                     # 4 门内置默认课程模板与防漂移课程 Spec 校验构建器
-│   ├── review.py                        # 遗忘曲线冷却到期解锁筛选、薄弱节点提取与 Markdown 导出
-│   ├── curriculum_agent.py              # `agy` 调用、stream-json 实时进度流、动态加载 SKILL.md 的 Prompt 与 Spec 校验
+│   ├── storage.py                       # 原子 JSON/JSONL 读写、flock 写锁、原子批量更新、L3 防漂移与 L4→L5 升格
+│   ├── templates.py                     # 懒加载内置课程 JSON 与防漂移课程 Spec 校验构建器
+│   ├── review.py                        # 遗忘曲线冷却到期解锁报告
+│   ├── curriculum_agent.py              # `agy` 调用、stream-json 实时进度流、自包含课程构建 Prompt 与实时进度输出
 │   ├── integrations.py                  # 客户端集成统一管理（Skill 挂载/卸载、Sticky Rule、MCP 配置与客户端映射）
-│   ├── onboarding.py                    # 统一初始化与引导引擎（内置向导、数据驱动课程规划、断点续传与课程编排）
-│   ├── cli.py                           # 11 个核心子命令 CLI（两步语义路由检索 + 确定性更新）
-│   ├── queries.py                       # CLI 与 MCP 共用的 summary/get/batch-get/search/history payload
+│   ├── onboarding.py                    # 统一初始化与引导引擎（数据驱动课程规划、按磁盘产物幂等续跑）
+│   ├── builtin_curricula/*.json        # 随包发行的 4 份标准课程 Spec
+│   ├── maintenance.py                   # 交互重置与知识树骨架还原
+│   ├── cli.py                           # 9 个核心子命令 CLI（两步语义路由检索 + 确定性更新）
+│   ├── queries.py                       # CLI 与 MCP 共用的 summary/get/search/history payload
 │   ├── mcp_server.py                    # stdlib MCP JSON-RPC 2.0 stdio 适配器
 │   └── viz.py                           # 零依赖纯静态单页 HTML 看板生成器
 └── tests/
@@ -63,7 +65,7 @@ KnowTree/
     └── test_scripts.py
 
 ~/.knowtree/                             # 默认本地学习数据目录（支持 $KNOWTREE_HOME / --data-dir 覆盖）
-├── config.json                          # 用户画像与遗忘曲线冷却表
+├── config.json                          # 用户画像与基础元数据
 ├── .knowtree.lock                       # 跨进程并发写入文件锁（fcntl.flock）
 ├── courses/<course_id>.json             # 每门课程独立知识树文件
 └── changelog.jsonl                      # 追加式变更日志
@@ -83,9 +85,6 @@ KnowTree/
     "education": "研究生一年级",
     "major": "计算机科学与技术",
     "focus_topics": ["CS336", "Learn Claude Code", "CMU 11-768"]
-  },
-  "scoring": {
-    "ebbinghaus_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90]
   },
   "created_at": "2026-12-12T10:00:00+08:00",
   "updated_at": "2026-12-12T20:00:00+08:00"
@@ -120,12 +119,10 @@ KnowTree/
               "name": "在线 Softmax 数值重标定",
               "mastery": 10,
               "ceiling": 10,
-              "stage": 1,
               "last_applied_date": "2026-12-12",
               "last_seen_at": "2026-12-12T20:00:00+08:00",
               "evidence_count": 1,
-              "notes": [],
-              "children": []
+              "notes": []
             }
           ]
         }
@@ -136,7 +133,7 @@ KnowTree/
 ```
 
 ### 2.4 `changelog.jsonl` Schema
-每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`before`、`after`、`delta`、`ceiling_after`、`stage_before`、`stage_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`course_mastery_after`。
+每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`course_mastery_after`。`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
 
 ---
 
@@ -177,29 +174,28 @@ KnowTree/
 
 ---
 
-## 4. CLI 接口契约（11 个子命令）
+## 4. CLI 接口契约（9 个子命令）
 
 | 命令 | 职责 | 关键参数 |
 | :--- | :--- | :--- |
-| `knowtree init` | 内置默认模板交互式 / `--config` 非交互初始化 | `--non-interactive`, `--config`, `--force`, `--date`, `--json` |
-| `knowtree summary` | 首轮全局 L2+L3 目录概览（默认含每门课纯净 L3 模块名列表、薄弱点与遗忘曲线到期提示） | `--json`, `--compact`, `--no-modules`, `--date` |
-| `knowtree get <path...>` | 单路径或批量跨课程拉取 L3/L4/L5 子树（多路径默认紧凑视图，支持局部容错） | `--compact`, `--json`, `--depth N`, `--full`, `--date` |
-| `knowtree search <kw...>` | 多关键词 OR 辅助反查（匹配名称、ID、误区 `notes`，作为语义路由的兜底） | `--limit N`, `--json` |
-| `knowtree update` | 确定性单条/批量更新（L3 防漂移：未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表；支持 L4→L5 子节点动态创建） | `--path`, `--signal`, `--note`, `--batch-json`, `--non-leaf-policy <fallback\|reject>`, `--allow-new-module`, `--date`, `--json` |
-| `knowtree set` | 用户人工纠偏覆盖（接受 `0~100` 中 `10` 的倍数） | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
-| `knowtree add-course` | 新增自定义课程或一键加入内置默认课程 | `--name`, `--rating`, `--discipline`, `--modules`, `--ceiling-mode <ebbinghaus\|full>`, `--json` |
-| `knowtree import-course` | 严格校验并原子导入课程大纲 Spec JSON | `--spec <file\|->`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
-| `knowtree review` | 专职筛选遗忘曲线冷却到期、今日巩固可突破下一档 `+10` 上限的实测节点，导出 Markdown/JSON | `--format md\|json`, `--course`, `--date` |
-| `knowtree history` | 查看近 N 天变更流与日趋势统计 | `--days 7`, `--course`, `--json` |
-| `knowtree export-viz` | 导出零依赖纯静态单页 HTML 可视化看板 | `--output dashboard.html`, `--date` |
+| `knowtree summary` | 首轮全局 L2+L3 目录概览 | `--json`, `--date` |
+| `knowtree get <path...>` | 单次批量拉取多路径节点 | `--json`, `--depth N`, `--full`, `--date` |
+| `knowtree search <kw...>` | 多关键词 OR 辅助反查 | `--limit N`, `--json` |
+| `knowtree update` | 确定性单条/批量更新 | `--path`, `--signal`, `--note`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
+| `knowtree set` | 用户人工纠偏覆盖 | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
+| `knowtree import-course` | 从 Spec 或内置模板导入课程 | `--spec` / `--builtin`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
+| `knowtree review` | 遗忘曲线到期解锁清单 | `--course`, `--date`, `--json` |
+| `knowtree history` | 查看变更流与日趋势 | `--days`, `--course`, `--date`, `--filter-date`, `--json` |
+| `knowtree export-viz` | 导出零依赖静态 HTML 看板 | `--output`, `--date`, `--open` |
 
+初始化统一由 `python3 scripts/init_skills.py` 负责。中断后重跑会跳过已导入课程，并复用校验通过的归档 Spec；流程不依赖 `.init_state.json`。内置大纲作为 `src/knowtree/builtin_curricula/*.json` 随包发布，交互重置逻辑位于 `maintenance.py`。
 ---
 
 ## 5. 课程大纲构建与默认课程体系
 
 - **内置默认课程（4 门）**：
-  - 冷启动基础课（`cold_start / full`）：**`线性代数`**（7 模块 / 40 知识点）
-  - 自选前沿课（`added / ebbinghaus`）：**`CS336`**（8 模块 / 48 知识点）、**`Learn Claude Code`**（忠实映射 `s01`–`s17` 共 17 模块 / 69 知识点）、**`CMU 11-768`**（忠实映射 Fall 2026 官方大纲 22 模块 / 88 知识点）
+  - 冷启动基础课（`cold_start / full`）：**`线性代数`**（10 模块 / 60 知识点）
+  - 自选前沿课（`added / ebbinghaus`）：**`CS336`**（17 模块 / 109 知识点）、**`Learn Claude Code`**（忠实映射 `s01`–`s17` 共 17 模块 / 98 知识点）、**`CMU 11-768`**（忠实映射 Fall 2026 官方大纲 23 模块 / 138 知识点）
 - **忠于课程官方目录优先（`knowtree-curriculum` + `validate_and_build_course_spec`）**：
   - 优先联网检索最新一期/最新年份官方课程主页、GitHub 仓库或经典教材目录；
   - 有明确官方分节/章目录时 1:1 忠实保留官方分层与顺序（上限 `30` 个 L3 模块、`12` 个 L4 概念/模块、`200` 个总概念/课程），仅剔除纯行政日程噪声；

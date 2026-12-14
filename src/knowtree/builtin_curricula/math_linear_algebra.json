@@ -1,0 +1,140 @@
+{
+  "course_id": "math_linear_algebra",
+  "discipline": "数学基础",
+  "name": "线性代数",
+  "origin": "cold_start",
+  "ceiling_mode": "full",
+  "initial_rating": 0,
+  "sources": [
+    "https://math.mit.edu/~gs/linearalgebra/",
+    "https://github.com/mitmath/1806"
+  ],
+  "modules": [
+    {
+      "id": "ch1_vectors_and_matrices",
+      "name": "Ch1 向量与矩阵（Vectors and Matrices）",
+      "concepts": [
+        "向量线性组合与张成空间",
+        "点积、向量范数与夹角公式",
+        "矩阵列空间与矩阵向量乘法",
+        "线性无关与矩阵的秩",
+        "矩阵乘法与分块矩阵运算",
+        "列行分解（A = CR）"
+      ]
+    },
+    {
+      "id": "ch2_solving_linear_equations",
+      "name": "Ch2 线性方程组求解（Solving Linear Equations）",
+      "concepts": [
+        "高斯消元法与回代求解",
+        "初等消元矩阵与矩阵求逆",
+        "Gauss-Jordan 消元法求逆",
+        "LU 三角分解与计算复杂度",
+        "置换矩阵与 PA = LU 分解",
+        "矩阵转置与对称矩阵性质",
+        "有限差分矩阵与导数离散化"
+      ]
+    },
+    {
+      "id": "ch3_four_fundamental_subspaces",
+      "name": "Ch3 四个基本子空间（The Four Fundamental Subspaces）",
+      "concepts": [
+        "向量空间与子空间判定",
+        "简化行阶梯形（RREF）与主元自由变量",
+        "零空间求解与特解通解结构",
+        "非齐次方程组解的存在与唯一性",
+        "基、维数与秩零度定理",
+        "四个基本子空间的基与维数关系"
+      ]
+    },
+    {
+      "id": "ch4_orthogonality",
+      "name": "Ch4 正交性与最小二乘（Orthogonality）",
+      "concepts": [
+        "向量正交性与四个基本子空间的正交补",
+        "直线与子空间上的正交投影矩阵",
+        "正规方程与线性最小二乘逼近",
+        "正交矩阵与标准正交基性质",
+        "Gram-Schmidt 正交化过程",
+        "QR 分解及其在最小二乘中的应用"
+      ]
+    },
+    {
+      "id": "ch5_determinants",
+      "name": "Ch5 行列式（Determinants）",
+      "concepts": [
+        "行列式的三大基本公理与导出性质",
+        "主元乘积法与行变换对行列式的影响",
+        "排列公式与代数余子式展开",
+        "Cramer 法则与伴随矩阵求逆公式",
+        "行列式的面积、体积与雅可比几何意义"
+      ]
+    },
+    {
+      "id": "ch6_eigenvalues_and_eigenvectors",
+      "name": "Ch6 特征值与特征向量（Eigenvalues and Eigenvectors）",
+      "concepts": [
+        "特征值、特征向量与特征多项式",
+        "迹、行列式与特征值的代数关系",
+        "矩阵对角化条件与矩阵幂次计算",
+        "线性微分方程组与矩阵指数",
+        "实对称矩阵与谱定理（正交对角化）",
+        "正定矩阵判定与二次型主轴定理",
+        "复矩阵、Hermitian 矩阵与酉矩阵"
+      ]
+    },
+    {
+      "id": "ch7_singular_value_decomposition",
+      "name": "Ch7 奇异值分解（Singular Value Decomposition）",
+      "concepts": [
+        "奇异值、左右奇异向量与完整 SVD",
+        "SVD 与四个基本子空间标准正交基",
+        "紧致 SVD 与 Eckart-Young 最佳低秩逼近",
+        "矩阵范数、条件数与数值稳定性",
+        "主成分分析（PCA）与数据降维",
+        "图像压缩与低秩矩阵近似应用"
+      ]
+    },
+    {
+      "id": "ch8_linear_transformations",
+      "name": "Ch8 线性变换（Linear Transformations）",
+      "concepts": [
+        "抽象线性变换的定义与核像性质",
+        "线性变换的矩阵表示",
+        "基变换矩阵与坐标变换",
+        "相似矩阵及其不变量",
+        "Moore-Penrose 伪逆（Pseudoinverse）",
+        "Jordan 标准形与广义特征向量"
+      ]
+    },
+    {
+      "id": "ch9_linear_algebra_in_optimization",
+      "name": "Ch9 优化中的线性代数（Linear Algebra in Optimization）",
+      "concepts": [
+        "多元函数梯度、Hessian 矩阵与凸性",
+        "梯度下降与随机梯度下降（SGD）",
+        "反向传播算法与矩阵微积分链式法则",
+        "拉格朗日乘数法与等式约束优化",
+        "最小范数解与 L1、L2 正则化",
+        "线性规划、单纯形法与对偶理论"
+      ]
+    },
+    {
+      "id": "ch10_learning_from_data",
+      "name": "Ch10 数据学习中的线性代数（Learning from Data）",
+      "concepts": [
+        "分段线性函数与 ReLU 神经网络表达",
+        "全连接层权重矩阵与仿射变换",
+        "卷积矩阵与托普利茨结构",
+        "样本均值、方差与协方差矩阵",
+        "经验风险最小化与过拟合权衡"
+      ]
+    }
+  ],
+  "aliases": [
+    "线代",
+    "Linear Algebra",
+    "MIT 18.06"
+  ],
+  "order": 0
+}

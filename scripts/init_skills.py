@@ -7,7 +7,7 @@
   python3 scripts/init_skills.py --target all                 # 按目标客户端注册对应 MCP
   python3 scripts/init_skills.py --skip-skills --install-mcp   # 仅显式注册 Codex + Antigravity MCP
   python3 scripts/init_skills.py --skip-mcp                    # 跳过 MCP 注册
-  python3 scripts/init_skills.py --resume
+  # 中断后直接重跑，已导入课程与有效归档大纲会自动复用
   python3 scripts/init_skills.py --status
 
 正常初始化会按 --target 注册对应客户端的 MCP；未指定 target 时按默认 agents（Codex）处理。

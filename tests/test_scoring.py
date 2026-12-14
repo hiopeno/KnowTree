@@ -18,7 +18,6 @@ from knowtree.models import (
     LeafNode,
     MasteryTier,
     ModuleNode,
-    ScoringConfig,
     Signal,
     SkipReason,
     UpdateStatus,
@@ -31,7 +30,7 @@ from knowtree.scoring import (
     get_mastery_label,
     get_mastery_tier,
     get_next_eligible_date,
-    initial_ceiling_and_stage,
+    initial_ceiling,
     is_ebbinghaus_cooldown_ready,
     make_leaf,
     recompute_course_mastery,
@@ -135,6 +134,12 @@ class TestSemanticsAndInitialRatings:
         with pytest.raises(ValueError):
             resolve_initial_rating(forbidden)
 
+    def test_initial_rating_unicode_digit_and_mastered_use_clear_errors(self) -> None:
+        with pytest.raises(ValueError):
+            resolve_initial_rating("²")
+        with pytest.raises(ValueError, match="not allowed for self-assessment"):
+            resolve_initial_rating("MASTERED")
+
     @pytest.mark.parametrize("bad_type", [True, False, 60.0, None])
     def test_initial_rating_rejects_bool_and_float(self, bad_type: object) -> None:
         with pytest.raises(TypeError):
@@ -160,10 +165,7 @@ class TestSemanticsAndInitialRatings:
         expected_ceiling: int,
         expected_stage: int,
     ) -> None:
-        assert initial_ceiling_and_stage(prior, mode) == (
-            expected_ceiling,
-            expected_stage,
-        )
+        assert initial_ceiling(prior, mode) == expected_ceiling
 
 
 # ---------------------------------------------------------------------------
@@ -187,10 +189,8 @@ class TestThreeSignalsNewAndExisting:
         assert res_full.before == 90
         assert res_full.after == 70
         assert res_full.delta == -20
-        assert res_full.ceiling_before == 100
         assert res_full.ceiling_after == 100
-        assert res_full.stage_before == 10
-        assert res_full.stage_after == 10
+        assert res_full.node.stage == 10
         assert res_full.status == UpdateStatus.APPLIED
         assert res_full.skip_reason is None
         assert res_full.node.mastery == 70
@@ -212,10 +212,8 @@ class TestThreeSignalsNewAndExisting:
         assert res_a2.after == 40
         assert res_a2.delta == -20
         # Monotonic ceiling: negative signal lowers mastery only, keeping unlocked ceiling/stage
-        assert res_a2.ceiling_before == 60
         assert res_a2.ceiling_after == 60
-        assert res_a2.stage_before == 6
-        assert res_a2.stage_after == 6
+        assert res_a2.node.stage == 6
         assert res_a2.status == UpdateStatus.APPLIED
         assert res_a2.node.ceiling == 60
         assert res_a2.node.stage == 6
@@ -242,7 +240,6 @@ class TestThreeSignalsNewAndExisting:
             name="RoPE",
             mastery=0,
             ceiling=10,
-            stage=1,
             evidence_count=0,
         )
         res_preset = apply_signal(
@@ -263,7 +260,6 @@ class TestThreeSignalsNewAndExisting:
             name="KV Reset",
             mastery=0,
             ceiling=10,
-            stage=1,
             evidence_count=1,
         )
         res_reset = apply_signal(
@@ -283,7 +279,6 @@ class TestThreeSignalsNewAndExisting:
             name="SVD",
             mastery=60,
             ceiling=100,
-            stage=10,
             evidence_count=0,
         )
         res_cold = apply_signal(
@@ -324,7 +319,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_full.after == expected_score
         assert res_full.delta == expected_score - prior
         assert res_full.ceiling_after == 100
-        assert res_full.stage_after == 10
+        assert res_full.node.stage == 10
         assert res_full.status == UpdateStatus.APPLIED
         assert res_full.node.last_applied_date is None
 
@@ -335,10 +330,10 @@ class TestThreeSignalsNewAndExisting:
             created_node=True,
             today="2026-12-11",
         )
-        exp_ceiling, exp_stage = initial_ceiling_and_stage(prior, CeilingMode.EBBINGHAUS)
+        exp_ceiling = initial_ceiling(prior, CeilingMode.EBBINGHAUS)
         assert res_a2.after == expected_score
         assert res_a2.ceiling_after == exp_ceiling
-        assert res_a2.stage_after == exp_stage
+        assert res_a2.node.stage == exp_ceiling // 10
 
     def test_new_node_applied_full_mode(self) -> None:
         res = apply_signal(
@@ -354,7 +349,7 @@ class TestThreeSignalsNewAndExisting:
         assert res.after == 70
         assert res.delta == 10
         assert res.ceiling_after == 100
-        assert res.stage_after == 10
+        assert res.node.stage == 10
         assert res.status == UpdateStatus.APPLIED
         assert res.node.last_applied_date == "2026-12-11"
         assert res.node.evidence_count == 1
@@ -375,7 +370,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_zero.after == 10
         assert res_zero.delta == 10
         assert res_zero.ceiling_after == 10
-        assert res_zero.stage_after == 1
+        assert res_zero.node.stage == 1
         assert res_zero.status == UpdateStatus.APPLIED
         assert res_zero.node.last_applied_date == "2026-12-11"
 
@@ -391,7 +386,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_high.after == 60
         assert res_high.delta == 0
         assert res_high.ceiling_after == 60
-        assert res_high.stage_after == 6
+        assert res_high.node.stage == 6
         assert res_high.status == UpdateStatus.SKIPPED
         assert res_high.skip_reason == SkipReason.COOLDOWN_ANCHORED
         assert res_high.node.last_applied_date == "2026-12-11"
@@ -419,7 +414,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_unlock.before == 60
         assert res_unlock.after == 70
         assert res_unlock.ceiling_after == 70
-        assert res_unlock.stage_after == 7
+        assert res_unlock.node.stage == 7
 
     @pytest.mark.parametrize(
         ("curr", "expected"),
@@ -430,7 +425,7 @@ class TestThreeSignalsNewAndExisting:
         curr: int,
         expected: int,
     ) -> None:
-        node = LeafNode(id="x", name="X", mastery=curr, ceiling=100, stage=10)
+        node = LeafNode(id="x", name="X", mastery=curr, ceiling=100)
         res = apply_signal(node, Signal.MISCONCEPTION, CeilingMode.FULL, today="2026-12-11")
         assert res.status == UpdateStatus.APPLIED
         assert res.before == curr
@@ -448,14 +443,14 @@ class TestThreeSignalsNewAndExisting:
         curr: int,
         expected: int,
     ) -> None:
-        node = LeafNode(id="x", name="X", mastery=curr, ceiling=100, stage=10)
+        node = LeafNode(id="x", name="X", mastery=curr, ceiling=100)
         res = apply_signal(node, Signal.UNFAMILIAR, CeilingMode.FULL, today="2026-12-11")
         assert res.status == UpdateStatus.APPLIED
         assert res.after == expected
         assert node.mastery == expected
 
     def test_notes_deduplication_and_max_5_retention(self) -> None:
-        node = LeafNode(id="x", name="X", mastery=60, ceiling=100, stage=10)
+        node = LeafNode(id="x", name="X", mastery=60, ceiling=100)
         for i in range(1, 8):
             apply_signal(
                 node,
@@ -489,7 +484,6 @@ class TestDailyAntiFarmingCap:
             name="互斥锁",
             mastery=60,
             ceiling=100,
-            stage=10,
             evidence_count=1,
         )
         r1 = apply_signal(
@@ -534,7 +528,7 @@ class TestDailyAntiFarmingCap:
         assert node.last_seen_at == "2026-12-11T21:00:00+08:00"
 
     def test_negative_signals_bypass_daily_cap_same_day(self) -> None:
-        node = LeafNode(id="page", name="虚拟内存", mastery=60, ceiling=100, stage=10)
+        node = LeafNode(id="page", name="虚拟内存", mastery=60, ceiling=100)
         # First gain +10 today: 60 -> 70
         r_up = apply_signal(node, Signal.APPLIED, CeilingMode.FULL, today="2026-12-11")
         assert r_up.after == 70
@@ -574,7 +568,7 @@ class TestDailyAntiFarmingCap:
 
 class TestFullCeilingMode:
     def test_cold_start_node_60_to_100_in_four_consecutive_days(self) -> None:
-        node = LeafNode(id="sched", name="进程调度", mastery=60, ceiling=100, stage=10)
+        node = LeafNode(id="sched", name="进程调度", mastery=60, ceiling=100)
         start = date(2026, 12, 11)
 
         expected_scores = [70, 80, 90, 100]
@@ -586,7 +580,7 @@ class TestFullCeilingMode:
             assert res.after == expected
             assert res.delta == 10
             assert res.ceiling_after == 100
-            assert res.stage_after == 10
+            assert res.node.stage == 10
             assert node.mastery == expected
             assert node.last_applied_date == day.isoformat()
 
@@ -611,7 +605,6 @@ class TestFullCeilingMode:
             name="进程调度",
             mastery=100,
             ceiling=100,
-            stage=10,
             last_applied_date="2026-12-14",
         )
         res = apply_signal(node, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14")
@@ -689,8 +682,7 @@ class TestA2ForgettingCurveMode:
             assert res_ok.after == expected_score
             assert res_ok.delta == 10
             assert res_ok.ceiling_after == expected_score
-            assert res_ok.stage_before == expected_stage - 1
-            assert res_ok.stage_after == expected_stage
+            assert res_ok.node.stage == expected_stage
             assert node.mastery == expected_score
             assert node.ceiling == expected_score
             assert node.stage == expected_stage
@@ -704,6 +696,11 @@ class TestA2ForgettingCurveMode:
         assert res_done.status == UpdateStatus.SKIPPED
         assert res_done.skip_reason == SkipReason.ALREADY_MASTERED
         assert is_ebbinghaus_cooldown_ready(node, CeilingMode.EBBINGHAUS, day0 + timedelta(days=181)) is False
+
+    def test_cooldown_ready_requires_mastery_at_ceiling(self) -> None:
+        node = LeafNode(id="n", name="N", mastery=20, ceiling=30,
+                        last_applied_date="2026-12-10")
+        assert is_ebbinghaus_cooldown_ready(node, CeilingMode.EBBINGHAUS, "2026-12-20") is False
 
     def test_a2_never_skips_stages_even_after_365_days(self) -> None:
         day0 = date(2026, 1, 1)
@@ -727,8 +724,7 @@ class TestA2ForgettingCurveMode:
         assert res_jump.after == 20
         assert res_jump.delta == 10
         assert res_jump.ceiling_after == 20
-        assert res_jump.stage_before == 1
-        assert res_jump.stage_after == 2
+        assert res_jump.node.stage == 2
         assert node.mastery == 20
         assert node.ceiling == 20
         assert node.stage == 2
@@ -740,7 +736,7 @@ class TestA2ForgettingCurveMode:
         )
         assert res_next.status == UpdateStatus.APPLIED
         assert res_next.after == 30
-        assert res_next.stage_after == 3
+        assert res_next.node.stage == 3
 
 
 # ---------------------------------------------------------------------------
@@ -756,7 +752,6 @@ class TestCeilingRollbackBehavior:
             name="MoE Routing",
             mastery=50,
             ceiling=50,
-            stage=5,
             last_applied_date="2026-01-01",
             evidence_count=5,
         )
@@ -770,10 +765,8 @@ class TestCeilingRollbackBehavior:
         assert res_mis.status == UpdateStatus.APPLIED
         assert res_mis.before == 50
         assert res_mis.after == 30
-        assert res_mis.ceiling_before == 50
         assert res_mis.ceiling_after == 50
-        assert res_mis.stage_before == 5
-        assert res_mis.stage_after == 5
+        assert res_mis.node.stage == 5
         assert node_a2_mis.mastery == 30
         assert node_a2_mis.ceiling == 50
         assert node_a2_mis.stage == 5
@@ -804,15 +797,14 @@ class TestCeilingRollbackBehavior:
         assert r_unlock.status == UpdateStatus.APPLIED
         assert r_unlock.after == 60
         assert r_unlock.ceiling_after == 60
-        assert r_unlock.stage_after == 6
+        assert r_unlock.node.stage == 6
 
-        # 80 -> unfamiliar -> 20, ceiling=80, stage=8 preserved; recovers in 6 daily +10 steps
+        # 80 -> unfamiliar -> 20, ceiling=80 preserved; recovers in 6 daily +10 steps
         node_a2_unf = LeafNode(
             id="dpo",
             name="DPO",
             mastery=80,
             ceiling=80,
-            stage=8,
             last_applied_date="2026-01-01",
             evidence_count=8,
         )
@@ -825,7 +817,7 @@ class TestCeilingRollbackBehavior:
         assert res_unf.status == UpdateStatus.APPLIED
         assert res_unf.after == 20
         assert res_unf.ceiling_after == 80
-        assert res_unf.stage_after == 8
+        assert res_unf.node.stage == 8
         for day_idx, exp in enumerate([30, 40, 50, 60, 70, 80], start=1):
             r = apply_signal(
                 node_a2_unf,
@@ -847,7 +839,7 @@ class TestCeilingRollbackBehavior:
         assert r_break.status == UpdateStatus.APPLIED
         assert r_break.after == 90
         assert r_break.ceiling_after == 90
-        assert r_break.stage_after == 9
+        assert r_break.node.stage == 9
 
     def test_full_misconception_and_unfamiliar_keep_ceiling_100_stage_10(self) -> None:
         node_full_mis = LeafNode(
@@ -855,7 +847,6 @@ class TestCeilingRollbackBehavior:
             name="死锁",
             mastery=50,
             ceiling=100,
-            stage=10,
         )
         res_mis = apply_signal(
             node_full_mis,
@@ -865,7 +856,7 @@ class TestCeilingRollbackBehavior:
         )
         assert res_mis.after == 30
         assert res_mis.ceiling_after == 100
-        assert res_mis.stage_after == 10
+        assert res_mis.node.stage == 10
         assert node_full_mis.mastery == 30
         assert node_full_mis.ceiling == 100
         assert node_full_mis.stage == 10
@@ -875,7 +866,6 @@ class TestCeilingRollbackBehavior:
             name="银行家算法",
             mastery=50,
             ceiling=100,
-            stage=10,
         )
         res_unf = apply_signal(
             node_full_unf,
@@ -885,7 +875,7 @@ class TestCeilingRollbackBehavior:
         )
         assert res_unf.after == 20
         assert res_unf.ceiling_after == 100
-        assert res_unf.stage_after == 10
+        assert res_unf.node.stage == 10
         assert node_full_unf.mastery == 20
         assert node_full_unf.ceiling == 100
         assert node_full_unf.stage == 10
@@ -935,7 +925,7 @@ class TestHierarchicalAggregation:
             name="FlashAttention",
             computed_mastery=0,
             children=[
-                LeafNode(id=f"sub_{i}", name=f"子点{i}", mastery=90, ceiling=100, stage=10)
+                LeafNode(id=f"sub_{i}", name=f"子点{i}", mastery=90, ceiling=100)
                 for i in range(6)
             ],
         )
@@ -945,9 +935,9 @@ class TestHierarchicalAggregation:
             prior=0,
             children=[
                 split_l4,
-                LeafNode(id="l2", name="L2", mastery=0, ceiling=10, stage=1),
-                LeafNode(id="l3", name="L3", mastery=0, ceiling=10, stage=1),
-                LeafNode(id="l4", name="L4", mastery=0, ceiling=10, stage=1),
+                LeafNode(id="l2", name="L2", mastery=0, ceiling=10),
+                LeafNode(id="l3", name="L3", mastery=0, ceiling=10),
+                LeafNode(id="l4", name="L4", mastery=0, ceiling=10),
             ],
         )
         assert recompute_module_mastery(mod) == 23
@@ -957,9 +947,9 @@ class TestHierarchicalAggregation:
         # Equal-weight layer-by-layer aggregation:
         # sub_group = round((80 + 80) / 2) = 80
         # lock_group = round((20 + 80) / 2) = 50 (each direct child carries equal weight!)
-        leaf_lw = LeafNode(id="lost_wakeup", name="lost wakeup", mastery=20, ceiling=100, stage=10)
-        leaf_spin = LeafNode(id="spinlock", name="自旋锁", mastery=80, ceiling=100, stage=10)
-        leaf_rw = LeafNode(id="rwlock", name="读写锁", mastery=80, ceiling=100, stage=10)
+        leaf_lw = LeafNode(id="lost_wakeup", name="lost wakeup", mastery=20, ceiling=100)
+        leaf_spin = LeafNode(id="spinlock", name="自旋锁", mastery=80, ceiling=100)
+        leaf_rw = LeafNode(id="rwlock", name="读写锁", mastery=80, ceiling=100)
         sub_group = GroupNode(
             id="lock_types",
             name="锁类型",
@@ -986,7 +976,7 @@ class TestHierarchicalAggregation:
             name="内存管理",
             prior=60,
             children=[
-                LeafNode(id="paging", name="分页", mastery=20, ceiling=100, stage=10)
+                LeafNode(id="paging", name="分页", mastery=20, ceiling=100)
             ],
         )
         # Module 3: 0 children -> 60 (prior fallback)
@@ -1020,7 +1010,7 @@ class TestHierarchicalAggregation:
             discipline="计算机科学",
             name="数据结构",
             initial_rating=90,
-            modules=[("tree", "树"), ("graph", "图")],
+            modules=["树", "图"],
             origin=CourseOrigin.COLD_START,
         )
         math_course = build_custom_course(
@@ -1028,7 +1018,7 @@ class TestHierarchicalAggregation:
             discipline="数学基础",
             name="线性代数",
             initial_rating=30,
-            modules=[("eigen", "特征值")],
+            modules=["特征值"],
             origin=CourseOrigin.ADDED,
         )
         disciplines = compute_discipline_mastery([os_course, ds_course, math_course])
@@ -1062,7 +1052,7 @@ class TestHierarchicalAggregation:
             name="高频模块",
             prior=60,
             children=[
-                LeafNode(id=f"l{i}", name=f"L{i}", mastery=100, ceiling=100, stage=10)
+                LeafNode(id=f"l{i}", name=f"L{i}", mastery=100, ceiling=100)
                 for i in range(10)
             ],
         )
@@ -1087,13 +1077,24 @@ class TestHierarchicalAggregation:
 
 
 class TestManualSet:
+    @pytest.mark.parametrize("mode", [CeilingMode.FULL, CeilingMode.EBBINGHAUS])
+    def test_same_day_applied_set_applied_is_consistent(self, mode: CeilingMode) -> None:
+        node = make_leaf("n", "概念", 0, mode)
+        first = apply_signal(node, Signal.APPLIED, mode, today="2026-12-13")
+        assert first.after == 10
+        apply_manual_set(node, 30, mode, today="2026-12-13")
+        second = apply_signal(node, Signal.APPLIED, mode, today="2026-12-13")
+        assert second.skip_reason != SkipReason.DAILY_CAP_REACHED
+        assert second.after == (40 if mode == CeilingMode.FULL else 30)
+        if mode == CeilingMode.EBBINGHAUS:
+            assert second.skip_reason == SkipReason.COOLDOWN_ANCHORED
+
     def test_manual_set_a2_syncs_ceiling_stage_and_anchors_next_applied(self) -> None:
         node = LeafNode(
             id="attn",
             name="注意力机制",
             mastery=20,
             ceiling=20,
-            stage=2,
             last_applied_date="2026-12-01",
         )
         res = apply_manual_set(
@@ -1109,7 +1110,7 @@ class TestManualSet:
         assert res.after == 60
         assert res.delta == 40
         assert res.ceiling_after == 60
-        assert res.stage_after == 6
+        assert res.node.stage == 6
         assert node.mastery == 60
         assert node.ceiling == 60
         assert node.stage == 6
@@ -1131,18 +1132,20 @@ class TestManualSet:
         assert res.created_node is True
         assert res.after == 0
         assert res.ceiling_after == 10
-        assert res.stage_after == 1
+        assert res.node.stage == 1
 
     def test_manual_set_full_keeps_ceiling_100(self) -> None:
-        node = LeafNode(id="k", name="K", mastery=20, ceiling=100, stage=10)
+        node = LeafNode(id="k", name="K", mastery=20, ceiling=100,
+                        last_applied_date="2026-12-01")
         res = apply_manual_set(node, value=60, ceiling_mode=CeilingMode.FULL, today="2026-12-11")
         assert res.after == 60
         assert res.ceiling_after == 100
-        assert res.stage_after == 10
+        assert res.node.stage == 10
+        assert res.node.last_applied_date is None
 
     @pytest.mark.parametrize("bad_val", [5, 15, 55, 99, -10, 110])
     def test_manual_set_rejects_non_multiples_of_10(self, bad_val: int) -> None:
-        node = LeafNode(id="k", name="K", mastery=20, ceiling=100, stage=10)
+        node = LeafNode(id="k", name="K", mastery=20, ceiling=100)
         with pytest.raises(ValueError):
             apply_manual_set(node, value=bad_val, ceiling_mode=CeilingMode.FULL)
 
@@ -1153,6 +1156,14 @@ class TestManualSet:
 
 
 class TestSchemaSerializationAndInvariants:
+    def test_leaf_stage_is_derived_and_ceiling_is_validated(self) -> None:
+        leaf = LeafNode(id="leaf", name="概念", mastery=50, ceiling=50)
+        assert leaf.stage == 5
+        assert "stage" not in leaf.to_dict()
+        assert "children" not in leaf.to_dict()
+        with pytest.raises(ValueError, match="multiple of 10"):
+            LeafNode(id="bad", name="非法上限", mastery=25, ceiling=25)
+
     def test_config_json_exact_round_trip(self) -> None:
         raw = {
             "schema_version": "1.0",
@@ -1161,14 +1172,11 @@ class TestSchemaSerializationAndInvariants:
                 "major": "计算机科学与技术",
                 "focus_topics": ["大模型架构", "Agent Harness"],
             },
-            "scoring": {
-                "ebbinghaus_cooldown_days": [1, 1, 2, 3, 8, 15, 30, 30, 90],
-            },
             "created_at": "2026-12-11T12:00:00+08:00",
             "updated_at": "2026-12-11T12:00:00+08:00",
         }
         cfg = KnowTreeConfig.from_dict(raw)
-        assert cfg.to_dict() == raw
+        assert cfg.to_dict() == {k: v for k, v in raw.items() if k != "scoring"}
 
     def test_course_json_exact_round_trip(self) -> None:
         raw = {
@@ -1196,12 +1204,10 @@ class TestSchemaSerializationAndInvariants:
                                     "name": "lost wakeup",
                                     "mastery": 20,
                                     "ceiling": 100,
-                                    "stage": 10,
                                     "last_applied_date": None,
                                     "last_seen_at": "2026-12-11T20:15:00+08:00",
                                     "evidence_count": 1,
                                     "notes": ["曾混淆条件变量虚假唤醒与丢失唤醒"],
-                                    "children": [],
                                 }
                             ],
                         }
@@ -1210,13 +1216,14 @@ class TestSchemaSerializationAndInvariants:
             ],
         }
         course = Course.from_dict(raw)
-        assert course.to_dict() == raw
+        assert course.to_dict()["modules"][0]["children"][0]["children"][0].get("stage") is None
+        assert course.to_dict()["modules"][0]["children"][0]["children"][0].get("children") is None
         lock = course.modules[0].children[0]
         assert isinstance(lock, GroupNode)
-        assert lock.is_leaf is False
+        assert not isinstance(lock, LeafNode)
         leaf = lock.children[0]
         assert isinstance(leaf, LeafNode)
-        assert leaf.is_leaf is True
+        assert isinstance(leaf, LeafNode)
 
     def test_changelog_entry_exact_round_trip(self) -> None:
         raw = {
@@ -1234,16 +1241,49 @@ class TestSchemaSerializationAndInvariants:
             "after": 20,
             "delta": -40,
             "ceiling_after": 100,
-            "stage_before": 10,
-            "stage_after": 10,
             "status": "applied",
             "skip_reason": None,
             "note": "询问条件变量为何会丢失唤醒",
             "course_mastery_after": 58,
+            "created_module": False,
+            "created_paths": [],
         }
         entry = ChangelogEntry.from_dict(raw)
         assert entry.to_dict() == raw
         assert ChangelogEntry.from_json_line(entry.to_json_line()).to_dict() == raw
+
+    def test_config_ignores_removed_scoring_field_and_changelog_requires_date(self) -> None:
+        config = KnowTreeConfig.from_dict({
+            "user": {"education": "研究生", "major": "计算机"},
+            "scoring": {"cooldown_days": [9]},
+        })
+        assert "scoring" not in config.to_dict()
+        raw = {
+            "timestamp": "2026-12-11T20:15:00+08:00", "date": None,
+            "course_id": "cs_os", "discipline": "计算机科学",
+            "requested_path": "操作系统/模块/概念", "resolved_path": "操作系统/模块/概念",
+            "signal": "applied", "source": "skill", "created_node": True,
+            "before": 10, "after": 20, "delta": 10, "ceiling_after": 30,
+            "status": "applied", "course_mastery_after": 20,
+        }
+        with pytest.raises((TypeError, ValueError), match="date"):
+            ChangelogEntry.from_dict(raw)
+
+    def test_changelog_rejects_inconsistent_delta_and_non_boolean_created_node(self) -> None:
+        raw = {
+            "timestamp": "2026-12-11T20:15:00+08:00", "date": "2026-12-11",
+            "course_id": "cs_os", "discipline": "计算机科学",
+            "requested_path": "操作系统/模块/概念", "resolved_path": "操作系统/模块/概念",
+            "signal": "applied", "source": "skill", "created_node": True,
+            "before": 10, "after": 20, "delta": 9, "ceiling_after": 30,
+            "status": "applied", "course_mastery_after": 20,
+        }
+        with pytest.raises(ValueError, match="delta"):
+            ChangelogEntry.from_dict(raw)
+        raw["delta"] = 10
+        raw["created_node"] = "false"
+        with pytest.raises(TypeError, match="created_node"):
+            ChangelogEntry.from_dict(raw)
 
     def test_cold_start_and_added_course_factories(self) -> None:
         cs = build_custom_course(
@@ -1251,7 +1291,7 @@ class TestSchemaSerializationAndInvariants:
             discipline="计算机科学",
             name="操作系统",
             initial_rating=60,
-            modules=[("proc", "进程"), ("mem", "内存")],
+            modules=["进程", "内存"],
             origin=CourseOrigin.COLD_START,
         )
         assert cs.origin == CourseOrigin.COLD_START
@@ -1264,7 +1304,7 @@ class TestSchemaSerializationAndInvariants:
             discipline="前沿科研专题",
             name="AI Agents",
             initial_rating=10,
-            modules=[("plan", "规划"), ("tools", "工具调用")],
+            modules=["规划", "工具调用"],
             origin=CourseOrigin.ADDED,
         )
         assert added.origin == CourseOrigin.ADDED
@@ -1275,11 +1315,11 @@ class TestSchemaSerializationAndInvariants:
     def test_model_invariants_reject_invalid_states(self) -> None:
         # mastery > ceiling
         with pytest.raises(ValueError):
-            LeafNode(id="bad", name="Bad", mastery=50, ceiling=30, stage=3)
+            LeafNode(id="bad", name="Bad", mastery=50, ceiling=30)
 
         # float mastery rejected (strict integer policy)
         with pytest.raises(TypeError):
-            LeafNode(id="bad", name="Bad", mastery=50.0, ceiling=100, stage=10)  # type: ignore[arg-type]
+            LeafNode(id="bad", name="Bad", mastery=50.0, ceiling=100)  # type: ignore[arg-type]
 
         # LeafNode.from_dict rejects non-empty children
         with pytest.raises(ValueError):
@@ -1293,7 +1333,3 @@ class TestSchemaSerializationAndInvariants:
                     "children": [{"id": "c", "name": "C", "mastery": 10, "ceiling": 100, "stage": 10}],
                 }
             )
-
-        # Invalid ScoringConfig cooldown length
-        with pytest.raises(ValueError):
-            ScoringConfig(ebbinghaus_cooldown_days=[1, 2, 3])

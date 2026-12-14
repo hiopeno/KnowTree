@@ -1,0 +1,219 @@
+{
+  "course_id": "learn_claude_code",
+  "discipline": "大模型与系统前沿",
+  "name": "Learn Claude Code",
+  "origin": "added",
+  "ceiling_mode": "ebbinghaus",
+  "initial_rating": 0,
+  "sources": [
+    "https://github.com/shareAI-lab/learn-claude-code",
+    "https://learn.shareai.run"
+  ],
+  "modules": [
+    {
+      "id": "s01_agent_loop",
+      "name": "s01 Agent Loop：智能体核心循环",
+      "concepts": [
+        "智能体公式：模型主体性与运行时外壳（Harness）分离",
+        "while True 核心控制循环与消息历史追加机制",
+        "tool_use 内容块判定与循环终止条件",
+        "单工具 Bash 闭环：感知、推理与环境执行链路",
+        "工具调用结果回填与多轮状态演进模式"
+      ]
+    },
+    {
+      "id": "s02_tool_use",
+      "name": "s02 Tool Use：多工具定义与查表分发",
+      "concepts": [
+        "结构化具名工具接口相对纯 Shell 拼接的优势",
+        "声明式工具 JSON Schema 定义（TOOLS 列表）",
+        "TOOL_HANDLERS 字典查表分发与循环解耦设计",
+        "五类核心文件与命令工具集（bash、读写、编辑与 glob）",
+        "单轮多 tool_use 顺序执行与结果成对回填"
+      ]
+    },
+    {
+      "id": "s03_permission",
+      "name": "s03 Permission：三道闸门权限管线",
+      "concepts": [
+        "安全边界下沉代码层与执行前拦截原则",
+        "工作区路径越界防护（safe_path）与 Bash 风险边界",
+        "闸门一：硬拒绝列表（Deny List）直接拦截高危命令",
+        "闸门二与三：上下文规则匹配与用户交互式审批",
+        "三段式权限管线（check_permission）短路放行机制"
+      ]
+    },
+    {
+      "id": "s04_hooks",
+      "name": "s04 Hooks：无侵入生命周期扩展点",
+      "concepts": [
+        "核心循环稳定化与外挂式扩展点架构",
+        "事件注册表（register_hook）与统一触发器（trigger_hooks）",
+        "UserPromptSubmit 输入拦截与上下文注入",
+        "PreToolUse 拦截门控与 PostToolUse 后处理回调",
+        "Stop 生命周期钩子控制循环退出与收尾审计"
+      ]
+    },
+    {
+      "id": "s05_todo_write",
+      "name": "s05 TodoWrite：任务规划清单与防漂移提醒",
+      "concepts": [
+        "长对话上下文稀释引发的目标漂移问题",
+        "TodoManager 内存计划表与无 eval 参数解析校验",
+        "任务项三态流转（pending、in_progress、completed）约束",
+        "单任务进行中约束与最大条目数上限控制",
+        "防漂移提醒计数器（rounds_since_todo）与自动注入"
+      ]
+    },
+    {
+      "id": "s06_subagent",
+      "name": "s06 Subagent：独立上下文子智能体委派",
+      "concepts": [
+        "中间探索过程污染父对话上下文的问题建模",
+        "独立全新 messages 列表与嵌套循环执行（run_subagent）",
+        "仅返回最终文本摘要的上下文隔离边界",
+        "同进程共享工作区（WORKDIR）与权限钩子复用",
+        "受限子工具集（SUB_TOOLS）与单层委派深度限制"
+      ]
+    },
+    {
+      "id": "s07_skill_loading",
+      "name": "s07 Skill Loading：技能按需加载与目录注入",
+      "concepts": [
+        "静态全量系统提示词导致的 Token 浪费与注意力分散",
+        "SKILL.md 文件结构与 YAML Frontmatter 元数据规范",
+        "SkillLoader 启动扫描与轻量级技能目录摘要生成",
+        "系统提示词注入目录索引与按需加载两阶段模式",
+        "load_skill 注册表按名查询与工具结果正文注入"
+      ]
+    },
+    {
+      "id": "s08_context_compact",
+      "name": "s08 Context Compact：四步上下文压缩管线",
+      "concepts": [
+        "上下文窗口容量上限与按信息损失递增的四步排序原则",
+        "第一步 tool_result_budget：超大工具输出落盘与预览保留",
+        "第二步 snip_compact：归档截断与 tool_use 配对完整性保护",
+        "第三步 micro_compact：已读旧工具结果占位替换与磁盘恢复",
+        "第四步 compact_history：历史转存与事实型状态摘要生成",
+        "裁剪后活跃用户请求（active_request）显式保活机制",
+        "API 超长拒绝后的响应式压缩（Reactive Compact）补救"
+      ]
+    },
+    {
+      "id": "s09_memory",
+      "name": "s09 Memory：跨会话长期记忆子系统",
+      "concepts": [
+        "会话内压缩与跨会话长期记忆的职责边界",
+        "单记忆单 Markdown 文件存储与四类记忆类型分类",
+        "MEMORY.md 索引重建与先选索引再加载正文两阶段召回",
+        "轻量模型相关性选择、关键词回退与背景指令隔离",
+        "回合后自动记忆提取与作用域过滤（persistent 与 current_task）",
+        "记忆整理（Consolidation）去重、快照回滚与一致性保障"
+      ]
+    },
+    {
+      "id": "s10_task_system",
+      "name": "s10 Task System：文件持久化依赖任务图",
+      "concepts": [
+        "TodoWrite 会话清单与持久化 Task System 的架构差异",
+        "TaskStore 磁盘 JSON 持久化与排他随机任务 ID 生成",
+        "两阶段任务图构建：先建节点再绑定 blockedBy 依赖边",
+        "依赖更新合法性校验与防自依赖及有向环检测",
+        "前置依赖全完成判定（can_start）与任务认领（claim_task）",
+        "任务完成触发下游依赖解锁（complete_task）机制"
+      ]
+    },
+    {
+      "id": "s11_background_tasks",
+      "name": "s11 Background Tasks：后台异步执行与通知注入",
+      "concepts": [
+        "同步长耗时命令阻塞主循环与显式 run_in_background 契约",
+        "BackgroundManager 守护线程调度与后台任务生命周期管理",
+        "独立进程组隔离与超时或退出时的进程组清理机制",
+        "即时占位 tool_result 返回与 tool_use 一对一配对不变式",
+        "后续轮次通知收集与 task_notification 异步注入机制"
+      ]
+    },
+    {
+      "id": "s12_cron_scheduler",
+      "name": "s12 Cron Scheduler：定时任务调度与空闲交付",
+      "concepts": [
+        "CronJob 数据模型与五段式 Cron 表达式合法性校验",
+        "到期先持久化入队与防同分钟重复触发（last_fired）",
+        "调度线程与队列消费线程解耦及 agent_lock 空闲交付",
+        "持久化定时任务原子替换写入（os.replace）与损坏告警",
+        "至少一次交付语义、调用失败回队与一次性任务清理",
+        "进程内本地时钟边界、非交互权限拒绝与外部调度选型"
+      ]
+    },
+    {
+      "id": "s13_agent_teams",
+      "name": "s13 Agent Teams：团队运行时与协作协议",
+      "concepts": [
+        "Lead 方案提议、用户确认边界与 TeammateRuntime 独立循环",
+        "队友 WORK 与 IDLE 持久生命周期状态机及跨任务上下文保留",
+        "基于文件收件箱的 MessageBus 进程外通信与运行时自动投递",
+        "任务结果（result）与空闲通知（idle_notification）双事件分离",
+        "IDLE 优先级调度、两步任务发现与进程加文件双锁原子认领",
+        "任务级可选 Git Worktree 绑定、目录解析与宿主侧安全移除",
+        "带类型与 request_id 的结构化控制协议与平滑关机握手",
+        "计划审批执行闸门、修改型工具锁定与 work version 防过期"
+      ]
+    },
+    {
+      "id": "s14_mcp_plugin",
+      "name": "s14 MCP Tools：外部工具发现与动态工具池",
+      "concepts": [
+        "MCP Server 与宿主 Harness 职责解耦及主循环零改动设计",
+        "MCPClient 工具发现（tools list）与远程调用（tools call）封装",
+        "每轮动态组装工具池（assemble_tool_pool）与热接入机制",
+        "命名空间前缀规范化、防名称冲突与 64 字符长度校验",
+        "闭包句柄绑定防参数覆盖与宿主侧只读权限策略授权",
+        "工具输入异常边界捕获与错误 tool_result 驱动模型自修复"
+      ]
+    },
+    {
+      "id": "s15_integrated_harness",
+      "name": "s15 Integrated Harness：多机制统一运行时集成",
+      "concepts": [
+        "单 while True 循环中全生命周期组件的挂载时序架构",
+        "统一动态工具池组装与多机制协同上下文构建",
+        "多源异步事件（Cron、收件箱、后台通知）统一唤醒主循环",
+        "LLM API 限流退避重试、输出上限升级与错误恢复管线",
+        "Lead、一次性 Subagent 与队友共享统一权限及钩子边界",
+        "前后台交互审批隔离与端到端长运行 Harness 集成模式"
+      ]
+    },
+    {
+      "id": "s16_workflow_runtime",
+      "name": "s16 Workflow Runtime：脚本编排与可续跑日志",
+      "concepts": [
+        "模型驱动单步决策与代码固化确定性编排的适用边界",
+        "Workflow 工具适配器、宿主可信注册表与启动前元数据校验",
+        "编排原语：parallel 等齐屏障、pipeline 流水线与 phase 分组",
+        "子智能体结构化 JSON Schema 输出校验与自动重试机制",
+        "SDK 风格任务生命周期与进度事件流（开始、进度、通知）",
+        "运行快照、排他 run lock 与逐条追加持久化 Journal 日志",
+        "基于语义稳定哈希调用键的断点续跑（resume）与缓存复用"
+      ]
+    },
+    {
+      "id": "s17_goal_loop",
+      "name": "s17 Goal Loop：独立判断器与目标闭环续跑",
+      "concepts": [
+        "工具调用停止与真实目标达成之间的判定鸿沟",
+        "会话级目标停止钩子（Goal Stop Hook）与 GoalController 架构",
+        "主执行模型与只读无工具独立判断器（PromptGoalEvaluator）分离",
+        "基于对话证据的可检查完成条件设计（终态、验证、约束）",
+        "异步后台任务未完成时的延迟判定（defer）与消息回流",
+        "双出口防死循环熔断（max_turns 与连续阻止上限）及状态恢复"
+      ]
+    }
+  ],
+  "aliases": [
+    "shareAI-lab/learn-claude-code",
+    "Claude Code"
+  ],
+  "order": 2
+}

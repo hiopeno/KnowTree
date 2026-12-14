@@ -15,16 +15,21 @@ SCHEMA_VERSION: str = "1.0"
 
 MIN_MASTERY: int = 0
 MAX_MASTERY: int = 100
-MIN_STAGE: int = 1
-MAX_STAGE: int = 10
 STAGE_STEP: int = 10
 
 EBBINGHAUS_COOLDOWN_DAYS: tuple[int, ...] = (1, 1, 2, 3, 8, 15, 30, 30, 90)
 MAX_NOTES_PER_NODE: int = 5
 
-INITIAL_RATING_VALUES: tuple[int, ...] = (0, 10, 30, 60, 90)
-
 FALLBACK_LEAF_NAME: str = "基础概念"
+FALLBACK_LEAF_ID: str = "basic_concepts"
+ERR_KNOWTREE = "ERR_KNOWTREE"
+ERR_CONFIG_NOT_FOUND = "ERR_CONFIG_NOT_FOUND"
+ERR_ALREADY_INITIALIZED = "ERR_ALREADY_INITIALIZED"
+ERR_COURSE_NOT_FOUND = "ERR_COURSE_NOT_FOUND"
+ERR_COURSE_ALREADY_EXISTS = "ERR_COURSE_ALREADY_EXISTS"
+ERR_INVALID_PATH = "ERR_INVALID_PATH"
+ERR_PATH_NOT_FOUND = "ERR_PATH_NOT_FOUND"
+ERR_INVALID_ARGUMENT = "ERR_INVALID_ARGUMENT"
 ERR_NON_LEAF_TARGET: str = "ERR_NON_LEAF_TARGET"
 ERR_MODULE_NOT_FOUND: str = "ERR_MODULE_NOT_FOUND"
 
@@ -40,6 +45,16 @@ class MasteryTier(StrEnum):
     MASTERED = "MASTERED"
 
 
+INITIAL_RATINGS: tuple[tuple[str, int, MasteryTier], ...] = (
+    ("没有印象", 0, MasteryTier.NONE),
+    ("略有印象", 10, MasteryTier.VAGUE),
+    ("较为了解", 30, MasteryTier.MODERATE),
+    ("熟悉", 60, MasteryTier.FAMILIAR),
+    ("掌握", 90, MasteryTier.PROFICIENT),
+)
+INITIAL_RATING_VALUES: tuple[int, ...] = tuple(item[1] for item in INITIAL_RATINGS)
+
+
 MASTERY_TIER_LABELS: dict[MasteryTier, str] = {
     MasteryTier.NONE: "没有印象",
     MasteryTier.VAGUE: "略有印象",
@@ -49,21 +64,8 @@ MASTERY_TIER_LABELS: dict[MasteryTier, str] = {
     MasteryTier.MASTERED: "精通",
 }
 
-INITIAL_RATING_MAP: dict[str, int] = {
-    "没有印象": 0,
-    "略有印象": 10,
-    "较为了解": 30,
-    "熟悉": 60,
-    "掌握": 90,
-}
-
-INITIAL_RATING_TIER_MAP: dict[MasteryTier, int] = {
-    MasteryTier.NONE: 0,
-    MasteryTier.VAGUE: 10,
-    MasteryTier.MODERATE: 30,
-    MasteryTier.FAMILIAR: 60,
-    MasteryTier.PROFICIENT: 90,
-}
+INITIAL_RATING_MAP: dict[str, int] = {label: value for label, value, _ in INITIAL_RATINGS}
+INITIAL_RATING_TIER_MAP: dict[MasteryTier, int] = {tier: value for _, value, tier in INITIAL_RATINGS}
 
 
 class CourseOrigin(StrEnum):
@@ -147,23 +149,11 @@ def validate_initial_rating(value: int, field_name: str = "initial_rating") -> i
     return checked
 
 
-def validate_stage(stage: int, field_name: str = "stage") -> int:
-    """Validate unlocked ceiling stage in [1, 10]."""
-    checked = _require_strict_int(stage, field_name)
-    if not (MIN_STAGE <= checked <= MAX_STAGE):
-        raise ValueError(
-            f"{field_name} must be between {MIN_STAGE} and {MAX_STAGE}, got {checked}"
-        )
-    return checked
-
-
 def validate_ceiling(ceiling: int, field_name: str = "ceiling") -> int:
     """Validate mastery ceiling in [10, 100]."""
     checked = _require_strict_int(ceiling, field_name)
-    if not (STAGE_STEP <= checked <= MAX_MASTERY):
-        raise ValueError(
-            f"{field_name} must be between {STAGE_STEP} and {MAX_MASTERY}, got {checked}"
-        )
+    if not (STAGE_STEP <= checked <= MAX_MASTERY) or checked % STAGE_STEP:
+        raise ValueError(f"{field_name} must be a multiple of 10 in 10..100, got {checked}")
     return checked
 
 
@@ -223,50 +213,10 @@ class UserProfile:
 
 
 @dataclass
-class ScoringConfig:
-    """Scoring parameters in config.json."""
-
-    ebbinghaus_cooldown_days: list[int] = field(
-        default_factory=lambda: list(EBBINGHAUS_COOLDOWN_DAYS)
-    )
-
-    def __post_init__(self) -> None:
-        cooldowns = list(self.ebbinghaus_cooldown_days)
-        if len(cooldowns) != len(EBBINGHAUS_COOLDOWN_DAYS):
-            raise ValueError(
-                f"ebbinghaus_cooldown_days must have length {len(EBBINGHAUS_COOLDOWN_DAYS)}, "
-                f"got {len(cooldowns)}"
-            )
-        validated: list[int] = []
-        for idx, days in enumerate(cooldowns):
-            checked = _require_strict_int(days, f"ebbinghaus_cooldown_days[{idx}]")
-            if checked < 1:
-                raise ValueError(
-                    f"ebbinghaus_cooldown_days[{idx}] must be >= 1, got {checked}"
-                )
-            validated.append(checked)
-        self.ebbinghaus_cooldown_days = validated
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "ebbinghaus_cooldown_days": list(self.ebbinghaus_cooldown_days),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ScoringConfig:
-        return cls(
-            ebbinghaus_cooldown_days=list(
-                data.get("ebbinghaus_cooldown_days", EBBINGHAUS_COOLDOWN_DAYS)
-            ),
-        )
-
-
-@dataclass
 class KnowTreeConfig:
     """Root config.json model."""
 
     user: UserProfile
-    scoring: ScoringConfig = field(default_factory=ScoringConfig)
     schema_version: str = SCHEMA_VERSION
     created_at: str = ""
     updated_at: str = ""
@@ -275,7 +225,6 @@ class KnowTreeConfig:
         return {
             "schema_version": self.schema_version,
             "user": self.user.to_dict(),
-            "scoring": self.scoring.to_dict(),
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -285,7 +234,6 @@ class KnowTreeConfig:
         return cls(
             schema_version=data.get("schema_version", SCHEMA_VERSION),
             user=UserProfile.from_dict(data["user"]),
-            scoring=ScoringConfig.from_dict(data.get("scoring", {})),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
         )
@@ -299,7 +247,6 @@ class LeafNode:
     name: str
     mastery: int
     ceiling: int
-    stage: int
     last_applied_date: str | None = None
     last_seen_at: str | None = None
     evidence_count: int = 0
@@ -310,7 +257,6 @@ class LeafNode:
         _require_non_empty_str(self.name, "name")
         validate_mastery(self.mastery, "mastery")
         validate_ceiling(self.ceiling, "ceiling")
-        validate_stage(self.stage, "stage")
         if self.mastery > self.ceiling:
             raise ValueError(
                 f"mastery ({self.mastery}) cannot exceed ceiling ({self.ceiling})"
@@ -320,13 +266,18 @@ class LeafNode:
         self.notes = [str(n) for n in self.notes]
 
     @property
-    def is_leaf(self) -> bool:
-        return True
+    def stage(self) -> int:
+        return self.ceiling // STAGE_STEP
 
     @property
     def is_measured(self) -> bool:
         """True once this leaf has at least one real dialogue or manual record."""
         return self.evidence_count > 0
+
+    @property
+    def has_history(self) -> bool:
+        return (self.evidence_count > 0 or bool(self.notes)
+                or self.last_seen_at is not None or self.last_applied_date is not None)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -334,12 +285,10 @@ class LeafNode:
             "name": self.name,
             "mastery": self.mastery,
             "ceiling": self.ceiling,
-            "stage": self.stage,
             "last_applied_date": self.last_applied_date,
             "last_seen_at": self.last_seen_at,
             "evidence_count": self.evidence_count,
             "notes": list(self.notes),
-            "children": [],
         }
 
     @classmethod
@@ -354,7 +303,6 @@ class LeafNode:
             name=data["name"],
             mastery=data["mastery"],
             ceiling=data["ceiling"],
-            stage=data["stage"],
             last_applied_date=data.get("last_applied_date"),
             last_seen_at=data.get("last_seen_at"),
             evidence_count=data.get("evidence_count", 0),
@@ -375,10 +323,6 @@ class GroupNode:
         _require_non_empty_str(self.id, "id")
         _require_non_empty_str(self.name, "name")
         validate_mastery(self.computed_mastery, "computed_mastery")
-
-    @property
-    def is_leaf(self) -> bool:
-        return False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -426,10 +370,6 @@ class ModuleNode:
         _require_non_empty_str(self.name, "name")
         validate_mastery(self.prior, "prior")
         validate_mastery(self.computed_mastery, "computed_mastery")
-
-    @property
-    def is_leaf(self) -> bool:
-        return False
 
     @classmethod
     def from_prior(
@@ -536,34 +476,42 @@ class ChangelogEntry:
     requested_path: str
     resolved_path: str
     redirected_from: str | None
-    signal: str | None
+    signal: Signal | None
     source: ChangeSource
     created_node: bool
     before: int
     after: int
     delta: int
     ceiling_after: int
-    stage_before: int
-    stage_after: int
     status: UpdateStatus
     skip_reason: SkipReason | None
     note: str | None
     course_mastery_after: int
+    created_module: bool = False
+    created_paths: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        for field_name in ("timestamp", "date", "course_id", "discipline", "requested_path", "resolved_path"):
+            _require_non_empty_str(getattr(self, field_name), field_name)
         validate_iso_date(self.date, "date")
         self.source = ChangeSource(self.source)
         self.status = UpdateStatus(self.status)
         if self.skip_reason is not None:
             self.skip_reason = SkipReason(self.skip_reason)
-        if isinstance(self.signal, Signal):
-            self.signal = self.signal.value
+        if self.signal is not None:
+            self.signal = Signal(self.signal)
+        if not isinstance(self.created_node, bool):
+            raise TypeError("created_node must be a bool")
+        if not isinstance(self.created_module, bool):
+            raise TypeError("created_module must be a bool")
+        if not isinstance(self.created_paths, list) or any(not isinstance(path, str) for path in self.created_paths):
+            raise TypeError("created_paths must be a list of strings")
         validate_mastery(self.before, "before")
         validate_mastery(self.after, "after")
         _require_strict_int(self.delta, "delta")
+        if self.delta != self.after - self.before:
+            raise ValueError("delta must equal after - before")
         validate_ceiling(self.ceiling_after, "ceiling_after")
-        validate_stage(self.stage_before, "stage_before")
-        validate_stage(self.stage_after, "stage_after")
         validate_mastery(self.course_mastery_after, "course_mastery_after")
 
     def to_dict(self) -> dict[str, Any]:
@@ -575,21 +523,21 @@ class ChangelogEntry:
             "requested_path": self.requested_path,
             "resolved_path": self.resolved_path,
             "redirected_from": self.redirected_from,
-            "signal": self.signal,
+            "signal": self.signal.value if self.signal is not None else None,
             "source": self.source.value,
             "created_node": self.created_node,
             "before": self.before,
             "after": self.after,
             "delta": self.delta,
             "ceiling_after": self.ceiling_after,
-            "stage_before": self.stage_before,
-            "stage_after": self.stage_after,
             "status": self.status.value,
             "skip_reason": (
                 self.skip_reason.value if self.skip_reason is not None else None
             ),
             "note": self.note,
             "course_mastery_after": self.course_mastery_after,
+            "created_module": self.created_module,
+            "created_paths": list(self.created_paths),
         }
 
     @classmethod
@@ -605,17 +553,17 @@ class ChangelogEntry:
             redirected_from=data.get("redirected_from"),
             signal=data.get("signal"),
             source=ChangeSource(data["source"]),
-            created_node=bool(data["created_node"]),
+            created_node=data["created_node"],
             before=data["before"],
             after=data["after"],
             delta=data["delta"],
             ceiling_after=data["ceiling_after"],
-            stage_before=data["stage_before"],
-            stage_after=data["stage_after"],
             status=UpdateStatus(data["status"]),
             skip_reason=SkipReason(skip_reason) if skip_reason is not None else None,
             note=data.get("note"),
             course_mastery_after=data["course_mastery_after"],
+            created_module=data.get("created_module", False),
+            created_paths=list(data.get("created_paths", [])),
         )
 
     def to_json_line(self) -> str:
@@ -637,33 +585,8 @@ class TransitionResult:
     before: int
     after: int
     delta: int
-    ceiling_before: int
     ceiling_after: int
-    stage_before: int
-    stage_after: int
     status: UpdateStatus
     skip_reason: SkipReason | None = None
     next_eligible_date: str | None = None
     note: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "node_id": self.node.id,
-            "node_name": self.node.name,
-            "signal": self.signal.value if self.signal is not None else None,
-            "source": self.source.value,
-            "created_node": self.created_node,
-            "before": self.before,
-            "after": self.after,
-            "delta": self.delta,
-            "ceiling_before": self.ceiling_before,
-            "ceiling_after": self.ceiling_after,
-            "stage_before": self.stage_before,
-            "stage_after": self.stage_after,
-            "status": self.status.value,
-            "skip_reason": (
-                self.skip_reason.value if self.skip_reason is not None else None
-            ),
-            "next_eligible_date": self.next_eligible_date,
-            "note": self.note,
-        }

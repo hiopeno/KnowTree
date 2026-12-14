@@ -1,0 +1,232 @@
+{
+  "course_id": "cs336_llm_scratch",
+  "discipline": "大模型与系统前沿",
+  "name": "CS336",
+  "origin": "added",
+  "ceiling_mode": "ebbinghaus",
+  "initial_rating": 0,
+  "sources": [
+    "https://cs336.stanford.edu/",
+    "https://github.com/stanford-cs336/lectures"
+  ],
+  "modules": [
+    {
+      "id": "overview_tokenization",
+      "name": "概览与分词（Overview & Tokenization）",
+      "concepts": [
+        "语言建模基本目标与比特级压缩视角",
+        "效率与计算资源乘积法则（Bitter Lesson）",
+        "字符级、字节级与词级分词的权衡",
+        "Unicode 与 UTF-8 字节编码边界处理",
+        "字节级 BPE 训练、合并规则与编解码",
+        "预分词正则切分与词表压缩率评估"
+      ]
+    },
+    {
+      "id": "pytorch_resource_accounting",
+      "name": "PyTorch 与计算资源估算（PyTorch & Resource Accounting）",
+      "concepts": [
+        "张量内存布局、视图与 einops 张量变换",
+        "浮点数精度格式（FP32、BF16、FP16、FP8、FP4）",
+        "混合精度训练与激活检查点显存权衡",
+        "矩阵乘法 FLOPs 估算与模型算力利用率（MFU）",
+        "算术强度（Arithmetic Intensity）与 Roofline 分析",
+        "训练单步显存构成与梯度累积机制"
+      ]
+    },
+    {
+      "id": "architectures_hyperparameters",
+      "name": "Transformer 架构与超参数（Architectures & Hyperparameters）",
+      "concepts": [
+        "Pre-Norm、双归一化与 RMSNorm 设计",
+        "门控前馈网络（SwiGLU、GeGLU）与无偏置线性层",
+        "旋转位置编码（RoPE）数学原理与实现",
+        "超参数比例共识（FFN 维度比、宽高比与词表规模）",
+        "预训练权重衰减机制与训练稳定性（z-loss、QK-Norm）",
+        "多查询与分组查询注意力（MQA 与 GQA）",
+        "滑动窗口与全注意力交替架构（Interleaved Attention）"
+      ]
+    },
+    {
+      "id": "attention_alternatives_moe",
+      "name": "注意力替代方案与混合专家（Attention Alternatives & MoE）",
+      "concepts": [
+        "线性注意力递归形式与状态空间模型（Mamba-2）",
+        "门控状态更新机制（Gated Delta Net）与混合架构",
+        "原生稀疏注意力与动态索引（DeepSeek Sparse Attention）",
+        "多头潜在注意力（MLA）与多词元预测（MTP）",
+        "混合专家（MoE）Top-k 路由与细粒度共享专家",
+        "MoE 负载均衡损失、无辅助损失偏置路由与路由稳定性",
+        "密集模型向 MoE 升级（Upcycling）与微调防过拟合"
+      ]
+    },
+    {
+      "id": "gpus_tpus_hardware",
+      "name": "GPU 与 TPU 硬件体系结构（GPUs & TPUs）",
+      "concepts": [
+        "GPU 执行层级（SM、Warp、SIMT 与控制分歧）",
+        "GPU 内存层次（寄存器、SRAM、L2 与 HBM 带宽墙）",
+        "Tensor Core 矩阵单元与 TPU 脉动阵列架构对比",
+        "低精度微缩放格式（MXFP8 与 MXFP4）加速原理",
+        "算子融合（Operator Fusion）与反向激活重计算",
+        "全局内存合并访问、分块（Tiling）与波量化",
+        "FlashAttention 分块矩阵乘与在线 Softmax 前向算法"
+      ]
+    },
+    {
+      "id": "kernels_triton",
+      "name": "GPU 算子剖析与 Triton 内核（Kernels & Triton）",
+      "concepts": [
+        "GPU 异步执行同步与可靠基准测试（Benchmarking）",
+        "PyTorch Profiler 与 Nsight 性能瓶颈剖析",
+        "torch.compile 自动算子融合与编译加速对比",
+        "Triton 分块编程模型（Program ID、指针算术与掩码）",
+        "Triton 融合逐元素与归约算子（GELU、Softmax、行求和）",
+        "Triton 分块矩阵乘与融合激活（MatMul-ReLU）内核"
+      ]
+    },
+    {
+      "id": "parallelism_primitives",
+      "name": "分布式集合通信与并行原语（Parallelism Primitives）",
+      "concepts": [
+        "集合通信原语（Broadcast、Reduce、AllReduce、AllGather）",
+        "ReduceScatter 与 AllReduce 的两阶段通信等价性",
+        "NCCL 通信库与 PyTorch 分布式进程组（torch.distributed）",
+        "集合通信带宽与延迟基准测试方法",
+        "基础数据并行（DDP）梯度同步实现机制",
+        "基础张量并行与流水线并行的张量切分通信模式"
+      ]
+    },
+    {
+      "id": "large_scale_parallelism",
+      "name": "大规模并行训练与 3D 架构组合（Large-Scale Parallelism）",
+      "concepts": [
+        "机内高速互联与机间集群网络拓扑（树状与 TPU 环形网格）",
+        "ZeRO Stage 1、2 与 3（FSDP）状态切分与通信开销",
+        "流水线并行微批次调度与零气泡（Zero-Bubble）流水线",
+        "Transformer 行列张量并行与序列并行（SP）激活内存切分",
+        "专家并行（EP）与注意力路由解耦并行设计",
+        "上下文并行（CP 与 Ring Attention）长序列训练",
+        "3D 与 4D 混合并行配比法则及前沿大模型集群配置"
+      ]
+    },
+    {
+      "id": "scaling_laws_basics",
+      "name": "缩放定律基础（Scaling Laws Basics）",
+      "concepts": [
+        "数据缩放幂律、对数线性关系与内在维度理论",
+        "有限数据重复训练（Data Repetition）与分布偏移缩放",
+        "跨架构与优化器选择的代理小模型缩放预测",
+        "临界批大小（Critical Batch Size）与损失目标关系",
+        "Kaplan 与 Chinchilla 算力最优分配定律对比",
+        "Chinchilla 三类拟合方法（包络线、IsoFLOPs 与联合拟合）",
+        "训练最优与推理成本最优的模型参数配比权衡"
+      ]
+    },
+    {
+      "id": "inference_optimization",
+      "name": "大模型推理优化（Inference）",
+      "concepts": [
+        "推理 Prefill 计算受限与 Decode 访存受限特征分析",
+        "吞吐量、首词延迟（TTFT）与逐词延迟（TPOT）权衡",
+        "KV Cache 显存估算与架构级缓存压缩（CLA、局部注意力）",
+        "权重量化（AWQ）与结构化剪枝有损加速方法",
+        "投机采样（Speculative Sampling）无损并行验证解码",
+        "连续批处理（Continuous Batching）动态请求调度",
+        "PagedAttention 虚拟分页显存管理与前缀共享"
+      ]
+    },
+    {
+      "id": "scaling_case_studies_mup",
+      "name": "缩放定律实战与 μP 参数化（Scaling Case Studies & μP）",
+      "concepts": [
+        "前沿模型缩放实践配方（MiniCPM、DeepSeek、Qwen 与 Llama 3）",
+        "预热-稳定-衰减（WSD）学习率调度与复用检查点",
+        "学习率与批大小的跨规模网格搜索与凸性趋势",
+        "矩阵参数优化器（Muon）与优化器跨规模行为差异",
+        "最大更新参数化（μP）激活稳定性条件推导",
+        "μP 超参数零样本迁移及其在 RMSNorm 与权重衰减下的局限"
+      ]
+    },
+    {
+      "id": "evaluation",
+      "name": "大模型评测体系（Evaluation）",
+      "concepts": [
+        "评测核心难题：从抽象能力构念到可量化指标",
+        "困惑度（Perplexity）分布内外评测与条件困惑度",
+        "知识考试类基准（MMLU、MMLU-Pro）与完形基准",
+        "开放对话偏好评测、纯推理基准与智能体（Agentic）评测",
+        "模型安全性评测与对抗鲁棒性评估",
+        "评测真实性、效度分析与训练测试集数据污染检测"
+      ]
+    },
+    {
+      "id": "data_sources_datasets",
+      "name": "预训练数据来源与数据集演进（Data Sources & Datasets）",
+      "concepts": [
+        "主流原始语料来源（Common Crawl、Wikipedia、GitHub 与 arXiv）",
+        "网页与书籍语料演进（WebText、C4、The Pile 与 RefinedWeb）",
+        "开源高质量预训练数据集（Dolma、DCLM、Nemotron-CC 与 The Stack）",
+        "开放许可合规语料库构建（Common Pile）",
+        "预训练数据知识产权、开源许可证与版权诉讼风险"
+      ]
+    },
+    {
+      "id": "data_filtering_deduplication",
+      "name": "数据清洗、去重与配比混合（Data Filtering & Deduplication）",
+      "concepts": [
+        "原始网页 WARC 到纯文本抽取与格式转换清洗",
+        "启发式规则过滤与基于分类器的模型质量过滤",
+        "基于哈希函数的精确文档与片段去重",
+        "Jaccard 相似度、MinHash 与局部敏感哈希（LSH）近似去重",
+        "多领域数据配比混合（Data Mixing）与动态课程权重",
+        "大规模合成数据生成与后训练指令数据构造"
+      ]
+    },
+    {
+      "id": "midtraining_sft_rlhf",
+      "name": "中期训练与监督微调对齐（Midtraining, SFT & RLHF）",
+      "concepts": [
+        "指令微调（SFT）数据集演进、风格偏差与长度效应",
+        "微调阶段知识提取边界与幻觉诱发机制",
+        "中期训练（Midtraining）与两阶段预训练微调衔接",
+        "RLHF 成对人类偏好标注、众包偏差与生成验证鸿沟",
+        "AI 反馈强化学习（RLAIF）与宪法式自对齐",
+        "PPO 策略优化与直接偏好优化（DPO、SimPO）推导对比",
+        "奖励模型过优化（Overoptimization）与输出分布模式坍塌"
+      ]
+    },
+    {
+      "id": "post_training_rlvr",
+      "name": "可验证奖励强化学习（Post-Training RLVR）",
+      "concepts": [
+        "语言模型 PPO 工程实现、KL 惩罚塑形与广义优势估计（GAE）",
+        "组相对策略优化（GRPO）无价值网络优势计算",
+        "GRPO 标准差归一化与响应长度偏差分析（Dr. GRPO）",
+        "长思维链推理强化学习案例（DeepSeek-R1 与 Kimi K1.5）",
+        "思维链蒸馏、难度课程过滤与思考模式融合（Qwen 3）",
+        "测试时计算扩展（Test-Time Scaling）与智能体强化学习（Agentic RL）",
+        "大规模强化学习异步采样与推理训练基础设施"
+      ]
+    },
+    {
+      "id": "multimodal_models",
+      "name": "多模态大模型与视觉对齐（Multimodal Models）",
+      "concepts": [
+        "视觉语言对比预训练编码器（CLIP 与 SigLIP）",
+        "视觉编码器、投影器与语言模型拼接范式（LLaVA 系列）",
+        "动态分辨率视觉切块与多图视频跨模态迁移（LLaVA-OneVision）",
+        "多模态旋转位置编码（MRoPE、交错 MRoPE）与 DeepStack 跨层融合",
+        "原生离散早期融合多模态架构（Chameleon 与 VQ-VAE 图像分词）",
+        "多模态混合熵训练不稳定性与对齐稳定化机制"
+      ]
+    }
+  ],
+  "aliases": [
+    "Stanford CS336",
+    "CS336: Language Modeling from Scratch",
+    "Language Modeling from Scratch",
+    "cs336"
+  ],
+  "order": 1
+}

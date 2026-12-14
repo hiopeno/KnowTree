@@ -1,32 +1,5 @@
 #!/usr/bin/env python3
-"""清理 KnowTree 本地数据，支持两种模式：
-
-1. `interactions`（保留初始化知识图）：
-   保留 `config.json`、课程大纲归档（`curriculum/`）与课程初始化骨架，仅清理用户与
-   Agent 交互过程中产生的掌握度变化、学习笔记、动态新增节点/子知识点、`其他知识`
-   树中的交互内容、`changelog.jsonl` 中的非初始化记录与旧 `dashboard.html`。
-2. `all`（清理全部本地数据）：
-   彻底删除本地加载的课程 JSON、`curriculum/`、变更日志、`config.json` 与可视化看板。
-
-默认会同时检查：
-- 当前生效的 KnowTree 数据目录（优先级：`--data-dir` > `$KNOWTREE_HOME` > `~/.knowtree`）
-- 仓库本地数据目录（`<repo>/data/`）与根目录导出的 `<repo>/dashboard.html`
-
-安全特性：
-- 仅清理 KnowTree 已知产物，绝不会误删用户主目录或其他无关文件；
-- 支持 `--dry-run` 预演查看将要重置或删除的内容；
-- 直接运行无参数时提供交互式模式选择，默认需要确认；传入 `-y/--yes` 可跳过确认；
-- 支持 `--mode {all,interactions}`、`--reset-interactions`、`--workspace-only`、
-  `--home-only`、`--data-dir <path>` 与 `--keep-config`（仅 `all` 模式）。
-
-使用示例：
-  python3 scripts/clean_local_data.py                                # 交互式选择清理模式
-  python3 scripts/clean_local_data.py --mode interactions --dry-run  # 预览仅清理交互痕迹
-  python3 scripts/clean_local_data.py --reset-interactions --yes     # 直接重置为初始化知识图
-  python3 scripts/clean_local_data.py --mode all --dry-run           # 预览清理全部本地数据
-  python3 scripts/clean_local_data.py --yes                          # 直接清理全部本地数据
-  python3 scripts/clean_local_data.py --home-only --keep-config --yes
-"""
+"""Safely clean KnowTree files or reset interaction data while preserving setup."""
 
 from __future__ import annotations
 
@@ -52,6 +25,7 @@ def _bootstrap() -> None:
 
 _bootstrap()
 
+from knowtree.maintenance import reset_interactions  # noqa: E402
 from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 
 # 仅允许在数据目录内清理的 KnowTree 已知产物名称（all 模式）
@@ -203,8 +177,6 @@ def _print_interaction_preview(
             continue
         output_fn(f"\n数据目录：{report['data_dir']}")
         for item in report["courses_reset"]:
-            if item["course_id"] == "other_knowledge":
-                continue
             source_label = restore_labels.get(
                 item["restore_source"], item["restore_source"]
             )
@@ -248,58 +220,15 @@ def _print_interaction_preview(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="clean_local_data.py",
-        description=(
-            "清理 KnowTree 本地数据：支持清理全部数据，或保留初始化知识图仅清理用户与 Agent 交互痕迹"
-        ),
-    )
-    parser.add_argument(
-        "--mode",
-        choices=(MODE_ALL, MODE_INTERACTIONS),
-        default=None,
-        help=(
-            "清理模式：interactions=保留初始化知识图并仅清理交互痕迹与记录；"
-            "all=清理全部本地数据（交互模式下省略时将弹出菜单选择）"
-        ),
-    )
-    parser.add_argument(
-        "--reset-interactions",
-        action="store_true",
-        help="等同于 --mode interactions（保留初始化知识图，仅清理用户与 Agent 交互痕迹）",
-    )
+    parser = argparse.ArgumentParser(prog="clean_local_data.py", description="Clean KnowTree data safely")
+    parser.add_argument("--mode", choices=(MODE_ALL, MODE_INTERACTIONS))
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument(
-        "--workspace-only",
-        action="store_true",
-        help="仅作用于当前仓库下的 data/ 与 dashboard.html（保留 ~/.knowtree）",
-    )
-    scope.add_argument(
-        "--home-only",
-        action="store_true",
-        help="仅作用于全局数据目录（$KNOWTREE_HOME 或 ~/.knowtree，保留仓库 data/）",
-    )
-    parser.add_argument(
-        "--data-dir",
-        default=None,
-        help="指定要清理的 KnowTree 数据目录（覆盖 $KNOWTREE_HOME / ~/.knowtree）",
-    )
-    parser.add_argument(
-        "--keep-config",
-        action="store_true",
-        help="仅在 all 模式下生效：保留 config.json（清理课程树、curriculum、变更日志与看板）",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="仅预览将要清理或重置的内容，不执行实际修改或删除",
-    )
-    parser.add_argument(
-        "-y",
-        "--yes",
-        action="store_true",
-        help="跳过交互确认，直接执行清理",
-    )
+    scope.add_argument("--workspace-only", action="store_true")
+    scope.add_argument("--home-only", action="store_true")
+    parser.add_argument("--data-dir", help="Override the global KnowTree data directory")
+    parser.add_argument("--keep-config", action="store_true", help="Keep config.json in all mode")
+    parser.add_argument("--dry-run", action="store_true", help="Preview without changing files")
+    parser.add_argument("-y", "--yes", action="store_true", help="Skip confirmation")
     return parser
 
 
@@ -310,12 +239,7 @@ def _resolve_mode(
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
 ) -> str | None:
-    if args.reset_interactions:
-        if args.mode == MODE_ALL:
-            output_fn("参数错误：--reset-interactions 不能与 --mode all 同时使用。")
-            return "error"
-        mode: str | None = MODE_INTERACTIONS
-    elif args.mode is not None:
+    if args.mode is not None:
         mode = args.mode
     elif args.keep_config or args.yes or args.dry_run:
         mode = MODE_ALL
@@ -400,7 +324,7 @@ def _run_interactions_clean(
         spec_dirs.append(ref_curriculum)
 
     previews = [
-        KnowTreeStore(d).reset_interactions(spec_dirs=spec_dirs, dry_run=True)
+        reset_interactions(KnowTreeStore(d), spec_dirs=spec_dirs, dry_run=True)
         for d in data_dirs
     ]
     has_changes = any(r["changed"] for r in previews) or bool(stale_dashboards)
@@ -430,13 +354,8 @@ def _run_interactions_clean(
     for d, preview in zip(data_dirs, previews):
         if not preview["changed"]:
             continue
-        result = KnowTreeStore(d).reset_interactions(
-            spec_dirs=spec_dirs, dry_run=False
-        )
-        reset_courses_total += sum(
-            item["course_id"] != "other_knowledge"
-            for item in result["courses_reset"]
-        )
+        result = reset_interactions(KnowTreeStore(d), spec_dirs=spec_dirs, dry_run=False)
+        reset_courses_total += len(result["courses_reset"])
         if result["reset_other_knowledge"] is not None and result["reset_other_knowledge"]["changed"]:
             reset_other_total += 1
         removed_changelog_total += int(result["changelog_removed"])

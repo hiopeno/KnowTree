@@ -12,14 +12,14 @@ description: >-
 
 # KnowTree Course Curriculum Builder (Anti-Drift Sub-Skill)
 
-> **Core Principle (LLM Researches & Structures, Python Validates & Persists)**: Use web search to ground every course in authoritative sources, organize by **conceptual knowledge domains** (never by week/lecture numbers), ask **only one course-level 5-tier rating**, and persist strictly via `knowtree import-course` (never hand-edit `~/.knowtree/courses/*.json`).
+> **Core Principle (LLM Researches & Structures, Python Validates & Persists)**: Use web search to ground every course in authoritative sources, preserve the official course directory and its unit boundaries whenever available, ask **only one course-level 5-tier rating**, and persist strictly via `knowtree import-course` (never hand-edit `~/.knowtree/courses/*.json`). When no explicit directory exists, organize concepts by coherent knowledge domain rather than week or lecture.
 
 ## Step 1: Check Existing Courses & Disciplines First
 
-1. Run `knowtree summary --json --compact` to inspect existing courses and L1 `disciplines`:
+1. Run `knowtree summary --json` to inspect existing courses and L1 `disciplines`:
    - If the course already exists, confirm with the user whether to overwrite with `--force`.
-   - If `ERR_CONFIG_NOT_FOUND` is returned (brand-new data directory), you may proceed directly—`knowtree import-course` automatically bootstraps a valid `config.json` (or ask the user to run `knowtree init` if they want to fill their profile first).
-2. If the requested course matches a built-in template, you can either run `knowtree add-course --name "<课程名>" --rating <0|10|30|60|90> --json` directly OR research/customize it via Steps 2–5 below.
+   - If `ERR_CONFIG_NOT_FOUND` is returned (brand-new data directory), you may proceed directly—`knowtree import-course` automatically bootstraps a valid `config.json` (or ask the user to run `python3 scripts/init_skills.py` if they want to fill their profile first).
+2. If the requested course matches a built-in template, you can either run `knowtree import-course --builtin "<课程名>" --rating <0|10|30|60|90> --json` directly OR research/customize it via Steps 2–5 below.
 
 ## Step 2: Authoritative Multi-Source Web Research (Latest Offering First)
 

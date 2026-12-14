@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""移除（卸载）已挂载到各 Agent 客户端目录的 KnowTree Skills 与集成配置。
-
-默认会自动扫描以下 3 个主流客户端目录中的 KnowTree Skills（`knowtree-learning`、
-`knowtree-curriculum` 等所有 `skill/*/SKILL.md`）以及对应 Sticky Rules / MCP 注册：
-  - agents      : `~/.agents/skills`（对应 Codex）
-  - antigravity : `~/.gemini/config/skills`
-  - claude      : `~/.claude/skills`
-
-安全特性：
-  - 仅移除指向本仓库的软链接或本仓库安装/复制的 Skill 目录，不会误删第三方同名 Skill（如需强制移除请传 `--force`）；
-  - 绝不会删除用户学习数据（`~/.knowtree/` 或仓库 `data/`；如需清理学习数据请使用 `scripts/clean_local_data.py`）；
-  - 默认执行前打印清单并交互确认，传入 `-y/--yes` 可直接执行；支持 `--dry-run` 预演。
-
-常用示例：
-  python3 scripts/remove_skills.py --dry-run
-  python3 scripts/remove_skills.py --yes
-  python3 scripts/remove_skills.py --target agents --yes
-  python3 scripts/remove_skills.py --skill knowtree-curriculum --yes
-  python3 scripts/remove_skills.py --dir /path/to/project/.agents/skills --yes
-"""
+"""Remove KnowTree Skills, Sticky Rules, and MCP registrations from agent clients."""
 
 from __future__ import annotations
 
@@ -43,9 +24,8 @@ def _bootstrap() -> None:
 _bootstrap()
 
 from knowtree.integrations import (  # noqa: E402
-    ALL_RULE_CLIENTS,
+    CLIENT_SPECS,
     DEFAULT_SKILLS_SOURCE_DIR,
-    MCP_CLIENTS,
     collect_removal_candidates,
     discover_skills,
     get_rule_target_files,
@@ -55,59 +35,24 @@ from knowtree.integrations import (  # noqa: E402
     resolve_clients_for_targets,
     resolve_target_dirs,
 )
+from knowtree.utils import split_csv_tokens  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="remove_skills.py",
-        description="安全移除各 Agent 客户端目录中已挂载的 KnowTree Skills 与集成配置（不删除 ~/.knowtree 学习数据）",
+        description="Remove KnowTree Skills and client integrations; learning data is retained",
     )
-    parser.add_argument(
-        "--target",
-        action="append",
-        default=None,
-        help="要清理的预设客户端目录：agents | antigravity | claude | all（默认：all，可重复或逗号分隔）",
-    )
-    parser.add_argument(
-        "--dir",
-        dest="dirs",
-        action="append",
-        default=None,
-        help="额外指定自定义 Skill 目录路径（可重复）",
-    )
-    parser.add_argument(
-        "--skill",
-        dest="skills",
-        action="append",
-        default=None,
-        help="仅移除指定的 Skill 名称（默认移除全部本地 KnowTree Skills，可重复或逗号分隔）",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="强制移除指向外部路径的同名软链接或非本仓库创建的同名目录",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="仅预览将要移除的 Skill 与配置，不执行实际删除",
-    )
-    parser.add_argument(
-        "-y",
-        "--yes",
-        action="store_true",
-        help="跳过交互确认，直接执行卸载",
-    )
-    parser.add_argument(
-        "--keep-sticky-rules",
-        action="store_true",
-        help="卸载 Skills 时保留 KnowTree Sticky Rules",
-    )
-    parser.add_argument(
-        "--keep-mcp-config",
-        action="store_true",
-        help="卸载 Skills 时保留 KnowTree MCP 注册",
-    )
+    parser.add_argument("--target", action="append", default=None,
+                        help="Client targets: agents, antigravity, claude, or all")
+    parser.add_argument("--dir", dest="dirs", action="append", default=None)
+    parser.add_argument("--skill", dest="skills", action="append", default=None,
+                        help="Remove only named Skills (repeatable or comma separated)")
+    parser.add_argument("--force", action="store_true", help="Force removal of conflicting Skill directories")
+    parser.add_argument("--dry-run", action="store_true", help="Preview without removing files")
+    parser.add_argument("-y", "--yes", action="store_true", help="Skip confirmation")
+    parser.add_argument("--keep-sticky-rules", action="store_true", help="Keep KnowTree Sticky Rules")
+    parser.add_argument("--keep-mcp-config", action="store_true", help="Keep KnowTree MCP entries")
     return parser
 
 
@@ -128,10 +73,10 @@ def main(
 
     if args.skills and all_skills:
         wanted = {
-            name.strip()
+            name
             for raw in args.skills
-            for name in raw.split(",")
-            if name.strip()
+            for name in split_csv_tokens(raw)
+            if name
         }
         available = {s.name for s in all_skills}
         unknown = sorted(wanted - available)
@@ -161,19 +106,19 @@ def main(
     )
     target_clients = set(
         resolve_clients_for_targets(
-            args.target, args.dirs, default_clients=ALL_RULE_CLIENTS
+            args.target, args.dirs, default_clients=tuple(CLIENT_SPECS)
         )
     )
     rule_files = get_rule_target_files(home_dir)
     rules = (
         []
         if args.keep_sticky_rules
-        else [rule_files[c] for c in ALL_RULE_CLIENTS if c in target_clients]
+        else [rule_files[c] for c in CLIENT_SPECS if c in target_clients]
     )
     mcp_clients = (
         []
         if args.keep_mcp_config
-        else [c for c in MCP_CLIENTS if c in target_clients]
+        else [c for c, spec in CLIENT_SPECS.items() if spec.mcp_rel_file is not None and c in target_clients]
     )
 
     if not candidates and not rules and not mcp_clients:

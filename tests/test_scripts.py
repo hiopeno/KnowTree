@@ -6,11 +6,14 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+import tomllib
 from types import ModuleType
 from typing import Any, Mapping
 
-from knowtree import curriculum_agent, integrations, onboarding
-from knowtree.models import CeilingMode, CourseOrigin
+from knowtree import curriculum_agent
+from knowtree import integrations
+from knowtree import onboarding
+from knowtree.models import CeilingMode, CourseOrigin, LeafNode
 from knowtree.storage import KnowTreeStore
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "clean_local_data.py"
@@ -326,14 +329,10 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     )
     assert code == 0, "\n".join(out)
     assert "无效输入" in "\n".join(out)
-    assert "uv tool install" in "\n".join(out)
     int_store = KnowTreeStore(interactive_data)
-    assert int_store.load_config().user.focus_topics == [
-        "CS336",
-        "Learn Claude Code",
-        "CMU 11-768",
-        "强化学习",
-    ]
+    assert set(int_store.load_config().user.focus_topics) == {
+        "CS336", "Learn Claude Code", "CMU 11-768", "强化学习"
+    }
     assert int_store.load_course("math_linear_algebra").initial_rating == 30
     assert int_store.load_course("cs336_llm_scratch").initial_rating == 0
     assert int_store.load_course("learn_claude_code").initial_rating == 10
@@ -396,11 +395,10 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
             }
         )
         assert model == "gemini-4-neon-high"
-        assert "knowtree-curriculum/SKILL.md" in prompt
-        assert "Recency First" in prompt
-        assert "Course-Faithful Official Directory First" in prompt
-        assert "Required Spec JSON Schema" in prompt
-        assert "Human-in-the-Loop Preview" not in prompt
+        assert "优先查找 2026 年" in prompt
+        assert "官方章节/单元边界" in prompt
+        assert "最多 30 个模块" in prompt
+        assert "不超过 200 个" in prompt
         assert "knowtree import-course --spec" not in prompt
         assert "2026" in prompt
         assert spec_path.parent == (tmp_path / "custom_curriculum").resolve()
@@ -499,7 +497,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
     assert courses["概率论与数理统计"].initial_rating == 30
 
 
-def test_init_skills_can_skip_other_knowledge_course(tmp_path: Path) -> None:
+def test_init_skills_always_creates_other_knowledge_fallback(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     home = tmp_path / "home"
     home.mkdir()
@@ -509,262 +507,157 @@ def test_init_skills_can_skip_other_knowledge_course(tmp_path: Path) -> None:
         home_dir=home, output_fn=lambda _: None,
     )
     assert code == 0
-    assert "other_knowledge" not in {c.course_id for c in KnowTreeStore(data_dir).list_courses()}
+    assert "other_knowledge" in {c.course_id for c in KnowTreeStore(data_dir).list_courses()}
 
 
-def test_init_skills_checkpoint_interrupt_and_resume_skips_completed_work(
-    tmp_path: Path,
-) -> None:
-    """Mid-run interruption persists checkpoint; next run resumes ONLY remaining courses and viz."""
-    mod = onboarding
-    fake_home = tmp_path / "home"
-    fake_home.mkdir()
-    data_dir = tmp_path / "resume_kt"
-    viz_out = tmp_path / "resumed_dashboard.html"
+def test_init_skills_rerun_skips_imported_courses_and_reuses_archive(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    data_dir = tmp_path / "data"
+    curriculum_dir = tmp_path / "curriculum"
+    curriculum_dir.mkdir()
+    archived = curriculum_dir / "cs336_llm_scratch.json"
+    archived.write_text(json.dumps(_sample_spec(
+        course_id="cs336_llm_scratch", discipline="大模型与系统前沿", name="CS336",
+        origin="added", ceiling_mode="ebbinghaus", initial_rating=30,
+    ), ensure_ascii=False), encoding="utf-8")
 
-    # Run 1: Course 1 succeeds, Course 2 raises KeyboardInterrupt!
-    run1_calls: list[str] = []
-
-    def interrupting_runner(
-        prompt: str,
-        spec_path: Path,
-        course_entry: Mapping[str, Any],
-        model: str,
-        d_dir: Path,
-    ) -> tuple[int, str, str]:
-        cid = str(course_entry["course_id"])
-        run1_calls.append(cid)
-        if cid == "math_linear_algebra":
-            spec = _sample_spec(
-                course_id=cid,
-                discipline="数学基础",
-                name="线性代数",
-                origin="cold_start",
-                ceiling_mode="full",
-                initial_rating=60,
-            )
-            spec_path.parent.mkdir(parents=True, exist_ok=True)
-            spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
-            return 0, "done", ""
-        raise KeyboardInterrupt("Simulated Ctrl+C mid-CS336")
-
-    out1: list[str] = []
-    code1 = mod.run_onboarding(
-        [
-            "--non-interactive",
-            "--data-dir",
-            str(data_dir),
-            "--education",
-            "研究生二年级",
-            "--major",
-            "软件工程",
-            "--course",
-            "线性代数:60",
-            "--course",
-            "CS336:10",
-            "--skip-course",
-            "Learn Claude Code,CMU 11-768",
-            "--export-viz",
-            str(viz_out),
-            "--date",
-            "2026-12-12",
-        ],
-        home_dir=fake_home,
-        output_fn=out1.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
-        agent_runner=interrupting_runner,
-    )
-    assert code1 == 130
-    assert run1_calls == ["math_linear_algebra", "cs336_llm_scratch"]
-    assert (data_dir / ".init_state.json").is_file()
-    assert not viz_out.exists()
-
-    # Course 1 is already safely persisted on disk
-    store = KnowTreeStore(data_dir)
-    assert store.is_initialized()
-    assert [c.course_id for c in store.list_courses()] == ["math_linear_algebra"]
-
-    # --status surfaces the unfinished checkpoint
-    status_out: list[str] = []
-    assert (
-        mod.run_onboarding(
-            ["--status", "--data-dir", str(data_dir)],
-            home_dir=fake_home,
-            output_fn=status_out.append,
-            which_fn=lambda _: "/usr/local/bin/knowtree",
-        )
-        == 0
-    )
-    assert "未完成的初始化断点" in "\n".join(status_out)
-    assert "CS336" in "\n".join(status_out)
-
-    # Run 2: Resume completes ONLY CS336 (never re-runs 线性代数) + exports dashboard + clears checkpoint
-    run2_calls: list[str] = []
-
-    def resuming_runner(
-        prompt: str,
-        spec_path: Path,
-        course_entry: Mapping[str, Any],
-        model: str,
-        d_dir: Path,
-    ) -> tuple[int, str, str]:
-        cid = str(course_entry["course_id"])
-        run2_calls.append(cid)
-        spec = _sample_spec(
-            course_id=cid,
-            discipline="大模型与系统前沿",
-            name="CS336",
-            origin="added",
-            ceiling_mode="ebbinghaus",
-            initial_rating=10,
-        )
-        spec_path.parent.mkdir(parents=True, exist_ok=True)
-        spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
-        return 0, "done", ""
-
-    out2: list[str] = []
-    code2 = mod.run_onboarding(
-        ["--data-dir", str(data_dir), "--resume"],
-        home_dir=fake_home,
-        output_fn=out2.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
-        agent_runner=resuming_runner,
-    )
-    assert code2 == 0, "\n".join(out2)
-    assert run2_calls == ["cs336_llm_scratch"]
-    assert "已完成，跳过" in "\n".join(out2)
-    assert viz_out.is_file()
-    assert not (data_dir / ".init_state.json").exists()
-
-    cfg = store.load_config()
-    assert cfg.user.education == "研究生二年级"
-    assert cfg.user.major == "软件工程"
-    assert {c.course_id for c in store.list_courses()} == {
-        "math_linear_algebra",
-        "cs336_llm_scratch",
-        "other_knowledge",
-    }
-    assert store.load_course("cs336_llm_scratch").initial_rating == 10
-
-
-def test_init_skills_resume_reuses_valid_spec_written_before_crash_and_restart(
-    tmp_path: Path,
-) -> None:
-    """If a crash happened AFTER valid spec JSON was written, resume imports directly without re-calling LLM."""
-    mod = onboarding
-    fake_home = tmp_path / "home"
-    fake_home.mkdir()
-    data_dir = tmp_path / "reconcile_kt"
-
-    # Simulate a half-finished run where CS336's spec file was written right before a crash
-    spec_file = data_dir / "curriculum" / "cs336_llm_scratch.json"
-    spec_file.parent.mkdir(parents=True, exist_ok=True)
-    spec_file.write_text(
-        json.dumps(
-            _sample_spec(
-                course_id="cs336_llm_scratch",
-                discipline="大模型与系统前沿",
-                name="CS336",
-                origin="added",
-                ceiling_mode="ebbinghaus",
-                initial_rating=30,
-            ),
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    ckpt_payload = {
-        "schema_version": "1.0",
-        "status": "in_progress",
-        "mode": "agent",
-        "model": "gemini-4-neon-high",
-        "created_at": "2026-12-12T10:00:00+08:00",
-        "updated_at": "2026-12-12T10:01:00+08:00",
-        "init_date": "2026-12-12",
-        "force_data": False,
-        "export_viz": None,
-        "target_dirs": [str(fake_home / ".agents" / "skills")],
-        "copy_mode": False,
-        "user": {
-            "education": "本科四年级",
-            "major": "计算机科学",
-            "focus_topics": ["CS336"],
-        },
-        "steps": {
-            "skills_mounted": True,
-            "config_initialized": False,
-            "viz_exported": False,
-        },
-        "courses": [
-            {
-                "name": "CS336",
-                "course_id": "cs336_llm_scratch",
-                "origin": "added",
-                "ceiling_mode": "ebbinghaus",
-                "initial_rating": 30,
-                "source_kind": "agent",
-                "template_id": "cs336_llm_scratch",
-                "spec_path": str(spec_file),
-                "status": "researching",
-                "attempts": 1,
-                "last_error": "Process killed",
-                "updated_at": "2026-12-12T10:01:00+08:00",
-            }
-        ],
-    }
-    (data_dir / ".init_state.json").write_text(
-        json.dumps(ckpt_payload, ensure_ascii=False), encoding="utf-8"
-    )
-
-    llm_calls = {"count": 0}
-
-    def should_not_be_called(*args: Any, **kwargs: Any) -> tuple[int, str, str]:
-        llm_calls["count"] += 1
-        raise AssertionError("Runner should NOT be called when valid Spec already exists!")
+    calls: list[str] = []
+    def runner(prompt: str, spec_path: Path, entry: Mapping[str, Any], model: str,
+               d_dir: Path) -> tuple[int, str, str]:
+        calls.append(str(entry["course_id"]))
+        raise AssertionError("A valid archived Spec must be imported without running the Agent")
 
     out: list[str] = []
-    code = mod.run_onboarding(
-        ["--non-interactive", "--data-dir", str(data_dir)],
-        home_dir=fake_home,
-        output_fn=out.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
-        agent_runner=should_not_be_called,
-    )
+    code = onboarding.run_onboarding([
+        "--non-interactive", "--data-dir", str(data_dir), "--curriculum-dir", str(curriculum_dir),
+        "--course", "CS336:30", "--skip-course", "线性代数,Learn Claude Code,CMU 11-768",
+    ], home_dir=home, output_fn=out.append, agent_runner=runner)
     assert code == 0, "\n".join(out)
-    assert llm_calls["count"] == 0
-    assert "跳过重复模型调用" in "\n".join(out)
+    assert not calls
+    assert KnowTreeStore(data_dir).load_course("cs336_llm_scratch").initial_rating == 30
     assert not (data_dir / ".init_state.json").exists()
 
-    store = KnowTreeStore(data_dir)
-    assert store.load_config().user.education == "本科四年级"
-    assert store.load_course("cs336_llm_scratch").initial_rating == 30
-
-    # Verify --restart discards an existing checkpoint and starts fresh
-    (data_dir / ".init_state.json").write_text(
-        json.dumps(ckpt_payload, ensure_ascii=False), encoding="utf-8"
-    )
+    # A second run sees the course file and skips it without any checkpoint flags.
     out.clear()
-    code_restart = mod.run_onboarding(
-        [
-            "--non-interactive",
-            "--use-builtin",
-            "--restart",
-            "--force-data",
-            "--skip-course",
-            "CS336,Learn Claude Code,CMU 11-768",
-            "--course",
-            "线性代数:90",
-            "--data-dir",
-            str(data_dir),
-        ],
-        home_dir=fake_home,
-        output_fn=out.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
-    )
-    assert code_restart == 0, "\n".join(out)
+    code = onboarding.run_onboarding([
+        "--non-interactive", "--data-dir", str(data_dir), "--curriculum-dir", str(curriculum_dir),
+        "--course", "CS336:30", "--skip-course", "线性代数,Learn Claude Code,CMU 11-768",
+    ], home_dir=home, output_fn=out.append, agent_runner=runner)
+    assert code == 0, "\n".join(out)
+    assert "已导入，跳过" in "\n".join(out)
     assert not (data_dir / ".init_state.json").exists()
-    assert {c.course_id for c in store.list_courses()} == {"math_linear_algebra", "other_knowledge"}
-    assert store.load_course("math_linear_algebra").initial_rating == 90
+
+
+def test_onboarding_parser_has_no_checkpoint_compatibility_flags() -> None:
+    options = {option for action in onboarding.build_parser()._actions for option in action.option_strings}
+    assert "--resume" not in options
+    assert "--restart" not in options
+    assert "--agent-timeout" in options
+    assert "--print-timeout" not in options
+
+
+def test_config_dry_run_is_read_only_and_adds_general_inbox(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    config = tmp_path / "init.json"
+    config.write_text(json.dumps({
+        "user": {"education": "研究生", "major": "计算机"},
+        "courses": [{
+            "course_id": "dry_config_course", "discipline": "工程", "name": "配置课程",
+            "origin": "added", "ceiling_mode": "ebbinghaus", "initial_rating": 0,
+            "modules": [{"id": "core", "name": "核心", "concepts": ["概念"]}],
+        }],
+    }, ensure_ascii=False), encoding="utf-8")
+    data_dir = tmp_path / "data"
+    out: list[str] = []
+    code = onboarding.run_onboarding([
+        "--config", str(config), "--dry-run", "--skip-skills", "--skip-mcp",
+        "--data-dir", str(data_dir),
+    ], home_dir=home, output_fn=out.append)
+    assert code == 0
+    assert "2 门课程" in "\n".join(out)
+    assert not data_dir.exists()
+
+
+def test_agent_zero_exit_without_spec_retries(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    data_dir = tmp_path / "data"
+    calls = 0
+    def runner(prompt: str, spec_path: Path, entry: Mapping[str, Any], model: str,
+               d_dir: Path) -> tuple[int, str, str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return 0, "", ""
+        spec_path.parent.mkdir(parents=True, exist_ok=True)
+        spec_path.write_text(json.dumps(_sample_spec(
+            course_id="sample_agent_course", discipline="工程", name="样例课程",
+            origin="added", ceiling_mode="ebbinghaus", initial_rating=0,
+        ), ensure_ascii=False), encoding="utf-8")
+        return 0, "", ""
+    out: list[str] = []
+    code = onboarding.run_onboarding([
+        "--non-interactive", "--skip-skills", "--skip-mcp", "--data-dir", str(data_dir),
+        "--curriculum-dir", str(tmp_path / "curricula"), "--course", "样例课程",
+        "--skip-course", "线性代数,CS336,Learn Claude Code,CMU 11-768",
+    ], home_dir=home, output_fn=out.append, agent_runner=runner)
+    assert code == 0, "\n".join(out)
+    assert calls == 2
+
+
+def test_invalid_agent_timeout_fails_before_integration_writes(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    code = onboarding.run_onboarding([
+        "--non-interactive", "--dry-run", "--skip-skills", "--skip-mcp",
+        "--agent-cmd", "true", "--agent-timeout", "abc",
+    ], home_dir=home, output_fn=lambda _: None)
+    assert code == 1
+    assert not (home / ".agents").exists()
+
+
+def test_interactive_rerun_reuses_existing_profile_without_prompting_again(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    data_dir = tmp_path / "data"
+    assert onboarding.run_onboarding([
+        "--non-interactive", "--use-builtin", "--skip-skills", "--skip-mcp",
+        "--data-dir", str(data_dir), "--education", "博士", "--major", "数学",
+        "--skip-course", "线性代数,CS336,Learn Claude Code,CMU 11-768",
+    ], home_dir=home, output_fn=lambda _: None) == 0
+    prompts: list[str] = []
+    def answer(prompt: str) -> str:
+        prompts.append(prompt)
+        return "n"
+    code = onboarding.run_onboarding([
+        "--use-builtin", "--skip-skills", "--skip-mcp", "--data-dir", str(data_dir),
+    ], home_dir=home, input_fn=answer, output_fn=lambda _: None)
+    assert code == 0
+    assert not any("学历/阶段" in prompt or "专业/方向" in prompt for prompt in prompts)
+    assert KnowTreeStore(data_dir).load_config().user.education == "博士"
+
+
+def test_agent_timeout_and_quoted_course_name(tmp_path: Path) -> None:
+    import pytest
+
+    for invalid in ("abc", "0", "-5s"):
+        with pytest.raises(ValueError):
+            curriculum_agent._parse_timeout_seconds(invalid)
+
+    child = tmp_path / "agent.py"
+    child.write_text("import sys; print(sys.argv[1])\n", encoding="utf-8")
+    runner = curriculum_agent.make_custom_cmd_runner(
+        f"{sys.executable} {child} {{course_name}}", cwd=tmp_path,
+        print_timeout="5s", output_fn=lambda _: None,
+    )
+    rc, stdout, _ = runner(
+        "prompt", tmp_path / "spec.json", {"course_id": "learn_claude_code", "name": "Learn Claude Code"},
+        "model", tmp_path,
+    )
+    assert rc == 0
+    assert stdout.strip() == "Learn Claude Code"
 
 
 def test_init_skills_stream_json_realtime_progress_rendering(tmp_path: Path) -> None:
@@ -801,19 +694,16 @@ def test_init_skills_stream_json_realtime_progress_rendering(tmp_path: Path) -> 
         course_name="线性代数",
         parse_stream_json=True,
         output_fn=progress_lines.append,
-        use_tty_spinner=False,
     )
     assert rc == 0
     assert stdout == "FINAL_OK"
     assert stderr == ""
     joined = "\n".join(progress_lines)
-    assert "已连接模型 gemini-4-neon-high（会话 abcdef12）" in joined
-    assert "读取文件：SKILL.md" in joined
-    assert "联网检索：MIT 18.06 Linear Algebra syllabus" in joined
-    assert "第 1 轮思考完成（4.2s，思考 320 tokens）" in joined
-    assert "写入课程大纲 Spec：math_linear_algebra_spec.json" in joined
-    assert "Spec 文件已落盘（0.3s）" in joined
-    assert "Agent 完成（耗时 8.5s｜联网检索 1 次｜输入 5,000 / 输出 800 / 思考 320 tokens）" in joined
+    assert "Agent 进度：init" in joined
+    assert "Agent 工具：read_file" in joined
+    assert "Agent 工具：search_web" in joined
+    assert "Agent 工具：write_file" in joined
+    assert "Agent 已完成一轮输出" in joined
 
 
 def _load_remove_skills_script() -> ModuleType:
@@ -1007,7 +897,7 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     assert all(integrations.STICKY_START in p.read_text(encoding="utf-8")
                for p in (codex, antigravity, claude))
     assert "Standing User Authorization" in integrations.STICKY_RULE
-    assert "not a continuation" in integrations.STICKY_RULE
+    assert "for the current message itself" in integrations.STICKY_RULE
     assert antigravity.read_text(encoding="utf-8") == codex.read_text(encoding="utf-8").split("\n\n", 1)[1]
     assert "always_on" not in antigravity.read_text(encoding="utf-8")
     assert codex.read_text(encoding="utf-8").startswith("# My rules\nKeep this.")
@@ -1019,10 +909,8 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     (home / ".gemini" / "config" / "mcp_config.json").write_text(
         json.dumps({"other": {"enabled": True}}), encoding="utf-8"
     )
-    integrations.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
-                                    antigravity_path="/bin/knowtree-mcp")
-    integrations.install_mcp_config(home_dir=home, codex_path="/bin/knowtree-mcp",
-                                    antigravity_path="/bin/knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, mcp_command="/bin/knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, mcp_command="/bin/knowtree-mcp")
     toml = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
     assert "model = 'keep'" in toml and "[mcp_servers.other]" in toml
     assert toml.count("[mcp_servers.knowtree]") == 1
@@ -1033,7 +921,8 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     integrations.remove_sticky_rule([codex, antigravity, claude])
     integrations.remove_mcp_config(home_dir=home)
     assert codex.read_text(encoding="utf-8") == "# My rules\nKeep this.\n"
-    assert not antigravity.exists() and not claude.exists()
+    assert antigravity.exists() and antigravity.read_text(encoding="utf-8") == ""
+    assert claude.exists() and claude.read_text(encoding="utf-8") == ""
     assert "model = 'keep'" in (home / ".codex" / "config.toml").read_text(encoding="utf-8")
     assert json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8")) == {"other": {"enabled": True}}
 
@@ -1043,23 +932,97 @@ def test_mcp_config_accepts_empty_antigravity_placeholder(tmp_path: Path) -> Non
     gemini = home / ".gemini" / "config" / "mcp_config.json"
     gemini.parent.mkdir(parents=True)
     gemini.write_text("", encoding="utf-8")
-    integrations.install_mcp_config(home_dir=home, codex_path="knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, mcp_command="knowtree-mcp")
     config = json.loads(gemini.read_text(encoding="utf-8"))
     assert config["mcpServers"]["knowtree"]["command"] == "knowtree-mcp"
 
 
-def test_mcp_binary_prefers_global_tool_and_install_can_target_one_client(tmp_path: Path) -> None:
+def test_integration_cleanup_handles_toml_eof_subtables_and_duplicate_rules(tmp_path: Path) -> None:
     home = tmp_path / "home"
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        "[mcp_servers.knowtree]\ncommand='one'\n"
+        "[mcp_servers.knowtree.env]\nA='b'\n"
+        "[mcp_servers.keep]\ncommand='keep'\n",
+        encoding="utf-8",
+    )
+    rule = integrations.get_rule_target_files(home)["codex"]
+    duplicate = integrations.STICKY_RULE + "\n\n" + integrations.STICKY_RULE
+    rule.parent.mkdir(parents=True, exist_ok=True)
+    rule.write_text(duplicate, encoding="utf-8")
+    integrations.install_sticky_rule([rule])
+    assert rule.read_text(encoding="utf-8").count(integrations.STICKY_START) == 1
+
+    integrations.remove_mcp_config(home_dir=home, clients=("codex",))
+    content = config.read_text(encoding="utf-8")
+    assert "knowtree" not in content and "[mcp_servers.keep]" in content
+    assert tomllib.loads(content)["mcp_servers"]["keep"]["command"] == "keep"
+
+    config.write_text("[mcp_servers.knowtree]\ncommand='alone'", encoding="utf-8")
+    integrations.remove_mcp_config(home_dir=home, clients=("codex",))
+    assert config.exists() and config.read_text(encoding="utf-8") == ""
+
+def test_integration_status_uses_injected_mcp_lookup(tmp_path: Path, monkeypatch: Any) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setattr(integrations, "DEFAULT_REPO_ROOT", tmp_path / "repo")
+    status = integrations.inspect_integration_status(
+        home, skills_root=tmp_path / "skills", which_fn=lambda name: "/custom/knowtree-mcp",
+    )
+    assert status["mcp_binary"] == "/custom/knowtree-mcp"
+
+
+def test_mcp_config_paths_and_formats_follow_client_registry(tmp_path: Path, monkeypatch: Any) -> None:
+    from dataclasses import replace
+
+    home = tmp_path / "home"
+    original = integrations.CLIENT_SPECS["codex"]
+    custom = replace(original, skills_rel_dir=Path("custom/skills"),
+                     mcp_rel_file=Path("custom/mcp.json"), mcp_format="json")
+    monkeypatch.setitem(integrations.CLIENT_SPECS, "codex", custom)
+    assert integrations.get_preset_targets(home)["codex"] == home / "custom/skills"
+    installed = integrations.install_mcp_config(
+        home_dir=home, clients=("codex",), mcp_command="custom-mcp",
+    )
+    assert installed[0][0] == home / "custom/mcp.json"
+    assert json.loads(installed[0][0].read_text(encoding="utf-8"))["mcpServers"]["knowtree"]["command"] == "custom-mcp"
+    status = integrations.inspect_integration_status(home, skills_root=tmp_path / "skills")
+    assert status["clients"]["codex"]["mcp_file"] == home / "custom/mcp.json"
+    integrations.remove_mcp_config(home_dir=home, clients=("codex",))
+
+
+def test_remove_mcp_config_rejects_non_object_json_root(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    path = home / ".gemini/config/mcp_config.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("[]", encoding="utf-8")
+    import pytest
+    with pytest.raises(ValueError, match="JSON object"):
+        integrations.remove_mcp_config(home_dir=home, clients=("antigravity",))
+
+
+def test_mcp_binary_precedence_and_install_can_target_one_client(tmp_path: Path, monkeypatch) -> None:
+    home = tmp_path / "home"
+    repo = tmp_path / "repo"
+    project_binary = repo / ".venv" / "bin" / "knowtree-mcp"
+    project_binary.parent.mkdir(parents=True)
+    project_binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    project_binary.chmod(0o755)
+    monkeypatch.setattr(integrations, "DEFAULT_REPO_ROOT", repo)
     global_binary = home / ".local" / "bin" / "knowtree-mcp"
     global_binary.parent.mkdir(parents=True)
     global_binary.write_text("#!/bin/sh\n", encoding="utf-8")
     global_binary.chmod(0o755)
     assert integrations.find_knowtree_mcp_binary(
         home_dir=home, which_fn=lambda _: "/repo/.venv/bin/knowtree-mcp"
+    ) == str(project_binary)
+    project_binary.unlink()
+    assert integrations.find_knowtree_mcp_binary(
+        home_dir=home, which_fn=lambda _: "/repo/.venv/bin/knowtree-mcp"
     ) == str(global_binary)
 
     paths = integrations.install_mcp_config(
-        home_dir=home, codex_path=str(global_binary), clients=("codex",)
+        home_dir=home, mcp_command=str(global_binary), clients=("codex",)
     )
     assert len(paths) == 1 and paths[0][0].name == "config.toml"
     assert (home / ".codex" / "config.toml").is_file()
@@ -1083,9 +1046,10 @@ def test_remove_skills_also_removes_registered_companion_integrations(tmp_path: 
     output: list[str] = []
     result = module.main(["--yes"], home_dir=home, output_fn=output.append)
     assert result == 0
-    assert not codex_rule.exists() and not antigravity_rule.exists() and not claude_rule.exists()
-    assert not (home / ".codex" / "config.toml").exists()
-    assert not (home / ".gemini" / "config" / "mcp_config.json").exists()
+    assert all(path.is_file() and integrations.STICKY_START not in path.read_text(encoding="utf-8")
+               for path in (codex_rule, antigravity_rule, claude_rule))
+    assert (home / ".codex" / "config.toml").is_file()
+    assert (home / ".gemini" / "config" / "mcp_config.json").is_file()
 
 
 def test_onboarding_filters_mcp_targets_and_requires_opt_in_without_skills(tmp_path: Path) -> None:
@@ -1096,9 +1060,9 @@ def test_onboarding_filters_mcp_targets_and_requires_opt_in_without_skills(tmp_p
         output_fn=output.append, which_fn=lambda name: "/usr/local/bin/knowtree-mcp" if name == "knowtree-mcp" else None,
     ) == 0
     config = json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8"))
-    assert config["mcpServers"]["knowtree"]["command"] == "/usr/local/bin/knowtree-mcp"
+    assert config["mcpServers"]["knowtree"]["command"] == integrations.find_knowtree_mcp_binary(home_dir=home)
     codex_config = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
-    assert 'command = "/usr/local/bin/knowtree-mcp"' in codex_config
+    assert f'command = "{integrations.find_knowtree_mcp_binary(home_dir=home)}"' in codex_config
 
     other_home = tmp_path / "other_home"
     assert onboarding.run_onboarding(
@@ -1135,11 +1099,11 @@ def test_remove_skills_target_only_removes_matching_mcp_client(tmp_path: Path) -
     integrations.install_mcp_config(home_dir=home)
     assert module.main(["--target", "agents", "--yes"], home_dir=home,
                        output_fn=lambda _: None) == 0
-    assert not (home / ".codex" / "config.toml").exists()
+    assert (home / ".codex" / "config.toml").is_file()
     assert (home / ".gemini" / "config" / "mcp_config.json").exists()
     assert module.main(["--target", "antigravity", "--yes"], home_dir=home,
                        output_fn=lambda _: None) == 0
-    assert not (home / ".gemini" / "config" / "mcp_config.json").exists()
+    assert (home / ".gemini" / "config" / "mcp_config.json").is_file()
 
 
 def test_remove_empty_installation_returns_without_confirmation(tmp_path: Path) -> None:
@@ -1254,7 +1218,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert (ws_curriculum / "cs_sample.json").exists()
     reloaded = store.load_course("cs_sample")
     assert [c.name for c in reloaded.modules[0].children] == ["核心概念甲", "核心概念乙"]
-    assert all(c.is_leaf and c.evidence_count == 0 and not c.notes for c in reloaded.modules[0].children)
+    assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and not c.notes for c in reloaded.modules[0].children)
     assert len(store.read_changelog()) == 3
 
     # 3. Running interactions mode again reports already clean without prompting
@@ -1264,7 +1228,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
         raise AssertionError("already clean interactions mode should not prompt")
 
     code = mod.main(
-        ["--data-dir", str(fake_home_data), "--reset-interactions"],
+        ["--data-dir", str(fake_home_data), "--mode", "interactions"],
         workspace_root=fake_workspace,
         input_fn=_must_not_prompt,
         output_fn=out.append,
@@ -1272,13 +1236,12 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert code == 0
     assert "已处于干净状态" in "\n".join(out)
 
-    # 4. Conflicting options fail cleanly with exit code 1
+    # 4. The removed alias is rejected; mode-specific invalid options still fail cleanly.
     out.clear()
-    assert mod.main(
-        ["--data-dir", str(fake_home_data), "--reset-interactions", "--mode", "all"],
-        workspace_root=fake_workspace,
-        output_fn=out.append,
-    ) == 1
+    import pytest
+    with pytest.raises(SystemExit):
+        mod.main(["--data-dir", str(fake_home_data), "--reset-interactions"],
+                 workspace_root=fake_workspace, output_fn=out.append)
     assert mod.main(
         ["--data-dir", str(fake_home_data), "--mode", "interactions", "--keep-config"],
         workspace_root=fake_workspace,

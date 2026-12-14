@@ -18,7 +18,10 @@ from collections import defaultdict
 from datetime import date
 import json
 from pathlib import Path
+import subprocess
+import sys
 from typing import Any, Sequence
+import webbrowser
 
 from knowtree.models import (
     ChangeSource,
@@ -28,12 +31,12 @@ from knowtree.models import (
     MASTERY_TIER_LABELS,
     MasteryTier,
     SCHEMA_VERSION,
-    ScoringConfig,
+    EBBINGHAUS_COOLDOWN_DAYS,
 )
 from knowtree.review import (
     build_review_report,
-    iter_course_leaves,
 )
+from knowtree.utils import iter_course_leaves
 from knowtree.scoring import (
     collect_leaves,
     compute_discipline_mastery,
@@ -74,16 +77,16 @@ def _serialize_tree_node(
     course: Course,
     path_prefix: str,
     anchor_date: date,
-    scoring_config: ScoringConfig,
+    cooldown_days: Sequence[int],
     leaf_history_map: dict[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
     cur_path = f"{path_prefix}/{node.name}"
     if isinstance(node, LeafNode):
         next_eligible = get_next_eligible_date(
-            node, course.ceiling_mode, config=scoring_config
+            node, course.ceiling_mode, cooldown_days=cooldown_days
         )
         cooldown_ready = is_ebbinghaus_cooldown_ready(
-            node, course.ceiling_mode, anchor_date, config=scoring_config
+            node, course.ceiling_mode, anchor_date, cooldown_days=cooldown_days
         )
         days_until_eligible: int | None = None
         if next_eligible is not None:
@@ -122,7 +125,7 @@ def _serialize_tree_node(
             course=course,
             path_prefix=cur_path,
             anchor_date=anchor_date,
-            scoring_config=scoring_config,
+            cooldown_days=cooldown_days,
             leaf_history_map=leaf_history_map,
         )
         for child in node.children
@@ -154,12 +157,11 @@ def build_dashboard_data(
     if store.is_initialized():
         cfg = store.load_config()
         user_dict = cfg.user.to_dict()
-        scoring_config = cfg.scoring
         schema_version = cfg.schema_version
     else:
         user_dict = {"education": "", "major": "", "focus_topics": []}
-        scoring_config = ScoringConfig()
         schema_version = SCHEMA_VERSION
+    cooldown_days = EBBINGHAUS_COOLDOWN_DAYS
 
     courses = store.list_courses()
     changelog_entries = store.read_changelog()
@@ -177,7 +179,6 @@ def build_dashboard_data(
     review_report = build_review_report(
         courses,
         today=anchor_date,
-        config=scoring_config,
     )
 
     # Discipline aggregation & hierarchical tree
@@ -210,7 +211,7 @@ def build_dashboard_data(
                         course=course,
                         path_prefix=f"{course.name}/{module.name}",
                         anchor_date=anchor_date,
-                        scoring_config=scoring_config,
+                        cooldown_days=cooldown_days,
                         leaf_history_map=leaf_history_map,
                     )
                     for child in module.children
@@ -295,14 +296,11 @@ def build_dashboard_data(
         )
 
     weak_leaves.sort(key=lambda x: (x["mastery"], x["path"]))
-    average_mastery = (
-        round_half_up_div(
-            sum(c.computed_mastery for c in courses),
-            len(courses),
-        )
-        if courses
-        else 0
-    )
+    measured_courses = [course for course in courses if course.modules]
+    average_mastery = round_half_up_div(
+        sum(course.computed_mastery for course in measured_courses),
+        len(measured_courses),
+    ) if measured_courses else 0
 
     history_summary = summarize_changelog(changelog_entries)
     review_dict = review_report.to_dict()
@@ -314,8 +312,7 @@ def build_dashboard_data(
             "generated_at": generated_at,
             "as_of_date": anchor_str,
             "user": user_dict,
-            "scoring": scoring_config.to_dict(),
-            "ebbinghaus_cooldown_days": list(scoring_config.ebbinghaus_cooldown_days),
+            "ebbinghaus_cooldown_days": list(cooldown_days),
             "tier_labels": {t.value: MASTERY_TIER_LABELS[t] for t in MasteryTier},
         },
         "stats": {
@@ -1216,6 +1213,17 @@ aside.drawer.open { transform: translateX(0); }
           );
         }
 
+        if (!modBlocks.length && (course.modules || []).length === 0 &&
+            !onlyMeasured && tier === "ALL" &&
+            (!q || discNameMatch || courseNameMatch)) {
+          const courseCollapsed = treeState.forceExpand === false ? " collapsed" : "";
+          courseBlocks.push(
+            '<div class="course-box' + courseCollapsed + '">' +
+            '<div class="node-header"><div class="node-left"><span class="node-title">' +
+            highlightText(course.name, q) + '</span><span class="state-tag estimated">暂无知识点</span></div>' +
+            '<div class="node-right"><span style="font-size:12px;color:var(--text-subtle)">暂无归入的零散知识点</span></div></div></div>'
+          );
+        }
         if (!modBlocks.length) continue;
         const courseCollapsed = treeState.forceExpand === false ? " collapsed" : "";
         const modeTag = course.ceiling_mode === "ebbinghaus"
@@ -1234,6 +1242,7 @@ aside.drawer.open { transform: translateX(0); }
       }
 
       if (!courseBlocks.length) continue;
+
       const discCollapsed = treeState.forceExpand === false ? " collapsed" : "";
       discBlocks.push(
         '<div class="disc-card' + discCollapsed + '">' +
@@ -1248,7 +1257,7 @@ aside.drawer.open { transform: translateX(0); }
     }
 
     if (!discBlocks.length) {
-      root.innerHTML = '<div class="empty-state">暂无匹配的知识树节点。可尝试清空搜索条件或运行 <code>knowtree init</code> / <code>knowtree update</code>。</div>';
+      root.innerHTML = '<div class="empty-state">暂无匹配的知识树节点。可尝试清空搜索条件或运行 <code>python3 scripts/init_skills.py</code> / <code>knowtree update</code>。</div>';
       return;
     }
     root.innerHTML = discBlocks.join("");
@@ -1491,7 +1500,7 @@ aside.drawer.open { transform: translateX(0); }
     const ebbReady = rq.items || [];
     const misLeaves = rq.weak_leaves || [];
 
-    const weakPool = misLeaves.map(m => Object.assign({ reason: "misconception_weak" }, m));
+    const weakPool = misLeaves;
 
     // Deduplicated ALL pool
     const allMap = new Map();
@@ -1637,3 +1646,15 @@ def export_dashboard(
     target = Path(output_path).expanduser()
     atomic_write_text(target, html)
     return target, data
+
+
+def open_in_browser(path: Path) -> bool:
+    """Open a generated dashboard with the platform browser launcher."""
+    resolved = path.resolve()
+    if sys.platform == "darwin":
+        if subprocess.run(["open", str(resolved)], check=False).returncode == 0:
+            return True
+    elif sys.platform.startswith("linux"):
+        if subprocess.run(["xdg-open", str(resolved)], check=False).returncode == 0:
+            return True
+    return bool(webbrowser.open(resolved.as_uri()))

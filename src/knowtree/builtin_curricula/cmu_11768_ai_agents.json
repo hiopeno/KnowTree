@@ -1,0 +1,295 @@
+{
+  "course_id": "cmu_11768_ai_agents",
+  "discipline": "大模型与系统前沿",
+  "name": "CMU 11-768",
+  "origin": "added",
+  "ceiling_mode": "ebbinghaus",
+  "initial_rating": 0,
+  "sources": [
+    "https://www.cmu-agents.com/",
+    "https://github.com/cmu-agents"
+  ],
+  "modules": [
+    {
+      "id": "what_is_an_agent",
+      "name": "智能体概览与定义（What Is an Agent）",
+      "concepts": [
+        "智能体定义：感知、推理与环境交互闭环",
+        "从下一词元预测到动作即词元（Actions as Tokens）",
+        "最小 ReAct 决策循环与轨迹结构（mini-swe-agent）",
+        "智能体六大核心能力与模型训练及 Harness 双路径",
+        "智能体系统全栈：沙箱、推理、训练与可观测性"
+      ]
+    },
+    {
+      "id": "tool_use",
+      "name": "工具调用与协议栈（Tool Use）",
+      "concepts": [
+        "类型化工具接口定义、聊天模板与调用 ID 回填",
+        "代码即元工具与编程式工具组合（CodeAct）",
+        "JSON Schema 与下推自动机受限解码（XGrammar）",
+        "REST API、OpenAPI 规范与模型上下文协议（MCP）",
+        "串行与无依赖并行工具调用及异步并发执行",
+        "工具调用全栈评测（BFCL V4）与运行时故障分析"
+      ]
+    },
+    {
+      "id": "context_management",
+      "name": "长上下文与上下文管理（Context Management）",
+      "concepts": [
+        "历史线性增长导致的二次方输入开销与有效上下文",
+        "长上下文混合架构：滑动窗口、线性注意力与 DeltaNet",
+        "稀疏注意力与多头潜在注意力 KV 压缩（MLA）",
+        "长上下文外推与训练：RoPE、YaRN 与上下文并行",
+        "提示缓存、分页缓存（PagedAttention）与 RadixAttention",
+        "缓存感知路由与面向前缀复用的提示词结构设计",
+        "上下文压缩状态估计、多轮压缩漂移与续写评测"
+      ]
+    },
+    {
+      "id": "skills_and_memory",
+      "name": "技能系统与跨任务记忆（Skills and Memory）",
+      "concepts": [
+        "记忆与技能的职责边界及不同层级更新权衡",
+        "人工编写技能包（SKILL.md）与渐进式披露加载",
+        "外部记忆读写与冲突更新机制（MemGPT、Mem0）",
+        "轨迹反思反馈与相似轨迹条件化（Reflexion）",
+        "在线文本工作流记忆与代码技能归纳（AWM、ASI）",
+        "技能跨站泛化接口（PolySkill）与失败策略提取",
+        "过度检索退化、记忆整理淘汰与评估器精度影响"
+      ]
+    },
+    {
+      "id": "planning_decomposition",
+      "name": "规划与任务分解（Planning and Task Decomposition）",
+      "concepts": [
+        "显式计划表示谱系：形式化、自然语言与程序化计划",
+        "先分解后求解与规划器执行器解耦架构（Plan-and-Act）",
+        "面向环境反馈的动态重规划与可供性建模（SayCan）",
+        "思考与行动权衡、过度思考（Overthinking）与置信度校准",
+        "长时程执行跨度（Execution Horizon）与自适应递归分解",
+        "计划即安全边界与只读 Plan Mode 人工审批控制"
+      ]
+    },
+    {
+      "id": "coding_agents",
+      "name": "代码与软件工程智能体（Coding Agents）",
+      "concepts": [
+        "代码大模型预训练、空格合并分词与跨文件填充（FIM）",
+        "生成代码评测：静态结构指标、执行验证与 pass@k",
+        "智能体软件工程核心循环：定位、编辑与测试验证",
+        "代码工具集与补丁格式权衡（Shell、Unified Diff、依赖图）",
+        "可执行修复环境构建与缺陷注入数据合成（SWE-Gym、SWE-smith）",
+        "前端视觉调试与广义软件生命周期任务（测试生成、CI 修复）"
+      ]
+    },
+    {
+      "id": "computer_use_agents",
+      "name": "计算机操作与 GUI 智能体（Computer Use Agents）",
+      "concepts": [
+        "视觉语言模型交错视觉历史与 GUI 动作空间建模",
+        "静态 UI 定位评测基准（ScreenSpot-Pro、Mind2Web）",
+        "端到端网页与桌面基准（WebArena、OSWorld）",
+        "长时程计算机操作基准（Odysseys、OSWorld 2.0）",
+        "GUI 预训练定位、轨迹示范微调与视觉强化学习管线",
+        "可重置仿真环境与真实软件任务构建（CUA-Gym、Gym-Anything）"
+      ]
+    },
+    {
+      "id": "sft_for_agents",
+      "name": "智能体监督微调（Supervised Fine-Tuning）",
+      "concepts": [
+        "轨迹序列渲染、聊天模板与助手轮次损失掩码设计",
+        "思维链掩码、轮内 Token 重加权与样本词元配比",
+        "轨迹筛选策略：强模型蒸馏、轮次过滤与教师模型选择",
+        "跨异构数据集统一轨迹表示（Agent Data Protocol）",
+        "对话打包（Packing）、MoE 路由偏移与模板漂移防控",
+        "目标 Harness 闭环评测、跨域回归监控与 RL 冷启动衔接"
+      ]
+    },
+    {
+      "id": "rl_basics",
+      "name": "强化学习基础（Reinforcement Learning Basics）",
+      "concepts": [
+        "SFT 局限性：任务错配、次优数据利用与暴露偏差",
+        "智能体环境交互轨迹建模与期望奖励最大化目标",
+        "专家迭代与强化自训练（ReST 与 ReST-EM）",
+        "策略梯度定理（REINFORCE）与轨迹对数概率掩码计算",
+        "基线（Baseline）方差缩减、优势函数与未来回报（Reward-to-Go）",
+        "组相对优势估计（GRPO）与去偏改进（DrGRPO）"
+      ]
+    },
+    {
+      "id": "deep_research_agents",
+      "name": "深度研究智能体（Deep Research Agents）",
+      "concepts": [
+        "多跳信息搜集与开放式文献综述任务定义",
+        "深度检索与固定语料评测基准（BrowseComp、BrowseComp-Plus）",
+        "专家评分细则评测与引文事实核查（ScholarQABench、FACT）",
+        "基于知识图谱子图采样的多跳难题数据合成",
+        "智能体中期训练、可验证奖励 RL 与动态演化细则（DR Tulu）",
+        "面向深度研究的推理感知检索器训练（AgentIR、DR-Synth）"
+      ]
+    },
+    {
+      "id": "rl_advanced",
+      "name": "高级强化学习算法（Advanced RL Algorithms）",
+      "concepts": [
+        "多轮信用分配：价值网络、广义优势估计（GAE）与过程奖励模型",
+        "同步与异步强化学习中的采样更新重叠机制",
+        "离策略陈旧轨迹的重要性采样与累计概率比偏移",
+        "策略更新裁剪与稳定化（PPO、CISPO、GSPO、KL 惩罚与熵奖励）",
+        "验证器假阴性、奖励劫持（Reward Hacking）与动态采样（DAPO）",
+        "辅助部分奖励风险、探索坍塌与同策略蒸馏（GKD、OPSD）"
+      ]
+    },
+    {
+      "id": "rl_systems",
+      "name": "强化学习系统与基础设施（RL Systems）",
+      "concepts": [
+        "RL 系统双工作负载解耦：采样推理引擎与梯度训练引擎",
+        "采样加速技术：前缀缓存、连续批处理与投机解码",
+        "训练端优化：激活重计算、组内前缀共享与多维并行",
+        "训推协同：权重同步广播与 MoE 采样路由重放（R3）",
+        "智能体 RL 工程痛点：序列扩展、模板一致性与 TITO 词元传输",
+        "异步在途权重更新（In-Flight Updates）与解耦微服务架构",
+        "弹性异构调度、在线生产 RL 与多租户 Multi-LoRA（Tinker）"
+      ]
+    },
+    {
+      "id": "agent_safety",
+      "name": "智能体安全、沙箱与凭证管理（Agent Safety）",
+      "concepts": [
+        "智能体四大威胁模型：恶意用户、提示注入、操作失误与越界捷径",
+        "人工与自动化红队测试（PAIR）及安全监督与 RL 对齐",
+        "执行沙箱隔离边界与架构选型（容器、微虚拟机与云端沙箱）",
+        "跨运行共享状态污染防护与工具内嵌沙箱部署边界",
+        "最小权限细粒度令牌与凭证代理机制（Credential Brokering）",
+        "动作执行前拦截审计与思维链监控的隐蔽混淆风险",
+        "真实工具安全基准与攻防权衡评测（AgentDojo、OpenAgentSafety）"
+      ]
+    },
+    {
+      "id": "openhands_framework",
+      "name": "OpenHands 智能体框架（OpenHands）",
+      "concepts": [
+        "OpenHands Agent SDK 核心抽象：模型、动作与工作区",
+        "对话状态持久化、摘要压缩器（Condenser）与 Docker 远程执行",
+        "动作确认策略与安全人工审批钩子机制",
+        "通用单智能体基线（OpenHands-Versa）与多智能体分工权衡",
+        "宿主部署与交互形态选型：IDE、CLI、定制 GUI 与云端集成",
+        "事件驱动软件工厂自动化与离线技能精炼（SkillRefiner）"
+      ]
+    },
+    {
+      "id": "orchestration_monitoring",
+      "name": "工作流编排与规模化监控（Orchestration and Monitoring）",
+      "concepts": [
+        "自由单智能体与显式确定性工作流编排的权衡边界",
+        "状态图编排原语：共享状态、节点更新与条件路由（LangGraph）",
+        "工作流检查点持久化、人工中断恢复与分层回归测试",
+        "主流智能体编排框架抽象对比（LangGraph、Agents SDK、DSPy）",
+        "规模化执行轨迹对比与失效模式归纳（Docent）",
+        "无监督动作嵌入聚类与异常行为模式发现（Hodoscope）"
+      ]
+    },
+    {
+      "id": "observability_monitoring",
+      "name": "可观测性与前沿安全监控（Observability and Monitoring）",
+      "concepts": [
+        "智能体全链路可观测性：执行轨迹追踪、时延与成本监控",
+        "前沿模型训练与评测环境的深度防御隔离架构",
+        "离线封闭训练世界与高危工具及网络外泄防护",
+        "强化学习循环中的自主漏洞利用与逃逸行为检测",
+        "面向对齐训练的推理链持续监控与异常告警响应"
+      ]
+    },
+    {
+      "id": "agents_future_of_work",
+      "name": "智能体与未来工作评估（Agents and the Future of Work）",
+      "concepts": [
+        "基准高分与真实工作落差及构念效度（Construct Validity）缺失",
+        "面向真实职业与远程劳动市场的任务构建（O*NET、GDPval、RLI）",
+        "真实软件仿真环境部署与文件中心工作区构造（TheAgentCompany）",
+        "开放式任务评测：专家评分细则、LLM 裁判偏差与演化细则",
+        "自动化与人类增强光谱及用户意愿对齐（JobBench、CowPilot）",
+        "智能体对劳动力市场任务替代、新任务创造与初级从业者影响"
+      ]
+    },
+    {
+      "id": "multi_agent_interaction",
+      "name": "多智能体交互与协作（Multi-Agent Interaction）",
+      "concepts": [
+        "角色分工工作流与开放式动态子智能体委派（ChatDev、RAO）",
+        "多智能体辩论与说服力驱动的事实核查机制（Multiagent Debate）",
+        "异步协作架构：黑板模式、共享上下文与 Git 蜂群（DeLM、GitSwarm）",
+        "验证进度共享与测试时通信的收益及失效边界",
+        "人类模拟器构建、多轮协作 RL（SWEET-RL）与模拟器坍塌防控",
+        "多智能体涌现语言规约（GlossoGen）、智能体市场与协作自博弈校准"
+      ]
+    },
+    {
+      "id": "human_agent_interaction",
+      "name": "人机协同与混合主动交互（Human-Agent Interaction）",
+      "concepts": [
+        "混合主动用户界面与人机交互设计准则在智能体时代的重构",
+        "从被动响应到主动式智能体及用户心智建模（ToM-SWE）",
+        "隐式多轮交互反馈利用与高效线上对照评估（PULSE）",
+        "稀疏真实交互结果驱动的细则监督评论器与实时 RL 闭环",
+        "副驾驶（Copilot）与自主智能体对研发效率及代码理解力的权衡",
+        "智能体冗余代码维护成本与人机协作能力培养机制"
+      ]
+    },
+    {
+      "id": "reranking_critic_models",
+      "name": "轨迹重排与评论器模型（Reranking and Critic Models）",
+      "concepts": [
+        "重复采样测试时计算扩展与覆盖率规律（pass@k）",
+        "候选轨迹选择：可验证检查、结果评论器（Best-of-N）与多数投票",
+        "跨执行结果一致性聚类与不完美验证器的收益上限",
+        "基于环境与自我反思的串行迭代精炼（Self-Refine、Self-Debug）",
+        "探索与精炼融合：并行蒸馏精炼（PDR）与递归锦标赛投票",
+        "Harness 搜索（Meta-Harness）与权重联合优化（WHALE）"
+      ]
+    },
+    {
+      "id": "tree_search",
+      "name": "树搜索、世界模型与并行分解（Tree Search）",
+      "concepts": [
+        "经典搜索（DFS、BFS、MCTS）与专家迭代自博弈闭环",
+        "语言空间结构化搜索：思维树（ToT）、思维图（GoT）与搜索流（SoS）",
+        "环境接地搜索（LATS）与不可逆状态变更的回溯代价难题",
+        "基于语言与代码世界模型的推演规划（RAP、WebDreamer、CWM）",
+        "递归语言模型（RLM）外部提示词处理与习得委派策略",
+        "依赖任务图调度（LLMCompiler、MACU、CAID）与关键路径并行极限"
+      ]
+    },
+    {
+      "id": "trusting_ai_agents",
+      "name": "智能体可信度与验证阶梯（How to Trust Your AI Agents）",
+      "concepts": [
+        "生成廉价与验证昂贵的核心矛盾及评测范式演进",
+        "验证四级阶梯：人工标注、环境奖励、开发者测试与模拟用户终态",
+        "双控制交互基准（τ-bench）与严谨智能体基准设计规范",
+        "持续评测闭环与全轨迹级可靠性指标（pass^k 与稳定性）",
+        "透明化过程呈现（Show Your Work）与精准定位人工审查焦点",
+        "渐进式赢取自主权（Earned Autonomy）与恰当人机信任校准"
+      ]
+    },
+    {
+      "id": "coding_agent_lessons",
+      "name": "前沿代码智能体工程实践（Lessons in Building a Coding Agent）",
+      "concepts": [
+        "面向代码智能体的专用后训练架构与低延迟交互设计（Composer）",
+        "大规模代码库语义检索、上下文路由与增量索引工程",
+        "快速精确代码编辑应用（Fast Apply）与多文件变更协同",
+        "线上真实开发者反馈收集与生产环境强化学习持续迭代"
+      ]
+    }
+  ],
+  "aliases": [
+    "CMU 11768",
+    "CMU 11-768: AI Agents"
+  ],
+  "order": 3
+}
