@@ -69,7 +69,8 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     assert got["learned_entries"][0]["context"] == "KnowTree 调试"
     code, output, error = run(["get", "--data-dir", str(store.data_dir),
                                "课程甲/运行时/REPL"])
-    assert code == 0 and "新学" in output and "KnowTree 调试" in output, error
+    assert code == 0 and "新学内容：对话历史与上下文可以分离保存" in output and "背景：KnowTree 调试" in output, error
+    assert output.index("新学内容：") < output.index("背景：")
 
     code, text_output, error = run(["get", "--data-dir", str(store.data_dir), "课程甲"])
     assert code == 0, error

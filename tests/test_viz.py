@@ -251,7 +251,9 @@ class TestEmptyDashboard:
             store, tmp_path / "dashboard.html", today="2026-12-14",
             now_iso="2026-12-14T13:20:00+08:00",
         )
-        embedded, inline_blocks = _extract_and_validate_html(html_path.read_text(encoding="utf-8"))
+        html_text = html_path.read_text(encoding="utf-8")
+        assert "context-tag" not in html_text
+        embedded, inline_blocks = _extract_and_validate_html(html_text)
         inline = inline_blocks[0]
         ui_functions = "\n".join((
             _js_section(inline, "  function esc(val)", "  function highlightText("),
@@ -296,13 +298,23 @@ class TestEmptyDashboard:
             for (const marker of ["<h3>历史误区</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "BM25", "CLM", "&lt;script&gt;"]) {{
               if (!drawer.includes(marker)) throw new Error("drawer missing marker: " + marker);
             }}
-            if (drawer.includes("历史误区" + "与备注") || drawer.includes("<script>alert")) throw new Error("drawer legacy text or unescaped payload");
+            if (drawer.includes("历史误区" + "与备注") || drawer.includes("context-tag") || drawer.includes("<script>alert")) throw new Error("drawer legacy text, badge, or unescaped payload");
+            const [beforeHist, histSection] = drawer.split("<h3>节点专属变更轨迹</h3>");
+            const learnedSection = beforeHist.split("<h3>新学内容与背景</h3>")[1] || "";
+            const idxLearned = learnedSection.indexOf("新学内容：");
+            const idxContext = learnedSection.indexOf("背景：");
+            if (idxLearned < 0 || idxContext < 0 || idxLearned >= idxContext) throw new Error("learned must precede context in drawer: " + learnedSection);
+            if (!histSection.includes("2026-12-14 13:18") || !histSection.includes("误把")) throw new Error("history section missing timestamp or note");
+            for (const forbidden of ["新学内容：", "背景：", "BM25", "CLM"]) {{
+              if (histSection.includes(forbidden)) throw new Error("history section duplicated learning/context: " + forbidden);
+            }}
             renderTimeline();
             const timeline = elements["timeline-root"].innerHTML;
-            for (const marker of ["13:18", "CLM", "BM25", "&lt;script&gt;"]) {{
+            for (const marker of ["13:18", "新学内容：", "背景：", "CLM", "BM25", "&lt;script&gt;"]) {{
               if (!timeline.includes(marker)) throw new Error("timeline missing marker: " + marker);
             }}
-            if (timeline.includes("<script>alert")) throw new Error("timeline contains executable payload");
+            if (timeline.indexOf("新学内容：") >= timeline.indexOf("背景：")) throw new Error("timeline learned must precede context");
+            if (timeline.includes("context-tag") || timeline.includes("<script>alert")) throw new Error("timeline contains badge or executable payload");
             print("jsc learning UI OK");
             """,
             encoding="utf-8",

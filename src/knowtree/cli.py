@@ -165,8 +165,11 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
         for misconception in data.get("misconceptions", []):
             lines.append(f"{prefix}    误区：{misconception}")
         for entry in data.get("learned_entries", []):
-            context = f"[{entry['context']}] " if entry.get("context") else ""
-            lines.append(f"{prefix}    新学 {context}({entry['at']}): {entry['content'] or ''}")
+            lines.append(f"{prefix}    [{entry['at']}]")
+            if entry.get("content"):
+                lines.append(f"{prefix}      新学内容：{entry['content']}")
+            if entry.get("context"):
+                lines.append(f"{prefix}      背景：{entry['context']}")
     return lines
 
 
@@ -214,8 +217,13 @@ def _cmd_search(
             note_hint = f" | 误区：{item['misconceptions'][-1]}"
         elif item["learned_entries"]:
             latest = item["learned_entries"][-1]
-            context = f"[{latest['context']}] " if latest.get("context") else ""
-            note_hint = f" | 新学：{context}{latest['content'] or ''}"
+            parts: list[str] = []
+            if latest.get("content"):
+                parts.append(f"新学内容：{latest['content']}")
+            if latest.get("context"):
+                parts.append(f"背景：{latest['context']}")
+            if parts:
+                note_hint = " | " + "；".join(parts)
         lines.append(
             f"  - [{item['node_kind']}] {item['path']} — {item['mastery']} "
             f"({item['label']}, mode={item['ceiling_mode']}){note_hint}"
@@ -474,11 +482,11 @@ def _cmd_history(
             redir = f" (from {entry.get('redirected_from')})" if entry.get("redirected_from") else ""
             note = f" — {entry.get('note')}" if entry.get("note") else ""
             time = format_timestamp_minute(entry.get("timestamp"), entry.get("date", ""))
-            context = f" [背景：{entry['context']}]" if entry.get("context") else ""
-            learned = f" 新学：{entry['learned']}" if entry.get("learned") else ""
+            learned = f" 新学内容：{entry['learned']}" if entry.get("learned") else ""
+            context = f" 背景：{entry['context']}" if entry.get("context") else ""
             lines.append(
                 f"  - {time} {entry.get('resolved_path')}: {entry.get('before')} → {entry.get('after')} "
-                f"({status_tag}){redir}{context}{learned}{note}"
+                f"({status_tag}){redir}{learned}{context}{note}"
             )
     output_fn("\n".join(lines))
     return 0

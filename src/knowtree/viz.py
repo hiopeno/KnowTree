@@ -897,7 +897,7 @@ aside.drawer.open { transform: translateX(0); }
 .stage-cell.filled { background: #7c3aed; color: #fff; border-color: #6d28d9; }
 .misconception-list { margin: 0; padding-left: 18px; font-size: 13px; }
 .misconception-list li { margin-bottom: 6px; }
-.context-tag { display:inline-block; border-radius:999px; padding:2px 8px; margin-right:6px; background:#e0f2fe; color:#075985; font-size:11px; }
+.learning-line { margin-top: 4px; font-size: 13px; color: var(--text); }
 </style>
 </head>
 <body>
@@ -1161,9 +1161,12 @@ aside.drawer.open { transform: translateX(0); }
         const previewHtml = latestMisconception
           ? '<div class="leaf-learning-preview">误区：' + highlightText(latestMisconception, query) + "</div>"
           : (latestLearned
-            ? '<div class="leaf-learning-preview">新学：' +
-              (latestLearned.context ? '<span class="context-tag">' + highlightText(latestLearned.context, query) + '</span>' : "") +
-              highlightText(latestLearned.content || "", query) + "</div>"
+            ? (latestLearned.content
+                ? '<div class="leaf-learning-preview">新学内容：' + highlightText(latestLearned.content, query) + "</div>"
+                : "") +
+              (latestLearned.context
+                ? '<div class="leaf-learning-preview">背景：' + highlightText(latestLearned.context, query) + "</div>"
+                : "")
             : "");
         return '<div class="leaf-row' + unmeasuredClass + hlClass + '" data-leaf-path="' + esc(node.path) + '">' +
           '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + " " + statusTag + "</div>" + previewHtml + "</div>" +
@@ -1351,10 +1354,10 @@ aside.drawer.open { transform: translateX(0); }
     const learnedHtml = learnedEntries.length
       ? learnedEntries.slice().reverse().map(entry =>
           '<div class="timeline-item"><div>' +
-          (entry.context ? '<span class="context-tag">' + esc(entry.context) + "</span>" : "") +
-          '<span style="font-size:12px;color:var(--text-muted)">' + esc(entry.at) + "</span>" +
-          (entry.content ? '<div style="margin-top:4px">新学：' + esc(entry.content) + "</div>" : "") +
-          '</div></div>'
+          '<div style="font-size:12px;color:var(--text-muted)">' + esc(entry.at) + "</div>" +
+          (entry.content ? '<div class="learning-line">新学内容：' + esc(entry.content) + "</div>" : "") +
+          (entry.context ? '<div class="learning-line">背景：' + esc(entry.context) + "</div>" : "") +
+          "</div></div>"
         ).join("")
       : '<div style="font-size:13px;color:var(--text-subtle)">暂无新学内容记录。</div>';
 
@@ -1369,8 +1372,6 @@ aside.drawer.open { transform: translateX(0); }
             : (h.signal || h.source || "");
           return '<div class="timeline-item sig-' + esc(h.status === "skipped" ? "skipped" : (h.signal || h.source)) + '">' +
             '<div><div style="font-weight:600">' + esc(formatDateTimeMinute(h.timestamp, h.date)) + " · " + esc(tag) + "</div>" +
-            (h.context ? '<div class="context-tag">' + esc(h.context) + "</div>" : "") +
-            (h.learned ? '<div style="color:var(--text-muted);margin-top:2px">新学：' + esc(h.learned) + "</div>" : "") +
             (h.note ? '<div style="color:var(--text-muted);margin-top:2px">' + esc(h.note) + "</div>" : "") +
             '</div><span class="delta-pill ' + dCls + '">' + esc(h.before) + " → " + esc(h.after) + " (" + esc(dTxt) + ")</span></div>";
         }).join("")
@@ -1515,9 +1516,9 @@ aside.drawer.open { transform: translateX(0); }
           '<div><div style="font-weight:600">' + esc(e.resolved_path) +
           ' <span style="font-weight:400;color:var(--text-subtle)">· ' + esc(tagText) + esc(redirText) +
           (formatTimeMinute(e.timestamp) ? " · " + esc(formatTimeMinute(e.timestamp)) : "") + "</span></div>" +
-          (e.context ? '<div class="context-tag">' + esc(e.context) + "</div>" : "") +
-          (e.learned ? '<div style="color:var(--text-muted);margin-top:2px">新学：' + esc(e.learned) + "</div>" : "") +
-          (e.note ? '<div style="color:var(--text-muted);margin-top:2px">' + esc(e.note) + "</div>" : "") +
+          (e.learned ? '<div class="learning-line">新学内容：' + esc(e.learned) + "</div>" : "") +
+          (e.context ? '<div class="learning-line">背景：' + esc(e.context) + "</div>" : "") +
+          (e.note ? '<div style="color:var(--text-muted);margin-top:4px">' + esc(e.note) + "</div>" : "") +
           '</div><span class="delta-pill ' + dCls + '">' + esc(e.before) + " → " + esc(e.after) + " (" + esc(dTxt) + ")</span></div>";
       }).join("");
 

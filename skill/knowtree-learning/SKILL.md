@@ -48,7 +48,7 @@ Reading L4s to calibrate explanation depth may cover every module relevant to th
 | `unfamiliar` | User asks directly or states they do not understand a concept | Optional short gap description |
 | `applied` | User correctly applies a concept to analyze a problem or asks a mechanism-accurate deep follow-up | Optional; remains in the event timeline |
 
-`learned` is optional and should contain at most one short sentence describing a substantive new mechanism learned in this turn. `context` is an optional short label for its source or setting (for example, `CLM 论文` or `ContextBench`). Supply either field only when the turn adds a real learning point; identical content and context pairs are deduplicated. Only a `misconception` signal writes `note` into the node's historical misconceptions. Other signals may retain `note` in the event timeline.
+`learned` is optional (≤ 1 short sentence) for the concrete knowledge point or mechanism learned this turn. `context` is optional (≤ 1 short sentence) describing either “文档+具体内容概述” (e.g., `FlashAttention 论文：分块矩阵乘与在线 Softmax 显存优化推导`) or “用户具体的提问背景” (e.g., `排查 KnowTree 看板筛选异常时的追问`). Supply either field only when the turn adds a real learning point; identical content and context pairs are deduplicated. Only a `misconception` signal writes `note` into the node's historical misconceptions. Other signals may retain `note` in the event timeline.
 
 **Noise Firewall (MUST IGNORE — never call `knowtree update`)**:
 - Technical terms appearing passively inside pasted stack traces, terminal logs, code dumps, or paper quotes → **not `applied`**.
@@ -73,7 +73,7 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
    ```bash
    knowtree update --batch-json '[
      {"path":"线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD","signal":"unfamiliar","note":"忘记右奇异向量与特征向量的对应关系"},
-     {"path":"CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法","signal":"applied","learned":"在线 Softmax 通过重标定累积块的归一化统计量","context":"FlashAttention 论文"}
+     {"path":"CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法","signal":"applied","learned":"在线 Softmax 通过重标定累积块的归一化统计量","context":"FlashAttention 论文：分块矩阵乘与在线 Softmax 显存优化推导"}
    ]' --json
    ```
 2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, `after`, `signal`, and `status` faithfully from the tool output (never invent numbers or skip reasons—e.g. an `unfamiliar` `10 → 10` is `陌生提问`, not `已达当前上限`; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
