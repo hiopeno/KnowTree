@@ -229,7 +229,7 @@ class TestEmptyDashboard:
             discipline="计算机",
             name="学习界面测试",
             initial_rating=0,
-            modules=[{"id": "retrieval", "name": "检索模块", "concepts": ["语义检索"]}],
+            modules=[{"id": "retrieval", "name": "检索模块", "concepts": ["语义检索", "上下文文件"]}],
         )
         store.initialize_cold_start(
             user=UserProfile(education="研究生", major="计算机科学与技术"),
@@ -246,6 +246,14 @@ class TestEmptyDashboard:
             context="CLM <script>alert('context')</script>",
             today="2026-12-14",
             now_iso="2026-12-14T13:18:12+08:00",
+        )
+        store.update_node(
+            "学习界面测试/检索模块/上下文文件",
+            Signal.EXPOSED,
+            learned="将对话上下文镜像为可编辑文件",
+            context="CLM 论文：第 1 节核心动机导读",
+            today="2026-12-14",
+            now_iso="2026-12-14T13:19:00+08:00",
         )
         html_path, _ = export_dashboard(
             store, tmp_path / "dashboard.html", today="2026-12-14",
@@ -310,11 +318,17 @@ class TestEmptyDashboard:
             }}
             renderTimeline();
             const timeline = elements["timeline-root"].innerHTML;
-            for (const marker of ["13:18", "新学内容：", "背景：", "CLM", "BM25", "&lt;script&gt;"]) {{
+            for (const marker of ["13:18", "13:19", "涉猎 1", "新学内容：", "背景：", "CLM", "BM25", "&lt;script&gt;"]) {{
               if (!timeline.includes(marker)) throw new Error("timeline missing marker: " + marker);
             }}
             if (timeline.indexOf("新学内容：") >= timeline.indexOf("背景：")) throw new Error("timeline learned must precede context");
             if (timeline.includes("context-tag") || timeline.includes("<script>alert")) throw new Error("timeline contains badge or executable payload");
+            timelineFilter = "exposed"; renderTimeline();
+            const exposedOnly = elements["timeline-root"].innerHTML;
+            if (!exposedOnly.includes("上下文文件") || exposedOnly.includes("语义检索")) throw new Error("exposed timeline filter failed");
+            timelineFilter = "negative"; renderTimeline();
+            const negativeOnly = elements["timeline-root"].innerHTML;
+            if (!negativeOnly.includes("语义检索") || negativeOnly.includes("上下文文件")) throw new Error("negative timeline filter should exclude exposed");
             print("jsc learning UI OK");
             """,
             encoding="utf-8",

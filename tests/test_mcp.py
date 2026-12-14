@@ -107,6 +107,23 @@ def test_mcp_update_persists_learning_fields_and_rejects_bad_text(tmp_path: Path
     props = next(tool for tool in TOOLS if tool["name"] == "knowtree_update")[
         "inputSchema"]["properties"]["events"]["items"]["properties"]
     assert "learned" in props and "context" in props
+    assert "exposed" in props["signal"]["enum"]
+
+    exposed = call_tool(store, "knowtree_update", {"events": [{
+        "path": "课程甲/运行时/新导读概念",
+        "signal": "exposed",
+        "learned": "论文通过外部句柄管理长上下文",
+        "context": "CLM 论文：第 1 节动机与上下文文件模型导读",
+    }], "date": "2026-12-14"})
+    assert exposed["updates"][0]["signal"] == "exposed"
+    assert exposed["updates"][0]["before"] == 0 and exposed["updates"][0]["after"] == 10
+    exposed_again = call_tool(store, "knowtree_update", {"events": [{
+        "path": "课程甲/运行时/新导读概念",
+        "signal": "exposed",
+        "learned": "上下文文件支持原地改写与裁剪",
+        "context": "CLM 论文：第 2 节机制细节导读",
+    }], "date": "2026-12-14"})
+    assert exposed_again["updates"][0]["before"] == 10 and exposed_again["updates"][0]["after"] == 10
 
     result = call_tool(store, "knowtree_update", {"events": [{
         "path": "课程甲/运行时/REPL",

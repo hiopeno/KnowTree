@@ -84,6 +84,16 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     code, output, error = run(["set", "--data-dir", str(store.data_dir),
                                "--path", "课程甲/运行时/REPL", "--value", "30", "--json"])
     assert code == 0, error
+    code, output, error = run([
+        "update", "--data-dir", str(store.data_dir), "--path", "课程甲/运行时/REPL",
+        "--signal", "exposed", "--learned", "交互式读取-求值-打印循环",
+        "--context", "论文导读：第 2 节工具环境介绍", "--date", "2026-12-13", "--json",
+    ])
+    assert code == 0, error
+    exposed_out = json.loads(output)["updates"][0]
+    assert exposed_out["signal"] == "exposed" and exposed_out["before"] == 30 and exposed_out["after"] == 30
+    code, hist_text, error = run(["history", "--data-dir", str(store.data_dir), "--date", "2026-12-13"])
+    assert code == 0 and "涉猎 1" in hist_text, error
     code, output, error = run(["search", "--data-dir", str(store.data_dir), "REPL", "--json"])
     assert code == 0 and json.loads(output)["results"]
 

@@ -462,7 +462,7 @@ def _cmd_history(
     s = payload["summary"]
     lines = [
         f"历史变更统计（共 {s['event_count']} 条｜新增节点 {s['created_nodes']}｜"
-        f"提分 {s['applied_gains']}｜误区 {s['misconceptions']}｜陌生 {s['unfamiliars']}｜"
+        f"提分 {s['applied_gains']}｜涉猎 {s['exposures']}｜误区 {s['misconceptions']}｜陌生 {s['unfamiliars']}｜"
         f"手动纠偏 {s['manual_sets']}｜跳过 {s['skipped']}｜净变化 {s['net_delta']:+d}）"
     ]
     daily_by_date = {item["date"]: item for item in payload["daily"]}
@@ -472,7 +472,7 @@ def _cmd_history(
             lines.append(
                 f"\n[{day_stat['date']}] 事件 {day_stat['event_count']} | "
                 f"新增 {day_stat['created_nodes']} | 提分 {day_stat['applied_gains']} | "
-                f"误区 {day_stat['misconceptions']} | 陌生 {day_stat['unfamiliars']} | "
+                f"涉猎 {day_stat['exposures']} | 误区 {day_stat['misconceptions']} | 陌生 {day_stat['unfamiliars']} | "
                 f"净变化 {day_stat['net_delta']:+d}"
             )
         for entry in day["entries"]:

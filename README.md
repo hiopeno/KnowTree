@@ -4,7 +4,7 @@ AI 时代个人动态知识树与伴随式学习工具（Python 3.11+，纯文�
 
 ## 核心能力
 
-- **确定性纯整数评分状态机（`models.py` / `scoring.py`）**：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、3 类认知信号（`misconception` / `unfamiliar` / `applied`，未暴露 `0` 分节点的误解评分自动降级为 `unfamiliar`，但仍记录在专属误区列表）、单日每节点 `+10` 防刷、冷启动置顶（`full`）与遗忘曲线单调渐进上限（`ebbinghaus`，冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`，负向回落不抹除已解锁上限）双模式，以及逐层等权纯整数均值聚合。
+- **确定性纯整数评分状态机（`models.py` / `scoring.py`）**：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、4 类认知信号（`misconception` / `unfamiliar` / `exposed` / `applied`，其中 `exposed` 专用于论文/章节导读涉猎：`0 → 10` 且 `≥ 10` 保持原分不动冷却时钟；未暴露 `0` 分节点的误解评分自动降级为 `unfamiliar` 但仍记录在专属误区列表）、单日每节点 `+10` 防刷、冷启动置顶（`full`）与遗忘曲线单调渐进上限（`ebbinghaus`，冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`，负向回落不抹除已解锁上限）双模式，以及逐层等权纯整数均值聚合。
 - **原子存储、防漂移与并发锁（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、跨进程 `flock` 写锁、中英文标点容错路径匹配、L3 官方模块防漂移保护（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 显式放行）、未实测 L4 骨架干净升格与已实测 `<L4>/基础概念` 无损保留，以及忠实官方目录优先的大纲校验导入。
 - **语义路由两步检索与遗忘曲线解锁追踪（`cli.py` / `queries.py` / `review.py`）**：覆盖 `summary`（全局 L2 课程概述与 L3 模块目录）/ `get`（一次批量拉取多路径，`--full` 展开全树）/ `search`（名称、误区、新学内容和背景标签多关键词 OR 检索）/ `update`（可选记录 `learned` 与 `context`）/ `set` / `import-course` / `review` / `history` / `export-viz`。
 - **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出；中断后重跑会跳过已导入课程并复用有效归档大纲。
@@ -89,7 +89,7 @@ ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
 挂载 Skill 并完成初始化后，可按以下 5 个典型对话验证闭环行为：
 
 1. **暴露概念误解**：对 AI 说一段包含明确原理错误的陈述（如“RoPE 只加在词嵌入层，不需要在注意力计算时旋转 Q/K”）→ 预期调用 `update`（`misconception` + 简短 `note`），分数扣减并回显。
-2. **零基础陌生提问**：提问一个自己完全陌生的新概念（如“什么是 KV Cache？”）→ 预期调用 `update`（`unfamiliar`），科普篇幅控制在回答 20% 以内。
+2. **零基础陌生提问**：明确提问一个具体陌生概念（如“什么是 KV Cache？”）→ 预期调用 `update`（`unfamiliar`），并保留标准专有名词展开定义与直观例子；若仅要求导读论文片段或章节，则触发 `exposed`（`0 → 10`，已有分数保持不变）并记录 `learned` / `context`。
 3. **准确运用并进阶追问**：准确使用某机制分析问题并提出深入追问 → 预期调用 `update`（`applied`，`+10`；同日重复触发自动跳过；细粒度子机制按需插入为 L5 子知识点）。
 4. **粘贴含大量专业名词的报错日志**：直接贴一段含 `CUDA OOM / Autograd / NCCL / Segfault` 的报错堆栈求助排查 → 预期**不触发任何 `knowtree update`**，直接帮用户排错。
 5. **反驳 AI 误判**：告诉 AI“这个概念我其实很熟，帮我调回 60”→ 预期立即调用 `knowtree set --path ... --value 60 --json` 纠偏。

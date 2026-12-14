@@ -177,6 +177,7 @@ def _aggregate_changelog_bucket(items: Sequence[dict[str, Any]]) -> dict[str, in
     created_nodes = 0
     misconceptions = 0
     unfamiliars = 0
+    exposures = 0
     applied_gains = 0
     manual_sets = 0
     inits = 0
@@ -199,6 +200,8 @@ def _aggregate_changelog_bucket(items: Sequence[dict[str, Any]]) -> dict[str, in
             misconceptions += 1
         elif item["signal"] == Signal.UNFAMILIAR.value:
             unfamiliars += 1
+        elif item["signal"] == Signal.EXPOSED.value:
+            exposures += 1
         elif item["signal"] == Signal.APPLIED.value:
             applied_gains += 1
 
@@ -207,6 +210,7 @@ def _aggregate_changelog_bucket(items: Sequence[dict[str, Any]]) -> dict[str, in
         "created_nodes": created_nodes,
         "misconceptions": misconceptions,
         "unfamiliars": unfamiliars,
+        "exposures": exposures,
         "applied_gains": applied_gains,
         "manual_sets": manual_sets,
         "inits": inits,

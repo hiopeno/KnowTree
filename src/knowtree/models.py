@@ -84,10 +84,11 @@ class CeilingMode(StrEnum):
 
 
 class Signal(StrEnum):
-    """Three deterministic cognitive signals."""
+    """Four deterministic cognitive signals."""
 
     MISCONCEPTION = "misconception"
     UNFAMILIAR = "unfamiliar"
+    EXPOSED = "exposed"
     APPLIED = "applied"
 
 

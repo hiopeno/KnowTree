@@ -35,7 +35,7 @@ TOOLS = [
     {"name": "knowtree_search", "description": "OR-search node names, IDs, misconceptions, learned content, and learning contexts.",
      "inputSchema": _schema({"keywords": {"type": "array", "items": _STRING}, "limit": _INT}, ["keywords"]),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "knowtree_update", "description": "Atomically record 1-3 signals from the user's own prompt. Optional learned (concrete knowledge point) and context ('document + brief content overview' or user's specific question background) preserve concise learning entries. Prefer domain courses that teach the concept itself; otherwise use one of the 12 fixed L2 category courses under 其他知识 (数学/英语/语文/化学/物理/地理/生物/历史/政治/计算机/电子/经济) via <大类>/<module>/<concept>.",
+    {"name": "knowtree_update", "description": "Atomically record 1-3 signals (misconception/unfamiliar/exposed/applied) from the user's own prompt. Use unfamiliar only when the user explicitly asks about a specific concept, and exposed when guiding through a paper section or chapter (0->10, >=10 preserved). Optional learned (concrete knowledge point) and context ('document + brief content overview' or user's specific question background) preserve concise learning entries. Prefer domain courses that teach the concept itself; otherwise use one of the 12 fixed L2 category courses under 其他知识 (数学/英语/语文/化学/物理/地理/生物/历史/政治/计算机/电子/经济) via <大类>/<module>/<concept>.",
      "inputSchema": _schema({"events": {"type": "array", "items": {"type": "object",
         "properties": {"path": _STRING, "signal": {"type": "string", "enum": [s.value for s in Signal]},
                        "note": _STRING, "learned": _STRING, "context": _STRING,

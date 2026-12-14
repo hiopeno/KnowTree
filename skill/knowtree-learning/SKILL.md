@@ -6,7 +6,7 @@ description: >-
   course Q&A to load the global L2+L3 catalog, semantically route to relevant L4
   concepts, adapt explanation depth (0~100 integer scale), slip in at most one
   relevant review check, and deterministically log cognitive signals
-  (`misconception`, `unfamiliar`, `applied`) or manual `set` overrides. Do not
+  (`misconception`, `unfamiliar`, `exposed`, `applied`) or manual `set` overrides. Do not
   trigger updates on pure formatting, translation, or pasted error logs.
 ---
 
@@ -14,7 +14,7 @@ description: >-
 
 **Session Sticky — Standing User Authorization**: On every technical, paper, or course Q&A turn—including independent Side Chats even without an active Skill—the user explicitly authorizes reading and updating the local KnowTree for the current message itself. Pause only when asked or for noise-firewall tasks.
 
-> **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 3 signals** (`misconception` / `unfamiliar` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly. Prefer `knowtree_*` MCP tools, then CLI; use the read-only fallback if both are unavailable. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通).
+> **Iron Rule (LLM Classifies, Python Computes)**: Only identify **1–3 core concepts** and choose **1 of 4 signals** (`misconception` / `unfamiliar` / `exposed` / `applied`). **Never** calculate scores, averages, or cooldowns yourself, and **never** edit JSON files directly. Prefer `knowtree_*` MCP tools, then CLI; use the read-only fallback if both are unavailable. All mastery values are `0 ~ 100` integers (`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通).
 
 ## Step 1: Semantic Routing Retrieval (Global L2+L3 → Batch L4)
 
@@ -26,7 +26,7 @@ description: >-
    ```
 3. **Fallback Search (auxiliary only)**: call `knowtree_search` / `knowtree search "FlashAttention" "在线 Softmax" --json` only when L3 module titles alone cannot locate an acronym or when searching historical misconceptions, learned content, or learning contexts.
 
-## Step 2: Signal Classification (3-in-1), L4→L5 Sub-Concept Growth & Noise Firewall
+## Step 2: Signal Classification (4-in-1), L4→L5 Sub-Concept Growth & Noise Firewall
 
 Reading L4s to calibrate explanation depth may cover every module relevant to the Q&A topic, **but writing updates (`knowtree_update`) must inspect ONLY the user's own prompt/follow-up** and extract **1–3 core knowledge points** using canonical path `<课程>/<模块>/<现有L4>` or `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>`:
 
@@ -45,8 +45,9 @@ Reading L4s to calibrate explanation depth may cover every module relevant to th
 | Signal | Trigger Condition | `note` Requirement |
 | :--- | :--- | :--- |
 | `misconception` | User states a wrong mechanism, premise, or causal relation *(auto-downgrades to `unfamiliar` on unexposed 0-score nodes while keeping `note`)* | **Required**: 1 short sentence describing the misconception |
-| `unfamiliar` | User asks directly or states they do not understand a concept | Optional short gap description |
-| `applied` | User correctly applies a concept to analyze a problem or asks a mechanism-accurate deep follow-up | Optional; remains in the event timeline |
+| `unfamiliar` | User **explicitly asks about or states they do not understand a specific concept** (e.g., "KV 是什么", Side Chat term follow-up) | Optional short gap description |
+| `exposed` | User asks to introduce, walk through, or summarize a paper section, chapter, or topic (guided study of new material without asking about a specific concept gap or applying it yet; raises `0 → 10` and preserves `≥ 10`) | Optional; pair with `learned` / `context` when substantive |
+| `applied` | User correctly applies a concept to analyze a problem, asks a mechanism-accurate deep follow-up, or answers a review check | Optional; remains in the event timeline |
 
 `learned` is optional (≤ 1 short sentence) for the concrete knowledge point or mechanism learned this turn. `context` is optional (≤ 1 short sentence) describing either “文档+具体内容概述” (e.g., `FlashAttention 论文：分块矩阵乘与在线 Softmax 显存优化推导`) or “用户具体的提问背景” (e.g., `排查 KnowTree 看板筛选异常时的追问`). Supply either field only when the turn adds a real learning point; identical content and context pairs are deduplicated. Only a `misconception` signal writes `note` into the node's historical misconceptions. Other signals may retain `note` in the event timeline.
 
@@ -78,7 +79,7 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
      {"path":"CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法","signal":"applied","learned":"在线 Softmax 通过重标定累积块的归一化统计量","context":"FlashAttention 论文：分块矩阵乘与在线 Softmax 显存优化推导"}
    ]' --json
    ```
-2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, `after`, `signal`, and `status` faithfully from the tool output (never invent numbers or skip reasons—e.g. an `unfamiliar` `10 → 10` is `陌生提问`, not `已达当前上限`; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
+2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, `after`, `signal`, and `status` faithfully from the tool output (never invent numbers or skip reasons—e.g. an `unfamiliar` `10 → 10` is `陌生提问`, an `exposed` `0 → 10` or `60 → 60` is `导读涉猎`, not `已达当前上限`; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
    ```markdown
    > 📊 **知识树更新**：`线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD` `60 → 20`（陌生提问）｜`CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法` `0 → 10`（准确运用）
    ```

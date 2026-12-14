@@ -3,9 +3,10 @@
 Implements:
 - 6-tier mastery semantics (`0`, `1~29`, `30~59`, `60~89`, `90~99`, `100`)
 - 5-tier course-level initial self-assessment (`0 / 10 / 30 / 60 / 90`)
-- 3 cognitive signals (`misconception` / `unfamiliar` / `applied`) with unified
-  `+10` step, daily anti-farming cap, monotonic forgetting-curve ceiling
-  (`ebbinghaus`) vs cold-start `full` ceiling, and 0-mastery misconception
+- 4 cognitive signals (`misconception` / `unfamiliar` / `exposed` / `applied`)
+  with unified `+10` step, daily anti-farming cap, monotonic forgetting-curve
+  ceiling (`ebbinghaus`) vs cold-start `full` ceiling, non-punitive guided
+  exposure (`0 -> 10`, `>= 10` preserved), and 0-mastery misconception
   auto-downgrade to `unfamiliar`
 - Equal-weight layer-by-layer integer half-up aggregation (L4+ -> L3 -> L2 -> L1)
 """
@@ -236,6 +237,11 @@ def apply_signal(
             new_ceiling = MAX_MASTERY
         if resolved_signal == Signal.MISCONCEPTION and cleaned_note is not None:
             node.misconceptions = _append_unique_text(node.misconceptions, cleaned_note)
+
+    elif effective_signal == Signal.EXPOSED:
+        new_score = MIN_ACTIVE_SCORE if base == 0 else base
+        if resolved_mode == CeilingMode.FULL:
+            new_ceiling = MAX_MASTERY
 
     elif effective_signal == Signal.APPLIED:
         if base >= MAX_MASTERY:

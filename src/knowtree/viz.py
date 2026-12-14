@@ -762,6 +762,7 @@ header.topbar {
   font-size: 13px;
 }
 .timeline-item.sig-applied { border-left-color: #10b981; }
+.timeline-item.sig-exposed { border-left-color: #0ea5e9; }
 .timeline-item.sig-misconception { border-left-color: #ef4444; }
 .timeline-item.sig-unfamiliar { border-left-color: #f59e0b; }
 .timeline-item.sig-manual { border-left-color: #6366f1; }
@@ -1475,6 +1476,7 @@ aside.drawer.open { transform: translateX(0); }
     const filters = [
       { key: "ALL", label: "全部记录" },
       { key: "applied", label: "提分 (applied)" },
+      { key: "exposed", label: "导读涉猎 (exposed)" },
       { key: "negative", label: "误区 / 陌生" },
       { key: "manual", label: "人工纠偏" },
       { key: "skipped", label: "冷却 / 防刷跳过" }
@@ -1494,6 +1496,7 @@ aside.drawer.open { transform: translateX(0); }
         if (timelineFilter === "skipped") return e.status === "skipped";
         if (timelineFilter === "manual") return e.source === "manual";
         if (timelineFilter === "applied") return e.signal === "applied" && e.status === "applied";
+        if (timelineFilter === "exposed") return e.signal === "exposed";
         if (timelineFilter === "negative") return e.signal === "misconception" || e.signal === "unfamiliar";
         return true;
       });
@@ -1525,7 +1528,7 @@ aside.drawer.open { transform: translateX(0); }
       blocks.push(
         '<div class="timeline-day"><div class="timeline-day-header"><span>' + esc(day.date) +
         '</span><span style="font-weight:500;color:var(--text-muted)">新增 ' + (s.created_nodes || 0) +
-        " · 提分 " + (s.applied_gains || 0) + " · 误区/陌生 " + ((s.misconceptions || 0) + (s.unfamiliars || 0)) +
+        " · 提分 " + (s.applied_gains || 0) + " · 涉猎 " + (s.exposures || 0) + " · 误区/陌生 " + ((s.misconceptions || 0) + (s.unfamiliars || 0)) +
         " · 净变化 " + (net >= 0 ? ("+" + net) : String(net)) + "</span></div>" + itemsHtml + "</div>"
       );
     }

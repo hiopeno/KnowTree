@@ -156,13 +156,14 @@ KnowTree/
 - **已学冷启动基础课**（`origin="cold_start"`）：`ceiling_mode = "full"`，所有节点上限直接置顶 `100`（`stage = 10`），仅受单日防刷约束。
 - **新学/前沿自选课**（`origin="added"`）：默认 `ceiling_mode = "ebbinghaus"`（遗忘曲线渐进上限），第一天开放上限 `max(10, initial_rating)`，随后按 9 阶艾宾浩斯冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`（对应累计第 `1, 2, 4, 7, 15, 30, 60, 90, 180` 天）每次巩固解锁 `+10` 直至 `100`（严禁跨天跳级）。
 
-### 3.3 三大认知信号转移规则
+### 3.3 四大认知信号转移规则
 1. **`misconception`（概念误解，必填 `note`）**：
    - 若节点当前分 `base == 0`，自动降级为 `unfamiliar` 落于 `10`（`略有印象`），并完整保留误区诊断 `note`（杜绝 `misconception` 出现 `0 → 10` 悖论）；
    - 已有掌握基础（`base > 0`）的节点统一扣减为 `max(10, base - 20)`（无论预设节点还是新建子点）；
    - **`ebbinghaus` 单调上限**：仅降低 `mastery`，**保留已解锁的历史 `ceiling` / `stage`**（高分回落后通过每日巩固 `+10` 快速恢复至既有上限，继续突破历史新高时再走遗忘曲线冷却）。
-2. **`unfamiliar`（陌生提问）**：`base > 30` 时回落至 `20`，否则设为 `10`；同样保留 `ebbinghaus` 已解锁的历史 `ceiling` / `stage`。
-3. **`applied`（准确运用 / 深度追问，唯一提分信号）**：
+2. **`unfamiliar`（陌生提问）**：仅在用户明确对具体概念表示不懂或主动提问时触发；`base > 30` 时回落至 `20`，否则设为 `10`；同样保留 `ebbinghaus` 已解锁的历史 `ceiling` / `stage`。
+3. **`exposed`（导读涉猎）**：用于用户要求导读/介绍论文片段、章节或新主题的非惩罚性学习接触；`base == 0` 时升至 `10`（从“没有印象”进入“略有印象”），`base >= 10` 时保持原分不变（不扣高分也不刷分），且不修改 `ebbinghaus` 的 `ceiling` 与 `last_applied_date`，重点记录 `last_seen_at`、`learned_entries` 与轨迹。
+4. **`applied`（准确运用 / 深度追问，唯一常规提分信号）**：
    - `base == 100` → 跳过（`already_mastered`）；
    - `last_applied_date == today` → 跳过（`daily_cap_reached`，固定规则：单日每节点最多 `+10`）；
    - `ceiling_mode == "full"` 或 `base < ceiling` → `min(ceiling, base + 10)`；

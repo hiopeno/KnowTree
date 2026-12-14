@@ -294,6 +294,65 @@ class TestThreeSignalsNewAndExisting:
         assert result.note == "第一次遇到"
         assert result.node.misconceptions == []
 
+    def test_exposed_signal_ebbinghaus_and_full_modes(self) -> None:
+        # 1. Ebbinghaus 0 -> 10 without setting last_applied_date, then repeat stays 10,
+        #    and subsequent applied anchors cooldown.
+        ebb_zero = make_leaf("clm", "上下文文件", 0, CeilingMode.EBBINGHAUS)
+        first = apply_signal(
+            ebb_zero, Signal.EXPOSED, CeilingMode.EBBINGHAUS, created_node=True,
+            today="2026-12-14", now_iso="2026-12-14T10:00:00+08:00",
+            note="导读第 1 节", learned="把上下文镜像成可编辑文件",
+            context="CLM 论文：第 1 节动机与模型概览",
+        )
+        assert first.signal == Signal.EXPOSED
+        assert first.before == 0 and first.after == 10 and first.delta == 10
+        assert first.status == UpdateStatus.APPLIED and first.skip_reason is None
+        assert ebb_zero.ceiling == 10 and ebb_zero.last_applied_date is None
+        assert ebb_zero.evidence_count == 1
+        assert ebb_zero.misconceptions == []
+        assert len(ebb_zero.learned_entries) == 1
+
+        second = apply_signal(
+            ebb_zero, Signal.EXPOSED, CeilingMode.EBBINGHAUS,
+            today="2026-12-14", now_iso="2026-12-14T10:10:00+08:00",
+            learned="支持原地改写与删除旧记录", context="CLM 论文：第 2 节机制细节",
+        )
+        assert second.before == 10 and second.after == 10 and second.delta == 0
+        assert ebb_zero.last_applied_date is None and len(ebb_zero.learned_entries) == 2
+
+        anchored = apply_signal(
+            ebb_zero, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-14",
+        )
+        assert anchored.status == UpdateStatus.SKIPPED
+        assert anchored.skip_reason == SkipReason.COOLDOWN_ANCHORED
+        assert ebb_zero.last_applied_date == "2026-12-14"
+
+        # 2. Ebbinghaus high-mastery node: exposed preserves mastery, ceiling, and cooldown date
+        ebb_high = LeafNode(
+            id="kv", name="KV Cache", mastery=60, ceiling=60,
+            last_applied_date="2026-12-01", evidence_count=6,
+        )
+        res_high = apply_signal(
+            ebb_high, Signal.EXPOSED, CeilingMode.EBBINGHAUS,
+            today="2026-12-14", now_iso="2026-12-14T11:00:00+08:00",
+            learned="在推测解码场景下共享前缀 KV", context="推测解码论文：系统优化小节",
+        )
+        assert res_high.before == 60 and res_high.after == 60 and res_high.delta == 0
+        assert ebb_high.ceiling == 60 and ebb_high.last_applied_date == "2026-12-01"
+        assert ebb_high.evidence_count == 7 and len(ebb_high.learned_entries) == 1
+
+        # 3. Full mode: 0 -> 10 without burning daily applied cap; 60 stays 60
+        full_zero = make_leaf("svd", "SVD", 0, CeilingMode.FULL)
+        res_full_zero = apply_signal(full_zero, Signal.EXPOSED, CeilingMode.FULL, today="2026-12-14")
+        assert res_full_zero.before == 0 and res_full_zero.after == 10
+        assert full_zero.last_applied_date is None
+        res_full_applied = apply_signal(full_zero, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14")
+        assert res_full_applied.before == 10 and res_full_applied.after == 20
+
+        full_high = make_leaf("eig", "特征值", 60, CeilingMode.FULL)
+        res_full_high = apply_signal(full_high, Signal.EXPOSED, CeilingMode.FULL, today="2026-12-14")
+        assert res_full_high.before == 60 and res_full_high.after == 60 and res_full_high.delta == 0
+
     def test_learning_entries_optional_dedup_and_record_on_skips(self) -> None:
         node = make_leaf("learn", "知识点", 0, CeilingMode.FULL)
         first = apply_signal(

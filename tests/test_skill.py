@@ -91,6 +91,7 @@ class TestSkillDocumentContract:
             "Step 5",
             "misconception",
             "unfamiliar",
+            "exposed",
             "applied",
             "Noise Firewall",
             "Fine-Grained Sub-Concept Growth",
