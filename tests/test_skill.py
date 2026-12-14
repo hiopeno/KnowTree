@@ -100,6 +100,8 @@ class TestSkillDocumentContract:
             "knowtree_get(paths=",
             "Fallback Search",
             "Four-Way Placement",
+            "Context-Free Concept Test",
+            "Anti-Anchoring",
             "Cross-Course Sync",
             "knowtree_*",
             "其他知识",

@@ -31,12 +31,14 @@ description: >-
 Reading L4s to calibrate explanation depth may cover every module relevant to the Q&A topic, **but writing updates (`knowtree_update`) must inspect ONLY the user's own prompt/follow-up** and extract **1–3 core knowledge points** using canonical path `<课程>/<模块>/<现有L4>` or `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>`:
 
 **Fine-Grained Sub-Concept Growth (L4 Anchor → L5 Child) & L3 Anti-Drift**:
-- **Reuse existing L4**: When the dialogue concerns the L4 concept as a whole, update that L4 path directly.
+- **Reuse existing L4**: Only when the user's question/signal concerns that L4 concept **itself**—never fold an independent prerequisite or general term into the surrounding paper/benchmark/topic L4 merely because they appeared together.
 - **Insert fine-grained L5 child**: When the user asks about, applies, or misunderstands a **specific sub-mechanism, derivation, edge case, or engineering detail** beneath a coarse L4 anchor, check `knowtree_get` / `knowtree get` first, then write `<课程>/<模块>/<现有L4>/<细粒度L5子知识点>` (untouched L4 skeletons promote cleanly; measured L4 history is preserved in `<L4>/基础概念`).
 - **L3 anti-drift**: `update` / `set` rejects misspelled or non-existent L3 module names with `ERR_MODULE_NOT_FOUND` and returns `available_modules` so you pick the exact official module (pass `--allow-new-module` only when intentionally expanding a course with a brand-new L3 module).
 - **Anti-bloat guardrails**: Prefer **L5** depth (max **L6**); use reusable standard terminology (`≤ 48` chars, never `/`); never create nodes for one-off variable names, line numbers, or code snippets.
 
-**Four-Way Placement (IS-A / PART-OF)**: Add an L5 only for a true internal mechanism, derivation, edge case, or implementation detail of its L4 parent. A parallel concept in the same module becomes a sibling L4. Route to an existing domain course first. Only an independent concept with no course home goes to `其他知识/<模块>/<概念>`; reuse an existing module from `knowtree_summary`, or create a concise module when none fits.
+**Four-Way Placement (Context-Free Concept Test & IS-A / PART-OF)**:
+- **Strip context first (Anti-Anchoring)**: Remove the surrounding paper, benchmark, or parent-chat topic—especially in Side Chat selection queries like "这个是什么"—and identify the **standalone concept itself**. Never reflexively reuse the main chat's recently updated L4 for an unrelated prerequisite/general term (e.g., asking what `KV` / `KV Store` means while reading a ContextBench paper is about Key-Value storage, not ContextBench evaluation).
+- **Choose the exact home**: Add an L5 only for a true internal mechanism, derivation, edge case, or implementation detail of its L4 parent; place a parallel concept in the same module as a sibling L4; route to an existing domain course **only** when that course genuinely teaches the concept itself. Otherwise write directly to `其他知识/<模块>/<概念>` (reusing an existing module from `knowtree_summary`, or creating a concise module when none fits).
 
 **Cross-Course Sync**: When the global L2+L3 catalog shows overlapping modules across courses (e.g., compaction, MCP, Tool Use, Subagent, KV Cache, RoPE, RLHF/GRPO), batch-load their L4s together via `knowtree_get(paths=[...])`. In one atomic `knowtree_update`, update only existing semantically equivalent nodes with the same signal and note; count synchronized paths as one concept and echo every path. Never create a parallel node merely to sync it.
 
@@ -72,7 +74,7 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
      {"path":"CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法","signal":"applied"}
    ]' --json
    ```
-2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, and `after` from the tool output (never invent numbers; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
+2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, `after`, `signal`, and `status` faithfully from the tool output (never invent numbers or skip reasons—e.g. an `unfamiliar` `10 → 10` is `陌生提问`, not `已达当前上限`; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
    ```markdown
    > 📊 **知识图谱更新**：`线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD` `60 → 20`（陌生提问，记录误区）｜`CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法` `0 → 10`（准确运用）
    ```

@@ -38,6 +38,7 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     assert initialized["result"]["serverInfo"]["version"]
     assert "independent Side Chats" in initialized["result"]["instructions"]
     assert "knowtree_get(paths=[...])" in initialized["result"]["instructions"]
+    assert "standalone concept itself" in initialized["result"]["instructions"]
     assert dispatch(store, {"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}) is None
     assert dispatch(store, {"jsonrpc": "2.0", "id": 2, "method": "ping"})["result"] == {}
     tools = dispatch(store, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]
