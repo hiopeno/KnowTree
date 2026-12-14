@@ -7,7 +7,7 @@ Features:
           6-tier colors, solid ("已实测") vs dashed ("估算") distinction,
           live search/filtering, and slide-over Leaf Detail Drawer (including
           full-mode badge or forgetting-curve 10->100 unlock progress bar + cooldown countdown,
-          historical notes, and per-leaf change trajectory)
+          misconception history, learned entries, and per-leaf change trajectory)
 - View 3: Daily evolution SVG trend chart & day-grouped changelog timeline
 - View 4: Pending consolidation & forgetting-curve unlock queue with one-click filter pills
 """
@@ -111,7 +111,8 @@ def _serialize_tree_node(
             "last_seen_at": node.last_seen_at,
             "evidence_count": node.evidence_count,
             "is_measured": node.is_measured,
-            "notes": list(node.notes),
+            "misconceptions": list(node.misconceptions),
+            "learned_entries": [entry.to_dict() for entry in node.learned_entries],
             "next_eligible_date": next_eligible,
             "cooldown_ready": cooldown_ready,
             "days_until_eligible": days_until_eligible,
@@ -253,7 +254,8 @@ def build_dashboard_data(
                             "stage": rec.leaf.stage,
                             "ceiling_mode": course.ceiling_mode.value,
                             "last_seen_at": rec.leaf.last_seen_at,
-                            "notes": list(rec.leaf.notes),
+                            "misconceptions": list(rec.leaf.misconceptions),
+                            "learned_entries": [entry.to_dict() for entry in rec.leaf.learned_entries],
                         }
                     )
 
@@ -697,7 +699,7 @@ header.topbar {
 .leaf-row.highlight { box-shadow: 0 0 0 2px #f59e0b; background: #fffbeb; }
 .leaf-main { min-width: 0; }
 .leaf-name { font-size: 14px; font-weight: 600; }
-.leaf-note-preview {
+.leaf-learning-preview {
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -893,8 +895,9 @@ aside.drawer.open { transform: translateX(0); }
 }
 .stage-cell.unlocked { background: #ede9fe; color: #6d28d9; border-color: #c4b5fd; }
 .stage-cell.filled { background: #7c3aed; color: #fff; border-color: #6d28d9; }
-.note-list { margin: 0; padding-left: 18px; font-size: 13px; }
-.note-list li { margin-bottom: 6px; }
+.misconception-list { margin: 0; padding-left: 18px; font-size: 13px; }
+.misconception-list li { margin-bottom: 6px; }
+.context-tag { display:inline-block; border-radius:999px; padding:2px 8px; margin-right:6px; background:#e0f2fe; color:#075985; font-size:11px; }
 </style>
 </head>
 <body>
@@ -918,7 +921,7 @@ aside.drawer.open { transform: translateX(0); }
 
   <section class="panel active" id="panel-tree">
     <div class="toolbar">
-      <input type="search" id="tree-search" class="search-input" placeholder="搜索学科、课程、模块、知识点或历史误区备注...">
+      <input type="search" id="tree-search" class="search-input" placeholder="搜索学科、课程、模块、知识点、历史误区、新学内容或学习背景...">
       <label class="toggle-label"><input type="checkbox" id="only-measured"> 仅看已实测分支</label>
       <button class="btn" id="btn-expand-all">全部展开</button>
       <button class="btn" id="btn-collapse-all">全部折叠</button>
@@ -1006,6 +1009,16 @@ aside.drawer.open { transform: translateX(0); }
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function formatDateTimeMinute(ts, fallbackDate) {
+    const match = String(ts || "").match(/^(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}:\\d{2})/);
+    return match ? match[1] + " " + match[2] : String(fallbackDate || "");
+  }
+
+  function formatTimeMinute(ts) {
+    const match = String(ts || "").match(/^\\d{4}-\\d{2}-\\d{2}[T ](\\d{2}:\\d{2})/);
+    return match ? match[1] : "";
   }
 
   function highlightText(text, query) {
@@ -1110,7 +1123,11 @@ aside.drawer.open { transform: translateX(0); }
     const q = query.toLowerCase();
     if ((leaf.name || "").toLowerCase().includes(q)) return true;
     if ((leaf.path || "").toLowerCase().includes(q)) return true;
-    return (leaf.notes || []).some(n => String(n).toLowerCase().includes(q));
+    if ((leaf.misconceptions || []).some(item => String(item).toLowerCase().includes(q))) return true;
+    return (leaf.learned_entries || []).some(entry =>
+      String(entry.content || "").toLowerCase().includes(q) ||
+      String(entry.context || "").toLowerCase().includes(q)
+    );
   }
 
   function filterKnowledgeNodes(nodes, query, tier, onlyMeasured) {
@@ -1139,11 +1156,17 @@ aside.drawer.open { transform: translateX(0); }
           ? ""
           : '<span class="state-tag estimated">预设</span>';
         const readyTag = node.cooldown_ready ? '<span class="ready-badge">今日可解锁 +10</span>' : "";
-        const noteHtml = node.notes && node.notes.length
-          ? '<div class="leaf-note-preview">备注：' + highlightText(node.notes[node.notes.length - 1], query) + "</div>"
-          : "";
+        const latestMisconception = (node.misconceptions || []).slice(-1)[0];
+        const latestLearned = (node.learned_entries || []).slice(-1)[0];
+        const previewHtml = latestMisconception
+          ? '<div class="leaf-learning-preview">误区：' + highlightText(latestMisconception, query) + "</div>"
+          : (latestLearned
+            ? '<div class="leaf-learning-preview">新学：' +
+              (latestLearned.context ? '<span class="context-tag">' + highlightText(latestLearned.context, query) + '</span>' : "") +
+              highlightText(latestLearned.content || "", query) + "</div>"
+            : "");
         return '<div class="leaf-row' + unmeasuredClass + hlClass + '" data-leaf-path="' + esc(node.path) + '">' +
-          '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + " " + statusTag + "</div>" + noteHtml + "</div>" +
+          '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + " " + statusTag + "</div>" + previewHtml + "</div>" +
           '<div class="node-right">' + readyTag + scoreBar(node.mastery, node.tier) +
           tierPill(node.mastery, node.tier, node.label) + "</div></div>";
       }
@@ -1320,9 +1343,20 @@ aside.drawer.open { transform: translateX(0); }
         '<div style="font-size:12px;color:var(--text-muted)">' + esc(statusLine) + "</div>";
     }
 
-    const notesHtml = leaf.notes && leaf.notes.length
-      ? '<ul class="note-list">' + leaf.notes.map(n => "<li>" + esc(n) + "</li>").join("") + "</ul>"
-      : '<div style="font-size:13px;color:var(--text-subtle)">暂无历史误区或备注记录。</div>';
+    const misconceptions = leaf.misconceptions || [];
+    const misconceptionsHtml = misconceptions.length
+      ? '<ul class="misconception-list">' + misconceptions.map(item => "<li>" + esc(item) + "</li>").join("") + "</ul>"
+      : '<div style="font-size:13px;color:var(--text-subtle)">暂无历史误区记录。</div>';
+    const learnedEntries = leaf.learned_entries || [];
+    const learnedHtml = learnedEntries.length
+      ? learnedEntries.slice().reverse().map(entry =>
+          '<div class="timeline-item"><div>' +
+          (entry.context ? '<span class="context-tag">' + esc(entry.context) + "</span>" : "") +
+          '<span style="font-size:12px;color:var(--text-muted)">' + esc(entry.at) + "</span>" +
+          (entry.content ? '<div style="margin-top:4px">新学：' + esc(entry.content) + "</div>" : "") +
+          '</div></div>'
+        ).join("")
+      : '<div style="font-size:13px;color:var(--text-subtle)">暂无新学内容记录。</div>';
 
     const hist = leaf.history || [];
     const histHtml = hist.length
@@ -1334,7 +1368,9 @@ aside.drawer.open { transform: translateX(0); }
             ? ("skipped: " + (h.skip_reason || ""))
             : (h.signal || h.source || "");
           return '<div class="timeline-item sig-' + esc(h.status === "skipped" ? "skipped" : (h.signal || h.source)) + '">' +
-            '<div><div style="font-weight:600">' + esc(h.date) + " · " + esc(tag) + "</div>" +
+            '<div><div style="font-weight:600">' + esc(formatDateTimeMinute(h.timestamp, h.date)) + " · " + esc(tag) + "</div>" +
+            (h.context ? '<div class="context-tag">' + esc(h.context) + "</div>" : "") +
+            (h.learned ? '<div style="color:var(--text-muted);margin-top:2px">新学：' + esc(h.learned) + "</div>" : "") +
             (h.note ? '<div style="color:var(--text-muted);margin-top:2px">' + esc(h.note) + "</div>" : "") +
             '</div><span class="delta-pill ' + dCls + '">' + esc(h.before) + " → " + esc(h.after) + " (" + esc(dTxt) + ")</span></div>";
         }).join("")
@@ -1348,7 +1384,8 @@ aside.drawer.open { transform: translateX(0); }
       "<span>上次巩固：" + esc(leaf.last_applied_date || "无") + "</span>" +
       "<span>最近出现：" + esc(leaf.last_seen_at || "无") + "</span></div>" +
       '<div class="drawer-section"><h3>上限策略与解锁进度</h3>' + ceilingHtml + "</div>" +
-      '<div class="drawer-section"><h3>历史误区与备注</h3>' + notesHtml + "</div>" +
+      '<div class="drawer-section"><h3>历史误区</h3>' + misconceptionsHtml + "</div>" +
+      '<div class="drawer-section"><h3>新学内容与背景</h3>' + learnedHtml + "</div>" +
       '<div class="drawer-section"><h3>节点专属变更轨迹</h3>' + histHtml + "</div>";
 
     document.getElementById("drawer-backdrop").classList.add("open");
@@ -1476,7 +1513,10 @@ aside.drawer.open { transform: translateX(0); }
         return '<div class="timeline-item sig-' + esc(clsTag) + '"' +
           (canOpen ? ' style="cursor:pointer" data-leaf-path="' + esc(e.resolved_path) + '"' : "") + ">" +
           '<div><div style="font-weight:600">' + esc(e.resolved_path) +
-          ' <span style="font-weight:400;color:var(--text-subtle)">· ' + esc(tagText) + esc(redirText) + "</span></div>" +
+          ' <span style="font-weight:400;color:var(--text-subtle)">· ' + esc(tagText) + esc(redirText) +
+          (formatTimeMinute(e.timestamp) ? " · " + esc(formatTimeMinute(e.timestamp)) : "") + "</span></div>" +
+          (e.context ? '<div class="context-tag">' + esc(e.context) + "</div>" : "") +
+          (e.learned ? '<div style="color:var(--text-muted);margin-top:2px">新学：' + esc(e.learned) + "</div>" : "") +
           (e.note ? '<div style="color:var(--text-muted);margin-top:2px">' + esc(e.note) + "</div>" : "") +
           '</div><span class="delta-pill ' + dCls + '">' + esc(e.before) + " → " + esc(e.after) + " (" + esc(dTxt) + ")</span></div>";
       }).join("");
@@ -1534,8 +1574,8 @@ aside.drawer.open { transform: translateX(0); }
       if (item.unlock_target_mastery != null) {
         badges.push('<span class="ready-badge">遗忘曲线到期 → 可解锁 ' + esc(item.unlock_target_mastery) + "</span>");
       }
-      const noteTxt = item.notes && item.notes.length
-        ? '<div class="leaf-note-preview">备注：' + esc(item.notes[item.notes.length - 1]) + "</div>"
+      const noteTxt = item.misconceptions && item.misconceptions.length
+        ? '<div class="leaf-learning-preview">误区：' + esc(item.misconceptions[item.misconceptions.length - 1]) + "</div>"
         : "";
       return '<div class="review-item" data-leaf-path="' + esc(item.path) + '">' +
         '<div class="leaf-main"><div class="leaf-name">' + esc(item.path) + "</div>" + noteTxt + "</div>" +

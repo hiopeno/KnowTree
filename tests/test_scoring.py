@@ -16,6 +16,7 @@ from knowtree.models import (
     GroupNode,
     KnowTreeConfig,
     LeafNode,
+    LearningEntry,
     MasteryTier,
     ModuleNode,
     Signal,
@@ -48,6 +49,18 @@ from knowtree.templates import build_custom_course
 
 
 class TestSemanticsAndInitialRatings:
+    def test_learning_entry_validates_and_normalizes_fields(self) -> None:
+        entry = LearningEntry("2026-12-14 13:18", content="  新学机制  ", context="  背景 ")
+        assert entry.to_dict() == {
+            "at": "2026-12-14 13:18", "content": "新学机制", "context": "背景",
+        }
+        normalized = LearningEntry("2026-12-14 13:18", content="  ", context=" 背景 ")
+        assert normalized.content is None and normalized.context == "背景"
+        with pytest.raises(ValueError):
+            LearningEntry("2026-02-30 13:18", content="内容")
+        with pytest.raises(ValueError):
+            LearningEntry("2026-12-14 13:18", content="  ", context=" ")
+
     @pytest.mark.parametrize(
         ("score", "expected_tier", "expected_label"),
         [
@@ -196,7 +209,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_full.node.mastery == 70
         assert res_full.node.last_applied_date is None
         assert res_full.node.evidence_count == 1
-        assert res_full.node.notes == ["混淆虚假唤醒与丢失唤醒"]
+        assert res_full.node.misconceptions == ["混淆虚假唤醒与丢失唤醒"]
 
         leaf_a2 = make_leaf("rope", "RoPE", 60, CeilingMode.EBBINGHAUS)
         res_a2 = apply_signal(
@@ -232,7 +245,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_new.signal == Signal.UNFAMILIAR
         assert res_new.before == 0
         assert res_new.after == 10
-        assert res_new.node.notes == ["误以为 KV Cache 存的是 Query 向量"]
+        assert res_new.node.misconceptions == ["误以为 KV Cache 存的是 Query 向量"]
 
         # 2. Untouched preset 0-score skeleton (evidence_count=0) -> also downgrades to unfamiliar
         preset_zero = LeafNode(
@@ -252,7 +265,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_preset.signal == Signal.UNFAMILIAR
         assert res_preset.before == 0
         assert res_preset.after == 10
-        assert preset_zero.notes == ["误以为 RoPE 只加在输入 embedding"]
+        assert preset_zero.misconceptions == ["误以为 RoPE 只加在输入 embedding"]
 
         # 3. Existing node manually set to 0 (evidence_count=1, mastery=0) also downgrades to unfamiliar
         reset_zero = LeafNode(
@@ -271,7 +284,57 @@ class TestThreeSignalsNewAndExisting:
         )
         assert res_reset.signal == Signal.UNFAMILIAR
         assert res_reset.after == 10
-        assert reset_zero.notes == ["重置为 0 后再次误解"]
+        assert reset_zero.misconceptions == ["重置为 0 后再次误解"]
+
+    def test_unfamiliar_note_stays_only_in_transition(self) -> None:
+        result = apply_signal(
+            make_leaf("u", "陌生概念", 30, CeilingMode.FULL), Signal.UNFAMILIAR,
+            CeilingMode.FULL, note="第一次遇到", today="2026-12-14",
+        )
+        assert result.note == "第一次遇到"
+        assert result.node.misconceptions == []
+
+    def test_learning_entries_optional_dedup_and_record_on_skips(self) -> None:
+        node = make_leaf("learn", "知识点", 0, CeilingMode.FULL)
+        first = apply_signal(
+            node, Signal.APPLIED, CeilingMode.FULL, created_node=True,
+            today="2026-12-14", now_iso="2026-12-14T13:18:42+08:00",
+            learned="  新学机制  ", context="  CLM 论文 ",
+        )
+        assert first.learned == "新学机制" and first.context == "CLM 论文"
+        assert node.learned_entries == [LearningEntry(
+            "2026-12-14 13:18", content="新学机制", context="CLM 论文",
+        )]
+        apply_signal(
+            node, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14",
+            now_iso="2026-12-14T13:19:00+08:00", learned="新学机制", context="CLM 论文",
+        )
+        assert len(node.learned_entries) == 1
+        skipped = apply_signal(
+            node, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14",
+            now_iso="2026-12-14T13:20:00+08:00", learned="新的防刷知识点",
+        )
+        assert skipped.skip_reason == SkipReason.DAILY_CAP_REACHED
+        assert len(node.learned_entries) == 2
+        untouched = make_leaf("plain", "无学习信息", 0, CeilingMode.FULL)
+        apply_signal(untouched, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14")
+        assert untouched.learned_entries == []
+
+    def test_leaf_schema_replaces_notes_with_semantic_fields(self) -> None:
+        raw = make_leaf("leaf", "概念", 0, CeilingMode.FULL).to_dict()
+        assert ("no" + "tes") not in raw
+        assert raw["misconceptions"] == []
+        assert raw["learned_entries"] == []
+
+    def test_weak_leaf_uses_misconception_semantics(self) -> None:
+        from knowtree.utils import is_weak_leaf
+
+        unfamiliar = LeafNode(id="u", name="陌生", mastery=30, ceiling=100,
+                              evidence_count=1)
+        mistaken = LeafNode(id="m", name="误区", mastery=40, ceiling=100,
+                             evidence_count=1, misconceptions=["误区说明"])
+        assert is_weak_leaf(unfamiliar) is False
+        assert is_weak_leaf(mistaken) is True
 
         # 4. Cold-start preset node at 60 (base > 0) keeps MISCONCEPTION (60 -> 40)
         preset_cold = LeafNode(
@@ -353,9 +416,9 @@ class TestThreeSignalsNewAndExisting:
         assert res.status == UpdateStatus.APPLIED
         assert res.node.last_applied_date == "2026-12-11"
         assert res.node.evidence_count == 1
-        # Positive `applied` notes stay in TransitionResult/changelog, not misconception notes
+        # Positive `applied` notes stay in changelog, not node misconceptions
         assert res.note == "准确分析显存占用"
-        assert res.node.notes == []
+        assert res.node.misconceptions == []
 
     def test_new_node_applied_a2_prior_zero_vs_nonzero(self) -> None:
         # prior = 0 -> ceiling = 10 -> base < ceiling -> immediately 0 -> 10
@@ -449,7 +512,7 @@ class TestThreeSignalsNewAndExisting:
         assert res.after == expected
         assert node.mastery == expected
 
-    def test_notes_deduplication_and_max_5_retention(self) -> None:
+    def test_misconceptions_deduplication_and_max_5_retention(self) -> None:
         node = LeafNode(id="x", name="X", mastery=60, ceiling=100)
         for i in range(1, 8):
             apply_signal(
@@ -459,7 +522,7 @@ class TestThreeSignalsNewAndExisting:
                 today="2026-12-11",
                 note=f"note-{i}",
             )
-        assert node.notes == ["note-3", "note-4", "note-5", "note-6", "note-7"]
+        assert node.misconceptions == ["note-3", "note-4", "note-5", "note-6", "note-7"]
 
         # Duplicate note moves to most recent without duplicating
         apply_signal(
@@ -469,7 +532,7 @@ class TestThreeSignalsNewAndExisting:
             today="2026-12-11",
             note="  note-4  ",
         )
-        assert node.notes == ["note-3", "note-5", "note-6", "note-7", "note-4"]
+        assert node.misconceptions == ["note-3", "note-5", "note-6", "note-7", "note-4"]
 
 
 # ---------------------------------------------------------------------------
@@ -1207,7 +1270,7 @@ class TestSchemaSerializationAndInvariants:
                                     "last_applied_date": None,
                                     "last_seen_at": "2026-12-11T20:15:00+08:00",
                                     "evidence_count": 1,
-                                    "notes": ["曾混淆条件变量虚假唤醒与丢失唤醒"],
+                                    "misconceptions": ["曾混淆条件变量虚假唤醒与丢失唤醒"], "learned_entries": [],
                                 }
                             ],
                         }
@@ -1247,6 +1310,8 @@ class TestSchemaSerializationAndInvariants:
             "course_mastery_after": 58,
             "created_module": False,
             "created_paths": [],
+            "learned": None,
+            "context": None,
         }
         entry = ChangelogEntry.from_dict(raw)
         assert entry.to_dict() == raw

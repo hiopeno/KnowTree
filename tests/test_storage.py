@@ -31,6 +31,7 @@ from knowtree.models import (
 )
 from knowtree.maintenance import reset_interactions
 from knowtree.queries import search_nodes
+from knowtree.scoring import collect_leaves
 from knowtree.storage import (
     AlreadyInitializedError,
     ConfigNotFoundError,
@@ -687,6 +688,8 @@ class TestDynamicPathGrowthAndMatching:
             "操作系统/并发与同步/锁",
             Signal.MISCONCEPTION,
             note="误以为自旋锁会让出 CPU",
+            learned="自旋等待不会主动让出 CPU",
+            context="操作系统课",
             today="2026-12-11",
         )
         assert r1.resolved_path == "操作系统/并发与同步/锁"
@@ -710,7 +713,9 @@ class TestDynamicPathGrowthAndMatching:
         preserved_leaf = lock_target.node.children[0]
         assert isinstance(preserved_leaf, LeafNode)
         assert preserved_leaf.mastery == 40
-        assert preserved_leaf.notes == ["误以为自旋锁会让出 CPU"]
+        assert preserved_leaf.misconceptions == ["误以为自旋锁会让出 CPU"]
+        assert preserved_leaf.learned_entries[0].content == "自旋等待不会主动让出 CPU"
+        assert preserved_leaf.learned_entries[0].context == "操作系统课"
         assert lock_target.node.computed_mastery == 55
 
     def test_unmeasured_preset_l4_promotes_cleanly_without_ghost_basic_concept(
@@ -1081,6 +1086,8 @@ class TestChangelogSearchAndEdgeCases:
                     "path": "操作系统/并发与同步/锁/lost wakeup",
                     "signal": "misconception",
                     "note": "混淆条件变量虚假唤醒",
+                    "learned": "虚假唤醒需要在循环中重新检查谓词",
+                    "context": "OSTEP",
                 },
                 {"path": "操作系统/并发与同步/锁/lost wakeup", "signal": "applied"},
                 {"path": "操作系统/并发与同步/锁/lost wakeup", "signal": "applied"},
@@ -1092,7 +1099,17 @@ class TestChangelogSearchAndEdgeCases:
         assert outcomes[2].transition.skip_reason == SkipReason.DAILY_CAP_REACHED
 
         assert len(search_nodes(store.list_courses(), "wakeup")) == 1
-        assert search_nodes(store.list_courses(), "虚假唤醒")[0].matched_in == "note"
+        assert search_nodes(store.list_courses(), "虚假唤醒")[0].matched_in == "misconception"
+        saved = store.load_course("cs_os")
+        leaf = next(
+            leaf for module in saved.modules for leaf in collect_leaves(module.children)
+            if leaf.name == "lost wakeup"
+        )
+        assert leaf.misconceptions == ["混淆条件变量虚假唤醒"]
+        assert leaf.learned_entries[0].context == "OSTEP"
+        assert store.read_changelog(course_id="cs_os")[1].learned == "虚假唤醒需要在循环中重新检查谓词"
+        assert search_nodes(store.list_courses(), "OSTEP")[0].matched_in == "context"
+        assert search_nodes(store.list_courses(), "重新检查谓词")[0].matched_in == "learned"
 
     def test_multi_keyword_search_ranks_joint_matches_and_spreads_courses(self, tmp_path: Path) -> None:
         store = _init_os_store(tmp_path, os_rating=60)
@@ -1321,7 +1338,7 @@ class TestChangelogSearchAndEdgeCases:
         reloaded_a = store.load_course("course_spec")
         assert len(reloaded_a.modules) == 1
         assert [c.name for c in reloaded_a.modules[0].children] == ["上下文压缩", "前缀缓存"]
-        assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and c.mastery == 0 and not c.notes
+        assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and c.mastery == 0 and not c.misconceptions
                    for c in reloaded_a.modules[0].children)
         assert reloaded_a.computed_mastery == 0
 
@@ -1329,7 +1346,7 @@ class TestChangelogSearchAndEdgeCases:
         reloaded_b = store.load_course("course_plain")
         assert [c.name for c in reloaded_b.modules[0].children] == ["SVD", "特征值"]
         assert len(reloaded_b.modules) == 1
-        assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and c.mastery == 60 and not c.notes
+        assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and c.mastery == 60 and not c.misconceptions
                    for c in reloaded_b.modules[0].children)
         assert reloaded_b.computed_mastery == 60
 

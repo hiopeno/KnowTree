@@ -123,6 +123,12 @@ def _extract_and_validate_html(html: str) -> tuple[dict[str, Any], list[str]]:
     return embedded, parser.inline_js_blocks
 
 
+def _js_section(source: str, start: str, end: str) -> str:
+    start_at = source.index(start)
+    end_at = source.index(end, start_at)
+    return source[start_at:end_at]
+
+
 # ---------------------------------------------------------------------------
 # 1. Empty Store Dashboard Export
 # ---------------------------------------------------------------------------
@@ -212,6 +218,99 @@ class TestEmptyDashboard:
         assert "empty-state" in proc.stdout
         assert "disc-card" not in proc.stdout
 
+    def test_learning_drawer_tree_search_and_timeline_execute_in_jsc(self, tmp_path: Path) -> None:
+        if not JSC_PATH.is_file():
+            import pytest
+            pytest.skip("JavaScriptCore jsc is unavailable")
+
+        store = KnowTreeStore(tmp_path / "data")
+        course = build_custom_course(
+            course_id="learning_ui",
+            discipline="计算机",
+            name="学习界面测试",
+            initial_rating=0,
+            modules=[{"id": "retrieval", "name": "检索模块", "concepts": ["语义检索"]}],
+        )
+        store.initialize_cold_start(
+            user=UserProfile(education="研究生", major="计算机科学与技术"),
+            courses=[course],
+            today="2026-12-14",
+            now_iso="2026-12-14T13:18:12+08:00",
+        )
+        path = "学习界面测试/检索模块/语义检索"
+        store.update_node(
+            path,
+            Signal.MISCONCEPTION,
+            note="误把 <script>alert('mis')</script> 当作关键词",
+            learned="BM25 会按词项统计相关性 <script>alert('learned')</script>",
+            context="CLM <script>alert('context')</script>",
+            today="2026-12-14",
+            now_iso="2026-12-14T13:18:12+08:00",
+        )
+        html_path, _ = export_dashboard(
+            store, tmp_path / "dashboard.html", today="2026-12-14",
+            now_iso="2026-12-14T13:20:00+08:00",
+        )
+        embedded, inline_blocks = _extract_and_validate_html(html_path.read_text(encoding="utf-8"))
+        inline = inline_blocks[0]
+        ui_functions = "\n".join((
+            _js_section(inline, "  function esc(val)", "  function highlightText("),
+            _js_section(inline, "  function highlightText(", "  // ---- View 1:"),
+            _js_section(inline, "  const treeState = {", "  function renderTierChips()"),
+            _js_section(inline, "  function openLeafDrawer(path)", "  function closeLeafDrawer()"),
+            "  let timelineFilter = \"ALL\";\n" + _js_section(
+                inline, "  function renderTimeline()", "  // ---- View 4:"
+            ),
+        ))
+        script_path = tmp_path / "learning_ui.js"
+        script_path.write_text(
+            "const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
+            const TIER_META = [
+              {key:"NONE",label:"没有印象",range:"0"}, {key:"VAGUE",label:"略有印象",range:"1~29"},
+              {key:"MODERATE",label:"较为了解",range:"30~59"}, {key:"FAMILIAR",label:"熟悉",range:"60~89"},
+              {key:"PROFICIENT",label:"掌握",range:"90~99"}, {key:"MASTERED",label:"精通",range:"100"}
+            ];
+            const TIER_COLOR = {};
+            const elements = {};
+            const document = {getElementById: id => elements[id] || (elements[id] = {
+              innerHTML:"", textContent:"", attrs:{},
+              classList:{add(){},remove(){}}, setAttribute(k,v){this.attrs[k]=v}
+            })};
+            const leafIndex = new Map();
+            function indexNodes(nodes) { for (const n of nodes || []) { if (n.node_kind === "leaf") leafIndex.set(n.path,n); else indexNodes(n.children); } }
+            for (const d of DATA.tree || []) for (const c of d.courses || []) for (const m of c.modules || []) indexNodes(m.children);
+            function tierPill(score,tier,label) { return "<span>"+score+" "+label+"</span>"; }
+            function scoreBar() { return ""; }
+            """ + ui_functions + f"""
+            renderTree();
+            if (!elements["tree-root"].innerHTML) throw new Error("initial tree render was empty");
+            treeState.query = "CLM"; renderTree();
+            if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("context search missed the leaf");
+            treeState.query = "BM25"; renderTree();
+            if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("learned search missed the leaf");
+            treeState.query = "absent-token"; renderTree();
+            if (!elements["tree-root"].innerHTML.includes("empty-state")) throw new Error("empty search state missing");
+            treeState.query = ""; renderTree();
+            openLeafDrawer({json.dumps(path, ensure_ascii=False)});
+            const drawer = elements["drawer-body"].innerHTML;
+            for (const marker of ["<h3>历史误区</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "BM25", "CLM", "&lt;script&gt;"]) {{
+              if (!drawer.includes(marker)) throw new Error("drawer missing marker: " + marker);
+            }}
+            if (drawer.includes("历史误区" + "与备注") || drawer.includes("<script>alert")) throw new Error("drawer legacy text or unescaped payload");
+            renderTimeline();
+            const timeline = elements["timeline-root"].innerHTML;
+            for (const marker of ["13:18", "CLM", "BM25", "&lt;script&gt;"]) {{
+              if (!timeline.includes(marker)) throw new Error("timeline missing marker: " + marker);
+            }}
+            if (timeline.includes("<script>alert")) throw new Error("timeline contains executable payload");
+            print("jsc learning UI OK");
+            """,
+            encoding="utf-8",
+        )
+        proc = subprocess.run([str(JSC_PATH), str(script_path)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        assert "jsc learning UI OK" in proc.stdout
+
 
 # ---------------------------------------------------------------------------
 # 2. Rich Mixed Features (`线性代数` + `CS336`), Preset vs Measured & XSS Safety
@@ -240,7 +339,7 @@ class TestRichDashboardFeatures:
         evil_note = "曾混淆 </script><script>alert('xss')</script> 与奇异值分解"
         store.update_node(
             "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
-            Signal.UNFAMILIAR,
+            Signal.MISCONCEPTION,
             note=evil_note,
             today="2026-12-01",
             now_iso="2026-12-01T14:00:00+08:00",
@@ -329,7 +428,7 @@ class TestRichDashboardFeatures:
         assert s["unlock_ready_count"] == 1
         assert s["weak_leaf_count"] == 2
 
-        # Raising SVD to 60 (>= 60) removes it from weak_leaves even though it has an old note
+        # Raising SVD to 60 (>= 60) removes its historical misconception from weak_leaves.
         store.set_node(
             "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
             value=60,
@@ -358,8 +457,8 @@ class TestRichDashboardFeatures:
         svd_leaf = next(c for c in svd_mod["children"] if c["name"] == "奇异值、左右奇异向量与完整 SVD")
         pca_leaf = next(c for c in svd_mod["children"] if c["name"] == "主成分分析（PCA）与数据降维")
         assert svd_leaf["is_measured"] is True
-        assert svd_leaf["notes"] == [evil_note]
-        assert [h["after"] for h in svd_leaf["history"]] == [20, 30]
+        assert svd_leaf["misconceptions"] == [evil_note]
+        assert [h["after"] for h in svd_leaf["history"]] == [40, 50]
         assert pca_leaf["is_measured"] is False
 
         rq = embedded["review_queue"]

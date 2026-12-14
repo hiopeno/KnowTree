@@ -32,13 +32,14 @@ TOOLS = [
      "inputSchema": _schema({"paths": {"type": "array", "items": _STRING},
                               "depth": _INT, "full": _BOOL, "date": _STRING}, ["paths"]),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "knowtree_search", "description": "OR-search node names, IDs, and notes.",
+    {"name": "knowtree_search", "description": "OR-search node names, IDs, misconceptions, learned content, and learning contexts.",
      "inputSchema": _schema({"keywords": {"type": "array", "items": _STRING}, "limit": _INT}, ["keywords"]),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "knowtree_update", "description": "Atomically record 1-3 signals from the user's own prompt. Prefer domain courses that teach the concept itself; otherwise use one of the 12 fixed L2 category courses under 其他知识 (数学/英语/语文/化学/物理/地理/生物/历史/政治/计算机/电子/经济) via <大类>/<module>/<concept>.",
+    {"name": "knowtree_update", "description": "Atomically record 1-3 signals from the user's own prompt. Optional learned and context fields preserve concise new learning and its background. Prefer domain courses that teach the concept itself; otherwise use one of the 12 fixed L2 category courses under 其他知识 (数学/英语/语文/化学/物理/地理/生物/历史/政治/计算机/电子/经济) via <大类>/<module>/<concept>.",
      "inputSchema": _schema({"events": {"type": "array", "items": {"type": "object",
         "properties": {"path": _STRING, "signal": {"type": "string", "enum": [s.value for s in Signal]},
-                       "note": _STRING, "non_leaf_policy": {"type": "string", "enum": ["fallback", "reject"]},
+                       "note": _STRING, "learned": _STRING, "context": _STRING,
+                       "non_leaf_policy": {"type": "string", "enum": ["fallback", "reject"]},
                        "allow_new_module": _BOOL, "date": _STRING},
         "required": ["path", "signal"], "additionalProperties": False}}, "date": _STRING}, ["events"]),
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}},
@@ -96,6 +97,9 @@ def call_tool(store: KnowTreeStore, name: str, args: dict[str, Any]) -> dict[str
         for event in events:
             _opt_bool(event, "allow_new_module", False)
             NonLeafPolicy(event.get("non_leaf_policy", "fallback"))
+            for field in ("note", "learned", "context"):
+                if event.get(field) is not None and not isinstance(event[field], str):
+                    raise TypeError(f"{field} must be a string")
         outcomes = store.update_batch(events, today=args.get("date"))
         return {"ok": True, "count": len(outcomes), "updates": [item.to_dict() for item in outcomes]}
     if name == "knowtree_set":

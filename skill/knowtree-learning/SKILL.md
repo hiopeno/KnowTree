@@ -24,7 +24,7 @@ description: >-
    # MCP (preferred): knowtree_get(paths=["CMU 11-768/长上下文与上下文管理（Context Management）", "Learn Claude Code/s08 Context Compact：四步上下文压缩管线"])
    knowtree get "CMU 11-768/长上下文与上下文管理（Context Management）" "Learn Claude Code/s08 Context Compact：四步上下文压缩管线" --json
    ```
-3. **Fallback Search (auxiliary only)**: call `knowtree_search` / `knowtree search "FlashAttention" "在线 Softmax" --json` only when L3 module titles alone cannot locate a specific acronym/paper term or when checking historical `notes`.
+3. **Fallback Search (auxiliary only)**: call `knowtree_search` / `knowtree search "FlashAttention" "在线 Softmax" --json` only when L3 module titles alone cannot locate an acronym or when searching historical misconceptions, learned content, or learning contexts.
 
 ## Step 2: Signal Classification (3-in-1), L4→L5 Sub-Concept Growth & Noise Firewall
 
@@ -46,7 +46,9 @@ Reading L4s to calibrate explanation depth may cover every module relevant to th
 | :--- | :--- | :--- |
 | `misconception` | User states a wrong mechanism, premise, or causal relation *(auto-downgrades to `unfamiliar` on unexposed 0-score nodes while keeping `note`)* | **Required**: 1 short sentence describing the misconception |
 | `unfamiliar` | User asks directly or states they do not understand a concept | Optional short gap description |
-| `applied` | User correctly applies a concept to analyze a problem or asks a mechanism-accurate deep follow-up | Optional short context |
+| `applied` | User correctly applies a concept to analyze a problem or asks a mechanism-accurate deep follow-up | Optional; remains in the event timeline |
+
+`learned` is optional and should contain at most one short sentence describing a substantive new mechanism learned in this turn. `context` is an optional short label for its source or setting (for example, `CLM 论文` or `ContextBench`). Supply either field only when the turn adds a real learning point; identical content and context pairs are deduplicated. Only a `misconception` signal writes `note` into the node's historical misconceptions. Other signals may retain `note` in the event timeline.
 
 **Noise Firewall (MUST IGNORE — never call `knowtree update`)**:
 - Technical terms appearing passively inside pasted stack traces, terminal logs, code dumps, or paper quotes → **not `applied`**.
@@ -57,7 +59,7 @@ Reading L4s to calibrate explanation depth may cover every module relevant to th
 
 Calibrate explanation depth to each relevant concept's integer mastery `x` (without hijacking the user's main question):
 
-- **`0 <= x < 30`（没有印象 / 略有印象）**：Give **1–2 sentences** of intuitive analogy + core definition for prerequisites (keep background primer **≤ 20%** of the reply). If `notes` contains a past misconception, gently flag the pitfall. End with an optional light hook (e.g., "需要我展开推一下 X 的细节吗？").
+- **`0 <= x < 30`（没有印象 / 略有印象）**：Give **1–2 sentences** of intuitive analogy + core definition for prerequisites (keep background primer **≤ 20%** of the reply). If `misconceptions` contains a past misconception, gently flag the pitfall. Use `learned_entries` to recognize familiar mechanisms from their recorded contexts and move directly to the new part. End with an optional light hook (e.g., "需要我展开推一下 X 的细节吗？").
 - **`30 <= x < 60`（较为了解）**：**Skip basic definitions**; focus directly on key mechanisms, boundary conditions, and common pitfalls in the current problem.
 - **`60 <= x <= 100`（熟悉 / 掌握 / 精通）**：**Omit all introductory explanations**; speak directly in domain terminology about conclusions, internals, and core trade-offs.
 
@@ -71,12 +73,12 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
    ```bash
    knowtree update --batch-json '[
      {"path":"线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD","signal":"unfamiliar","note":"忘记右奇异向量与特征向量的对应关系"},
-     {"path":"CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法","signal":"applied"}
+     {"path":"CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法","signal":"applied","learned":"在线 Softmax 通过重标定累积块的归一化统计量","context":"FlashAttention 论文"}
    ]' --json
    ```
 2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, `after`, `signal`, and `status` faithfully from the tool output (never invent numbers or skip reasons—e.g. an `unfamiliar` `10 → 10` is `陌生提问`, not `已达当前上限`; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
    ```markdown
-   > 📊 **知识图谱更新**：`线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD` `60 → 20`（陌生提问，记录误区）｜`CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法` `0 → 10`（准确运用）
+   > 📊 **知识图谱更新**：`线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD` `60 → 20`（陌生提问）｜`CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法` `0 → 10`（准确运用）
    ```
    - If `status == "skipped"`, honor the reason (`daily_cap_reached`: 同日已加分 / `cooldown_anchored`: 已锚定冷却起点 / `cooldown_active`: 冷却中，可附 `next_eligible_date` / `already_mastered`: 已精通 `100`).
    - If `redirected_from` is non-null, display `resolved_path` (`<node>/基础概念`) faithfully.

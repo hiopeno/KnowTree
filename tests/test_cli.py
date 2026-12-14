@@ -54,6 +54,23 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     assert batch["count"] == 2 and len(batch["errors"]) == 1
     assert all("node_kind" in item for item in batch["items"])
 
+    code, output, error = run([
+        "update", "--data-dir", str(store.data_dir), "--path", "课程甲/运行时/REPL",
+        "--signal", "applied", "--learned", "对话历史与上下文可以分离保存",
+        "--context", "KnowTree 调试", "--date", "2026-12-13", "--json",
+    ])
+    assert code == 0, error
+    assert json.loads(output)["updates"][0]["learned"] == "对话历史与上下文可以分离保存"
+    code, output, error = run(["get", "--data-dir", str(store.data_dir),
+                               "课程甲/运行时/REPL", "--json"])
+    assert code == 0, error
+    got = json.loads(output)["items"][0]
+    assert got["misconceptions"] == []
+    assert got["learned_entries"][0]["context"] == "KnowTree 调试"
+    code, output, error = run(["get", "--data-dir", str(store.data_dir),
+                               "课程甲/运行时/REPL"])
+    assert code == 0 and "新学" in output and "KnowTree 调试" in output, error
+
     code, text_output, error = run(["get", "--data-dir", str(store.data_dir), "课程甲"])
     assert code == 0, error
     assert "[课程] 课程甲" in text_output and "ceiling_mode=" in text_output
@@ -115,3 +132,6 @@ def test_invalid_batch_object_and_cli_error_code(tmp_path: Path) -> None:
                           "--batch-json", '{"signal":"applied"}', "--json"])
     assert code == 1
     assert json.loads(error)["error"]["code"] == "ERR_INVALID_ARGUMENT"
+    code, _, error = run(["update", "--data-dir", str(tmp_path / "data"),
+                          "--batch-json", '{"path":"课程甲/运行时/REPL","signal":"applied","learned":3}', "--json"])
+    assert code == 1 and json.loads(error)["error"]["code"] == "ERR_INVALID_ARGUMENT"

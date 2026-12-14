@@ -6,9 +6,10 @@ All mastery, prior, ceiling, and delta values are pure integers in the 0 ~ 100 r
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 import json
+import re
 from typing import Any, Sequence
 
 SCHEMA_VERSION: str = "1.0"
@@ -18,7 +19,7 @@ MAX_MASTERY: int = 100
 STAGE_STEP: int = 10
 
 EBBINGHAUS_COOLDOWN_DAYS: tuple[int, ...] = (1, 1, 2, 3, 8, 15, 30, 30, 90)
-MAX_NOTES_PER_NODE: int = 5
+MAX_MISCONCEPTIONS_PER_NODE: int = 5
 
 FALLBACK_LEAF_NAME: str = "基础概念"
 FALLBACK_LEAF_ID: str = "basic_concepts"
@@ -183,6 +184,37 @@ def _require_non_empty_str(value: str, field_name: str) -> str:
     return value
 
 
+@dataclass(frozen=True)
+class LearningEntry:
+    at: str
+    content: str | None = None
+    context: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.at, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", self.at):
+            raise ValueError("at must match YYYY-MM-DD HH:MM")
+        try:
+            datetime.strptime(self.at, "%Y-%m-%d %H:%M")
+        except ValueError as exc:
+            raise ValueError("at must be a valid YYYY-MM-DD HH:MM datetime") from exc
+        for field_name in ("content", "context"):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"{field_name} must be a string or None")
+            if isinstance(value, str):
+                cleaned = value.strip() or None
+                object.__setattr__(self, field_name, cleaned)
+        if self.content is None and self.context is None:
+            raise ValueError("content and context cannot both be empty")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"at": self.at, "content": self.content, "context": self.context}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> LearningEntry:
+        return cls(at=data["at"], content=data.get("content"), context=data.get("context"))
+
+
 @dataclass
 class UserProfile:
     """User background in config.json."""
@@ -250,7 +282,8 @@ class LeafNode:
     last_applied_date: str | None = None
     last_seen_at: str | None = None
     evidence_count: int = 0
-    notes: list[str] = field(default_factory=list)
+    misconceptions: list[str] = field(default_factory=list)
+    learned_entries: list[LearningEntry] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _require_non_empty_str(self.id, "id")
@@ -263,7 +296,15 @@ class LeafNode:
             )
         validate_iso_date(self.last_applied_date, "last_applied_date")
         validate_non_negative_int(self.evidence_count, "evidence_count")
-        self.notes = [str(n) for n in self.notes]
+        if not isinstance(self.misconceptions, list) or any(not isinstance(item, str) for item in self.misconceptions):
+            raise TypeError("misconceptions must be a list of strings")
+        self.misconceptions = [item.strip() for item in self.misconceptions if item.strip()]
+        if not isinstance(self.learned_entries, list):
+            raise TypeError("learned_entries must be a list")
+        self.learned_entries = [
+            item if isinstance(item, LearningEntry) else LearningEntry.from_dict(item)
+            for item in self.learned_entries
+        ]
 
     @property
     def stage(self) -> int:
@@ -276,7 +317,8 @@ class LeafNode:
 
     @property
     def has_history(self) -> bool:
-        return (self.evidence_count > 0 or bool(self.notes)
+        return (self.evidence_count > 0 or bool(self.misconceptions)
+                or bool(self.learned_entries)
                 or self.last_seen_at is not None or self.last_applied_date is not None)
 
     def to_dict(self) -> dict[str, Any]:
@@ -288,7 +330,8 @@ class LeafNode:
             "last_applied_date": self.last_applied_date,
             "last_seen_at": self.last_seen_at,
             "evidence_count": self.evidence_count,
-            "notes": list(self.notes),
+            "misconceptions": list(self.misconceptions),
+            "learned_entries": [entry.to_dict() for entry in self.learned_entries],
         }
 
     @classmethod
@@ -306,7 +349,8 @@ class LeafNode:
             last_applied_date=data.get("last_applied_date"),
             last_seen_at=data.get("last_seen_at"),
             evidence_count=data.get("evidence_count", 0),
-            notes=list(data.get("notes", [])),
+            misconceptions=list(data.get("misconceptions", [])),
+            learned_entries=[LearningEntry.from_dict(item) for item in data.get("learned_entries", [])],
         )
 
 
@@ -489,6 +533,8 @@ class ChangelogEntry:
     course_mastery_after: int
     created_module: bool = False
     created_paths: list[str] = field(default_factory=list)
+    learned: str | None = None
+    context: str | None = None
 
     def __post_init__(self) -> None:
         for field_name in ("timestamp", "date", "course_id", "discipline", "requested_path", "resolved_path"):
@@ -513,6 +559,12 @@ class ChangelogEntry:
             raise ValueError("delta must equal after - before")
         validate_ceiling(self.ceiling_after, "ceiling_after")
         validate_mastery(self.course_mastery_after, "course_mastery_after")
+        for field_name in ("learned", "context"):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"{field_name} must be a string or None")
+            if isinstance(value, str):
+                setattr(self, field_name, value.strip() or None)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -538,6 +590,8 @@ class ChangelogEntry:
             "course_mastery_after": self.course_mastery_after,
             "created_module": self.created_module,
             "created_paths": list(self.created_paths),
+            "learned": self.learned,
+            "context": self.context,
         }
 
     @classmethod
@@ -564,6 +618,8 @@ class ChangelogEntry:
             course_mastery_after=data["course_mastery_after"],
             created_module=data.get("created_module", False),
             created_paths=list(data.get("created_paths", [])),
+            learned=data.get("learned"),
+            context=data.get("context"),
         )
 
     def to_json_line(self) -> str:
@@ -590,3 +646,5 @@ class TransitionResult:
     skip_reason: SkipReason | None = None
     next_eligible_date: str | None = None
     note: str | None = None
+    learned: str | None = None
+    context: str | None = None

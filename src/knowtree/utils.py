@@ -29,7 +29,7 @@ from knowtree.models import (
 )
 
 _SUMMARY_WEAK_MAX_MASTERY: int = 20
-_WEAK_NOTE_MAX_MASTERY: int = 60
+_WEAK_MISCONCEPTION_MAX_MASTERY: int = 60
 
 _PUNCT_TRANS = str.maketrans(
     {
@@ -155,12 +155,21 @@ def resolve_date_and_timestamp(
     return resolved_date, today_str, resolved_ts
 
 
+def format_timestamp_minute(timestamp: str | None, fallback_date: str = "") -> str:
+    if timestamp:
+        try:
+            return datetime.fromisoformat(timestamp).strftime("%Y-%m-%d %H:%M")
+        except (TypeError, ValueError):
+            pass
+    return fallback_date
+
+
 def is_weak_leaf(leaf: LeafNode) -> bool:
-    """Return True when a measured leaf is weak (`<= 20`) or `< 60` with misconception notes."""
+    """Return True for measured low-mastery leaves or leaves with recent misconceptions."""
     if not leaf.is_measured:
         return False
     return leaf.mastery <= _SUMMARY_WEAK_MAX_MASTERY or (
-        leaf.mastery < _WEAK_NOTE_MAX_MASTERY and bool(leaf.notes)
+        leaf.mastery < _WEAK_MISCONCEPTION_MAX_MASTERY and bool(leaf.misconceptions)
     )
 
 

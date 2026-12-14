@@ -33,6 +33,7 @@ from knowtree.storage import (
 )
 from knowtree.templates import build_course_from_template, find_template
 from knowtree.viz import export_dashboard, open_in_browser
+from knowtree.utils import format_timestamp_minute
 from knowtree.queries import (
     build_get_payload,
     build_history_payload,
@@ -97,7 +98,7 @@ def _cmd_summary(
     if payload["weak_nodes"]:
         weak_str = "；".join(
             f"{w['path']}({w['mastery']})"
-            + (f"[{w['note']}]" if w.get("note") else "")
+            + (f"[误区：{w['misconception']}]" if w.get("misconception") else "")
             for w in payload["weak_nodes"]
         )
         lines.append(f"近期薄弱/误区：{weak_str}")
@@ -161,8 +162,11 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
         lines.append(
             f"{prefix}- {name} — {data['mastery']} ({data['label']}; {', '.join(extras)})"
         )
-        for note in data.get("notes", []):
-            lines.append(f"{prefix}    note: {note}")
+        for misconception in data.get("misconceptions", []):
+            lines.append(f"{prefix}    误区：{misconception}")
+        for entry in data.get("learned_entries", []):
+            context = f"[{entry['context']}] " if entry.get("context") else ""
+            lines.append(f"{prefix}    新学 {context}({entry['at']}): {entry['content'] or ''}")
     return lines
 
 
@@ -205,7 +209,13 @@ def _cmd_search(
 
     lines = [f"检索 {' / '.join(args.keywords)!r}（共 {len(results)} 条）："]
     for item in results:
-        note_hint = f" | notes: {item['notes'][-1]}" if item["notes"] else ""
+        note_hint = ""
+        if item["misconceptions"]:
+            note_hint = f" | 误区：{item['misconceptions'][-1]}"
+        elif item["learned_entries"]:
+            latest = item["learned_entries"][-1]
+            context = f"[{latest['context']}] " if latest.get("context") else ""
+            note_hint = f" | 新学：{context}{latest['content'] or ''}"
         lines.append(
             f"  - [{item['node_kind']}] {item['path']} — {item['mastery']} "
             f"({item['label']}, mode={item['ceiling_mode']}){note_hint}"
@@ -253,6 +263,9 @@ def _load_batch_events(raw_batch: str) -> list[dict[str, Any]]:
                 raise ValueError("Each item in --batch-json must be a JSON object")
             if not isinstance(item.get("path"), str) or item.get("signal") not in {s.value for s in Signal}:
                 raise ValueError("Each batch item requires a string path and valid signal")
+            for field in ("note", "learned", "context"):
+                if item.get(field) is not None and not isinstance(item[field], str):
+                    raise TypeError(f"{field} must be a string")
         return parsed
     raise ValueError("--batch-json must decode to a JSON array or object")
 
@@ -286,6 +299,8 @@ def _cmd_update(
                 path=args.path,
                 signal=Signal(args.signal),
                 note=args.note,
+                learned=args.learned,
+                context=args.context,
                 non_leaf_policy=NonLeafPolicy(args.non_leaf_policy),
                 allow_new_module=args.allow_new_module,
                 today=args.date,
@@ -406,7 +421,7 @@ def _cmd_review(
             lines.append("今日暂无冷却到期的遗忘曲线节点，继续按节奏巩固即可！")
         else:
             for item in report.items:
-                note = f" — 备注：{item.notes[-1]}" if item.notes else ""
+                note = f" — 历史误区：{item.misconceptions[-1]}" if item.misconceptions else ""
                 lines.append(f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，"
                              f"今日巩固可解锁 `{item.unlock_target_mastery}`，"
                              f"上次巩固 `{item.last_applied_date}`）{note}")
@@ -458,9 +473,12 @@ def _cmd_history(
                           else (entry.get("signal") or entry.get("source")))
             redir = f" (from {entry.get('redirected_from')})" if entry.get("redirected_from") else ""
             note = f" — {entry.get('note')}" if entry.get("note") else ""
+            time = format_timestamp_minute(entry.get("timestamp"), entry.get("date", ""))
+            context = f" [背景：{entry['context']}]" if entry.get("context") else ""
+            learned = f" 新学：{entry['learned']}" if entry.get("learned") else ""
             lines.append(
-                f"  - {entry.get('resolved_path')}: {entry.get('before')} → {entry.get('after')} "
-                f"({status_tag}){redir}{note}"
+                f"  - {time} {entry.get('resolved_path')}: {entry.get('before')} → {entry.get('after')} "
+                f"({status_tag}){redir}{context}{learned}{note}"
             )
     output_fn("\n".join(lines))
     return 0
@@ -534,7 +552,7 @@ def build_parser() -> argparse.ArgumentParser:
     get.add_argument("--date")
     get.add_argument("--json", action="store_true")
 
-    search = add("search", "Search names, IDs, and notes", _cmd_search)
+    search = add("search", "Search names, IDs, misconceptions, learned content, and contexts", _cmd_search)
     search.add_argument("keywords", nargs="+")
     search.add_argument("--limit", type=_parse_int_strict, default=10)
     search.add_argument("--json", action="store_true")
@@ -543,6 +561,8 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--path")
     update.add_argument("--signal", choices=[signal.value for signal in Signal])
     update.add_argument("--note")
+    update.add_argument("--learned")
+    update.add_argument("--context")
     update.add_argument("--batch-json")
     update.add_argument("--non-leaf-policy", choices=[p.value for p in NonLeafPolicy], default="fallback")
     update.add_argument("--allow-new-module", action="store_true")

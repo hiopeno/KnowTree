@@ -1229,7 +1229,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert (ws_curriculum / "cs_sample.json").exists()
     reloaded = store.load_course("cs_sample")
     assert [c.name for c in reloaded.modules[0].children] == ["核心概念甲", "核心概念乙"]
-    assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and not c.notes for c in reloaded.modules[0].children)
+    assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and not c.misconceptions for c in reloaded.modules[0].children)
     assert len(store.read_changelog()) == 3
 
     # 3. Running interactions mode again reports already clean without prompting

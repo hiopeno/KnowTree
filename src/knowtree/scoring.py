@@ -24,11 +24,12 @@ from knowtree.models import (
     INITIAL_RATING_MAP,
     INITIAL_RATING_TIER_MAP,
     INITIAL_RATING_VALUES,
+    LearningEntry,
     KnowledgeNode,
     LeafNode,
     MASTERY_TIER_LABELS,
     MAX_MASTERY,
-    MAX_NOTES_PER_NODE,
+    MAX_MISCONCEPTIONS_PER_NODE,
     MasteryTier,
     ModuleNode,
     STAGE_STEP,
@@ -40,7 +41,7 @@ from knowtree.models import (
     validate_mastery,
     validate_non_negative_int,
 )
-from knowtree.utils import resolve_date, resolve_date_and_timestamp
+from knowtree.utils import format_timestamp_minute, resolve_date, resolve_date_and_timestamp
 
 STEP_UP: int = 10
 MISCONCEPTION_PENALTY: int = 20
@@ -136,20 +137,32 @@ def make_leaf(
         last_applied_date=None,
         last_seen_at=None,
         evidence_count=0,
-        notes=[],
+        misconceptions=[],
+        learned_entries=[],
     )
 
 
-def _append_note(notes: list[str], note: str | None) -> list[str]:
-    """Append a deduplicated note and keep at most MAX_NOTES_PER_NODE recent entries."""
-    if note is None:
-        return notes
-    cleaned = note.strip()
-    if not cleaned:
-        return notes
-    deduped = [existing for existing in notes if existing != cleaned]
-    deduped.append(cleaned)
-    return deduped[-MAX_NOTES_PER_NODE:]
+def _append_unique_text(items: list[str], text: str | None) -> list[str]:
+    if text is None:
+        return items
+    deduped = [existing for existing in items if existing != text]
+    deduped.append(text)
+    return deduped[-MAX_MISCONCEPTIONS_PER_NODE:]
+
+
+def _append_learning_entry(entries: list[LearningEntry], entry: LearningEntry) -> list[LearningEntry]:
+    key = (entry.content, entry.context)
+    if any((existing.content, existing.context) == key for existing in entries):
+        return entries
+    return [*entries, entry]
+
+
+def _clean_optional_text(value: str | None, field_name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string or None")
+    return value.strip() or None
 
 
 def _next_eligible_date_obj(
@@ -174,13 +187,17 @@ def apply_signal(
     today: date | str | None = None,
     now_iso: str | None = None,
     note: str | None = None,
+    learned: str | None = None,
+    context: str | None = None,
     cooldown_days: Sequence[int] = EBBINGHAUS_COOLDOWN_DAYS,
 ) -> TransitionResult:
     """Apply a deterministic cognitive signal to `node` in-place."""
     resolved_signal = Signal(signal)
     resolved_mode = CeilingMode(ceiling_mode)
     today_date, today_str, timestamp_str = resolve_date_and_timestamp(today, now_iso)
-    cleaned_note = note.strip() if note is not None and note.strip() else None
+    cleaned_note = _clean_optional_text(note, "note")
+    cleaned_learned = _clean_optional_text(learned, "learned")
+    cleaned_context = _clean_optional_text(context, "context")
 
     base = node.mastery
     ceiling_before = node.ceiling
@@ -217,7 +234,8 @@ def apply_signal(
                 new_last_applied = None
         else:
             new_ceiling = MAX_MASTERY
-        node.notes = _append_note(node.notes, cleaned_note)
+        if resolved_signal == Signal.MISCONCEPTION and cleaned_note is not None:
+            node.misconceptions = _append_unique_text(node.misconceptions, cleaned_note)
 
     elif effective_signal == Signal.APPLIED:
         if base >= MAX_MASTERY:
@@ -258,6 +276,13 @@ def apply_signal(
     node.ceiling = new_ceiling
     node.last_applied_date = new_last_applied
     node.last_seen_at = timestamp_str
+    if cleaned_learned is not None or cleaned_context is not None:
+        entry = LearningEntry(
+            at=format_timestamp_minute(timestamp_str, today_str),
+            content=cleaned_learned,
+            context=cleaned_context,
+        )
+        node.learned_entries = _append_learning_entry(node.learned_entries, entry)
     if created_node:
         node.evidence_count = 1
     elif status == UpdateStatus.APPLIED or (
@@ -278,6 +303,8 @@ def apply_signal(
         skip_reason=skip_reason,
         next_eligible_date=next_eligible_date,
         note=cleaned_note,
+        learned=cleaned_learned,
+        context=cleaned_context,
     )
 
 

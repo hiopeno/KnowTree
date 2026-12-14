@@ -122,7 +122,8 @@ KnowTree/
               "last_applied_date": "2026-12-12",
               "last_seen_at": "2026-12-12T20:00:00+08:00",
               "evidence_count": 1,
-              "notes": []
+              "misconceptions": [],
+              "learned_entries": []
             }
           ]
         }
@@ -133,7 +134,7 @@ KnowTree/
 ```
 
 ### 2.4 `changelog.jsonl` Schema
-每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`course_mastery_after`。`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
+每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`learned`、`context`、`course_mastery_after`。`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
 
 ---
 
@@ -181,7 +182,7 @@ KnowTree/
 | `knowtree summary` | 首轮全局 L2+L3 目录概览 | `--json`, `--date` |
 | `knowtree get <path...>` | 单次批量拉取多路径节点 | `--json`, `--depth N`, `--full`, `--date` |
 | `knowtree search <kw...>` | 多关键词 OR 辅助反查 | `--limit N`, `--json` |
-| `knowtree update` | 确定性单条/批量更新 | `--path`, `--signal`, `--note`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
+| `knowtree update` | 确定性单条/批量更新，可选记录新学内容与背景 | `--path`, `--signal`, `--note`, `--learned`, `--context`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree set` | 用户人工纠偏覆盖 | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree import-course` | 从 Spec 或内置模板导入课程 | `--spec` / `--builtin`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
 | `knowtree review` | 遗忘曲线到期解锁清单 | `--course`, `--date`, `--json` |

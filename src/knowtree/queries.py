@@ -33,8 +33,9 @@ class SearchHit:
     mastery: int
     ceiling: int | None
     ceiling_mode: str
-    notes: list[str]
-    matched_in: Literal["name", "id", "note"]
+    misconceptions: list[str]
+    learned_entries: list[dict[str, Any]]
+    matched_in: Literal["name", "id", "misconception", "learned", "context"]
     match_count: int = 1
 
     def to_dict(self) -> dict[str, Any]:
@@ -43,7 +44,9 @@ class SearchHit:
             "path": self.path, "node_id": self.node_id, "name": self.name,
             "node_kind": self.node_kind, "mastery": self.mastery,
             "ceiling": self.ceiling, "ceiling_mode": self.ceiling_mode,
-            "notes": list(self.notes), "matched_in": self.matched_in,
+            "misconceptions": list(self.misconceptions),
+            "learned_entries": list(self.learned_entries),
+            "matched_in": self.matched_in,
             "match_count": self.match_count,
         }
 
@@ -58,7 +61,8 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
 
     def record(course: Course, path: str, node_id: str, name: str,
                kind: Literal["course", "module", "group", "leaf"], mastery: int,
-               ceiling: int | None, notes: list[str], fields: list[tuple[str, str]]) -> None:
+               ceiling: int | None, misconceptions: list[str],
+               learned_entries: list[dict[str, Any]], fields: list[tuple[str, str]]) -> None:
         normalized = [(field, normalize_key(value)) for field, value in fields]
         matches = {term for term in terms if any(term in value for _, value in normalized)}
         if not matches:
@@ -67,7 +71,8 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
                            if any(term in value for term in terms)), "name")
         found[(course.course_id, path)] = SearchHit(
             course.course_id, course.discipline, path, node_id, name, kind,
-            mastery, ceiling, course.ceiling_mode.value, notes, matched_in, len(matches),
+            mastery, ceiling, course.ceiling_mode.value, misconceptions,
+            learned_entries, matched_in, len(matches),
         )
 
     def visit(course: Course, prefix: list[str], nodes: Sequence[KnowledgeNode]) -> None:
@@ -75,22 +80,25 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
             parts = [*prefix, node.name]
             path = "/".join(parts)
             if isinstance(node, LeafNode):
+                learned_entries = [entry.to_dict() for entry in node.learned_entries]
                 fields = [("name", node.name), ("id", node.id),
-                          *(('note', note) for note in node.notes)]
+                          *(('misconception', item) for item in node.misconceptions),
+                          *(('learned', entry.content) for entry in node.learned_entries if entry.content),
+                          *(('context', entry.context) for entry in node.learned_entries if entry.context)]
                 record(course, path, node.id, node.name, "leaf", node.mastery,
-                       node.ceiling, list(node.notes), fields)
+                       node.ceiling, list(node.misconceptions), learned_entries, fields)
             else:
                 record(course, path, node.id, node.name, "group", node.computed_mastery,
-                       None, [], [("name", node.name), ("id", node.id)])
+                       None, [], [], [("name", node.name), ("id", node.id)])
                 visit(course, parts, node.children)
 
     for course in courses:
         record(course, course.name, course.course_id, course.name, "course",
-               course.computed_mastery, None, [], [("name", course.name), ("id", course.course_id)])
+               course.computed_mastery, None, [], [], [("name", course.name), ("id", course.course_id)])
         for module in course.modules:
             path = f"{course.name}/{module.name}"
             record(course, path, module.id, module.name, "module", module.computed_mastery,
-                   None, [], [("name", module.name), ("id", module.id)])
+                   None, [], [], [("name", module.name), ("id", module.id)])
             visit(course, [course.name, module.name], module.children)
     ranks = {"leaf": 0, "group": 1, "module": 2, "course": 3}
     hits = list(found.values())
@@ -155,7 +163,7 @@ def _select_recent_weak_nodes(courses: Sequence[Course], *, limit: int) -> list[
     records.sort(key=lambda rec: rec.leaf.mastery)
     records.sort(key=lambda rec: rec.leaf.last_seen_at or "", reverse=True)
     return [{"path": rec.path, "mastery": rec.leaf.mastery,
-             **({"note": rec.leaf.notes[-1]} if rec.leaf.notes else {})}
+             **({"misconception": rec.leaf.misconceptions[-1]} if rec.leaf.misconceptions else {})}
             for rec in records[:limit]]
 
 
@@ -170,11 +178,13 @@ def _serialize_node(node: KnowledgeNode, *, prefix: str, mode: CeilingMode,
         }
         next_date = get_next_eligible_date(node, mode)
         ready = is_ebbinghaus_cooldown_ready(node, mode, anchor)
-        if node.is_measured or node.ceiling != 100:
+        if node.is_measured or node.ceiling != 100 or node.has_history:
             result.update({"ceiling": node.ceiling, "stage": node.stage,
                            "evidence_count": node.evidence_count,
                            "last_applied_date": node.last_applied_date,
-                           "last_seen_at": node.last_seen_at, "notes": list(node.notes),
+                           "last_seen_at": node.last_seen_at,
+                           "misconceptions": list(node.misconceptions),
+                           "learned_entries": [entry.to_dict() for entry in node.learned_entries],
                            "next_eligible_date": next_date, "cooldown_ready": ready})
         return result
     result = {

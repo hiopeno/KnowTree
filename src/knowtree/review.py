@@ -42,7 +42,7 @@ class ReviewItem:
     last_applied_date: str | None
     next_eligible_date: str | None
     unlock_target_mastery: int
-    notes: list[str]
+    misconceptions: list[str]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -58,7 +58,7 @@ class ReviewItem:
             "last_applied_date": self.last_applied_date,
             "next_eligible_date": self.next_eligible_date,
             "unlock_target_mastery": self.unlock_target_mastery,
-            "notes": list(self.notes),
+            "misconceptions": list(self.misconceptions),
         }
 
 
@@ -116,7 +116,7 @@ def build_review_report(
                         leaf, course.ceiling_mode, cooldown_days=cooldown_days
                     ),
                     unlock_target_mastery=min(MAX_MASTERY, leaf.ceiling + 10),
-                    notes=list(leaf.notes),
+                    misconceptions=list(leaf.misconceptions),
                 )
             )
 

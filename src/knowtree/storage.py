@@ -792,8 +792,8 @@ class KnowTreeStore:
             else:
                 # Existing LeafNode becomes a GroupNode.
                 # The `<node>/基础概念` child exists specifically to preserve a user's
-                # recorded historical mastery (evidence, notes, or timestamps).
-                # Untouched preset L4 skeletons (`evidence_count == 0`, no notes,
+                # recorded historical mastery (evidence, misconceptions, learning, or timestamps).
+                # Untouched preset L4 skeletons (`evidence_count == 0`, no history,
                 # never seen/applied) promote cleanly without a redundant ghost child.
                 has_recorded_history = found_child.has_history
                 promoted_children: list[KnowledgeNode] = []
@@ -807,7 +807,8 @@ class KnowTreeStore:
                                             last_applied_date=found_child.last_applied_date,
                             last_seen_at=found_child.last_seen_at,
                             evidence_count=found_child.evidence_count,
-                            notes=list(found_child.notes),
+                            misconceptions=list(found_child.misconceptions),
+                            learned_entries=list(found_child.learned_entries),
                         )
                     )
                 promoted = GroupNode(
@@ -951,6 +952,8 @@ class KnowTreeStore:
             course_mastery_after=course_mastery_after,
             created_module=module_created,
             created_paths=created_paths,
+            learned=transition.learned,
+            context=transition.context,
         )
         return UpdateOutcome(
             course=course,
@@ -969,6 +972,8 @@ class KnowTreeStore:
         signal: Signal | str,
         *,
         note: str | None = None,
+        learned: str | None = None,
+        context: str | None = None,
         non_leaf_policy: NonLeafPolicy | str = NonLeafPolicy.FALLBACK,
         allow_new_module: bool = False,
         today: date | str | None = None,
@@ -985,6 +990,7 @@ class KnowTreeStore:
                 lambda leaf, is_new: apply_signal(
                     leaf, resolved_signal, course.ceiling_mode,
                     created_node=is_new, today=today_date, now_iso=ts_str, note=note,
+                    learned=learned, context=context,
                 )
             ),
         )
@@ -1101,6 +1107,8 @@ class KnowTreeStore:
                         note=f"初始化其他知识大类：{course.name}",
                     )
                 note = event.get("note")
+                learned = event.get("learned")
+                context = event.get("context")
                 outcome = self._mutate_course_in_memory(
                     course,
                     segments=segments,
@@ -1108,7 +1116,7 @@ class KnowTreeStore:
                     allow_new_module=allow_new,
                     today_str=today_str,
                     ts_str=ts_str,
-                    apply_fn=lambda leaf, is_new, _sig=resolved_signal, _course=course, _td=today_date, _ts=ts_str, _note=note: apply_signal(
+                    apply_fn=lambda leaf, is_new, _sig=resolved_signal, _course=course, _td=today_date, _ts=ts_str, _note=note, _learned=learned, _context=context: apply_signal(
                         leaf,
                         _sig,
                         _course.ceiling_mode,
@@ -1116,6 +1124,8 @@ class KnowTreeStore:
                         today=_td,
                         now_iso=_ts,
                         note=_note,
+                        learned=_learned,
+                        context=_context,
                         ),
                 )
                 outcomes.append(outcome)

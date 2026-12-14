@@ -100,6 +100,35 @@ def test_mcp_history_limit_and_search_review_tools(tmp_path: Path) -> None:
     assert invalid_limit["isError"]
 
 
+def test_mcp_update_persists_learning_fields_and_rejects_bad_text(tmp_path: Path) -> None:
+    from knowtree.mcp_server import TOOLS, _tool_result, call_tool
+
+    store = _store(tmp_path / "data")
+    props = next(tool for tool in TOOLS if tool["name"] == "knowtree_update")[
+        "inputSchema"]["properties"]["events"]["items"]["properties"]
+    assert "learned" in props and "context" in props
+
+    result = call_tool(store, "knowtree_update", {"events": [{
+        "path": "课程甲/运行时/REPL",
+        "signal": "applied",
+        "learned": "REPL 会在单独进程中执行语句",
+        "context": "Python 工具链",
+    }], "date": "2026-12-14"})
+    assert result["updates"][0]["learned"] == "REPL 会在单独进程中执行语句"
+    assert result["updates"][0]["context"] == "Python 工具链"
+    leaf = call_tool(store, "knowtree_get", {"paths": ["课程甲/运行时/REPL"]})["items"][0]
+    assert leaf["learned_entries"][0]["content"] == "REPL 会在单独进程中执行语句"
+    assert leaf["learned_entries"][0]["context"] == "Python 工具链"
+    assert store.read_changelog(course_id="course_a")[-1].context == "Python 工具链"
+
+    for field in ("note", "learned", "context"):
+        invalid = _tool_result(store, {"name": "knowtree_update", "arguments": {
+            "events": [{"path": "课程甲/运行时/REPL", "signal": "applied", field: 7}],
+        }})
+        assert invalid["isError"]
+        assert _content_payload(invalid)["error"]["code"] == "ERR_INVALID_ARGUMENT"
+
+
 def test_stdio_subprocess_round_trip(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     _store(data_dir)

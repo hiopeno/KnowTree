@@ -275,6 +275,8 @@ class TestFiveDialogueSmokeScenarios:
                             "path": "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD",
                             "signal": "misconception",
                             "note": "误以为只有方阵才能做奇异值分解",
+                            "learned": "经济型 SVD 可用于非方阵",
+                            "context": "线性代数复习",
                         }
                     ],
                     ensure_ascii=False,
@@ -290,6 +292,8 @@ class TestFiveDialogueSmokeScenarios:
         assert u1["before"] == 60
         assert u1["after"] == 40
         assert u1["note"] == "误以为只有方阵才能做奇异值分解"
+        assert u1["learned"] == "经济型 SVD 可用于非方阵"
+        assert u1["context"] == "线性代数复习"
 
         # Scenario (2): Zero-background unfamiliar question on CS336 (prior = 0 -> 10)
         code, out_s2, err = _run_cli(
