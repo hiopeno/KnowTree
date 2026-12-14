@@ -340,7 +340,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KnowTree · 个人动态知识图谱看板</title>
+<title>KnowTree · 个人动态知识树看板</title>
 <style>
 :root {
   --bg: #f8fafc;
@@ -904,7 +904,7 @@ aside.drawer.open { transform: translateX(0); }
 <div class="container">
   <header class="topbar">
     <div class="brand">
-      <h1>KnowTree <span class="brand-badge">个人动态知识图谱</span></h1>
+      <h1>KnowTree <span class="brand-badge">个人动态知识树</span></h1>
       <div class="user-meta" id="user-meta"></div>
     </div>
     <div class="legend-bar" id="legend-bar"></div>

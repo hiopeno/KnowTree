@@ -70,7 +70,7 @@ INITIAL_RATING_TIER_MAP: dict[MasteryTier, int] = {tier: value for _, value, tie
 
 
 class CourseOrigin(StrEnum):
-    """How a course entered the knowledge graph."""
+    """How a course entered the knowledge tree."""
 
     COLD_START = "cold_start"
     ADDED = "added"

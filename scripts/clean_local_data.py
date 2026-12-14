@@ -244,7 +244,7 @@ def _resolve_mode(
         mode = MODE_ALL
     else:
         if not has_any_data:
-            output_fn("未发现需要清理的本地 KnowTree 课程或知识图谱数据。")
+            output_fn("未发现需要清理的本地 KnowTree 课程或知识树数据。")
             return None
         output_fn("请选择清理模式：")
         output_fn(
@@ -280,7 +280,7 @@ def _run_full_clean(
     output_fn: Callable[[str], None],
 ) -> int:
     if not targets:
-        output_fn("未发现需要清理的本地 KnowTree 课程或知识图谱数据。")
+        output_fn("未发现需要清理的本地 KnowTree 课程或知识树数据。")
         return 0
 
     output_fn(f"发现以下 {len(targets)} 项待清理内容：")

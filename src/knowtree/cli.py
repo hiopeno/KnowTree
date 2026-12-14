@@ -324,7 +324,7 @@ def _cmd_update(
         output_fn(_dump_json(payload))
     else:
         summary_line = "｜".join(_format_outcome_echo(o) for o in outcomes)
-        output_fn(f"知识图谱更新：{summary_line}")
+        output_fn(f"知识树更新：{summary_line}")
     return 0
 
 
@@ -349,7 +349,7 @@ def _cmd_set(
     if args.json:
         output_fn(_dump_json(payload))
     else:
-        output_fn(f"知识图谱更新：{_format_outcome_echo(outcome)}")
+        output_fn(f"知识树更新：{_format_outcome_echo(outcome)}")
     return 0
 
 
@@ -456,7 +456,7 @@ def _cmd_history(
         return 0
 
     if not timeline:
-        output_fn("所选时间范围内暂无知识图谱变更记录。")
+        output_fn("所选时间范围内暂无知识树变更记录。")
         return 0
 
     s = payload["summary"]
@@ -537,7 +537,7 @@ def _cmd_export_viz(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="knowtree",
-        description="KnowTree: personal dynamic knowledge graph and companion learning CLI",
+        description="KnowTree: personal dynamic knowledge tree and companion learning CLI",
     )
     parser.add_argument("--data-dir", default=None,
                         help="Override KnowTree data directory (default: KNOWTREE_HOME or ~/.knowtree)")

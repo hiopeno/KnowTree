@@ -1,7 +1,7 @@
 ---
 name: knowtree-learning
 description: >-
-  Personal dynamic knowledge graph and adaptive learning companion backed by the
+  Personal dynamic knowledge tree and adaptive learning companion backed by the
   local `knowtree` CLI and MCP server. Activate during technical, scientific, or
   course Q&A to load the global L2+L3 catalog, semantically route to relevant L4
   concepts, adapt explanation depth (0~100 integer scale), slip in at most one
@@ -80,7 +80,7 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
    ```
 2. Append a **1–2 line blockquote echo** at the very end of the reply using `resolved_path`, `before`, `after`, `signal`, and `status` faithfully from the tool output (never invent numbers or skip reasons—e.g. an `unfamiliar` `10 → 10` is `陌生提问`, not `已达当前上限`; omit the echo when no updates occurred or when all events were silently skipped without needing user attention):
    ```markdown
-   > 📊 **知识图谱更新**：`线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD` `60 → 20`（陌生提问）｜`CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法` `0 → 10`（准确运用）
+   > 📊 **知识树更新**：`线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD` `60 → 20`（陌生提问）｜`CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/FlashAttention 分块矩阵乘与在线 Softmax 前向算法` `0 → 10`（准确运用）
    ```
    - If `status == "skipped"`, honor the reason (`daily_cap_reached`: 同日已加分 / `cooldown_anchored`: 已锚定冷却起点 / `cooldown_active`: 冷却中，可附 `next_eligible_date` / `already_mastered`: 已精通 `100`).
    - If `redirected_from` is non-null, display `resolved_path` (`<node>/基础概念`) faithfully.

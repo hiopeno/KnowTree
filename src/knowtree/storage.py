@@ -384,7 +384,7 @@ class UpdateOutcome:
 
 
 class KnowTreeStore:
-    """File-backed JSON + JSONL store for a user's personal knowledge graph."""
+    """File-backed JSON + JSONL store for a user's personal knowledge tree."""
 
     def __init__(self, data_dir: Path | str | None = None) -> None:
         self.data_dir: Path = resolve_data_dir(data_dir)

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "knowtree"
 version = "0.1.0"
-description = "Personal dynamic knowledge graph and companion learning CLI for AI conversations"
+description = "Personal dynamic knowledge tree and companion learning CLI for AI conversations"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []

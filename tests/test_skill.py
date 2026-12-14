@@ -131,7 +131,7 @@ class TestSkillDocumentContract:
             "knowtree import-course",
             "knowtree review",
             "knowtree history",
-            "知识图谱更新",
+            "知识树更新",
             "daily_cap_reached",
             "cooldown_active",
             "cooldown_anchored",
