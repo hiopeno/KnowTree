@@ -161,13 +161,14 @@ KnowTree/
    - 若节点当前分 `base == 0`，自动降级为 `unfamiliar` 落于 `10`（`略有印象`），并完整保留误区诊断 `note`（杜绝 `misconception` 出现 `0 → 10` 悖论）；
    - 已有掌握基础（`base > 0`）的节点统一扣减为 `max(10, base - 20)`（无论预设节点还是新建子点）；
    - **`ebbinghaus` 单调上限**：仅降低 `mastery`，**保留已解锁的历史 `ceiling` / `stage`**（高分回落后通过每日巩固 `+10` 快速恢复至既有上限，继续突破历史新高时再走遗忘曲线冷却）。
-2. **`unfamiliar`（陌生提问）**：仅在用户明确对具体概念表示不懂或主动提问时触发；`base > 30` 时回落至 `20`，否则设为 `10`；同样保留 `ebbinghaus` 已解锁的历史 `ceiling` / `stage`。
-3. **`exposed`（导读涉猎）**：用于用户要求导读/介绍论文片段、章节或新主题的非惩罚性学习接触；`base == 0` 时升至 `10`（从“没有印象”进入“略有印象”），`base >= 10` 时保持原分不变（不扣高分也不刷分），且不修改 `ebbinghaus` 的 `ceiling` 与 `last_applied_date`，重点记录 `last_seen_at`、`learned_entries` 与轨迹。
+2. **`unfamiliar`（陌生提问）**：仅在用户明确对具体概念表示不懂或主动提问时触发；`base > 30` 时回落至 `20`，否则设为 `10`；`ebbinghaus` 模式下保留已解锁的历史 `ceiling` / `stage`，若落点恰好位于当前上限（如 `0 → 10` 或 `10/10` 重新暴露）则以当天作为冷却起点，否则清理过期日期进入每日 `+10` 恢复。
+3. **`exposed`（导读涉猎）**：用于用户要求导读/介绍论文片段、章节或新主题的非惩罚性学习接触；`base == 0` 时升至 `10`（从“没有印象”进入“略有印象”），`base >= 10` 时保持原分不变（不扣高分也不刷分）；在 `ebbinghaus` 模式下，仅当节点处于当前上限且尚无冷却起点（`last_applied_date is None`）时自动锚定为当天，绝不重置已在进行中的冷却倒计时。
 4. **`applied`（准确运用 / 深度追问，唯一常规提分信号）**：
    - `base == 100` → 跳过（`already_mastered`）；
    - `last_applied_date == today` → 跳过（`daily_cap_reached`，固定规则：单日每节点最多 `+10`）；
    - `ceiling_mode == "full"` 或 `base < ceiling` → `min(ceiling, base + 10)`；
-   - `ceiling_mode == "ebbinghaus"` 且 `base == ceiling < 100`：若 `last_applied_date` 为空则锚定冷却起点（`cooldown_anchored`）；否则检查 `(today - last_applied_date).days >= ebbinghaus_cooldown_days[stage - 1]`，达标则 `stage + 1, ceiling + 10, mastery + 10`，未达标返回 `cooldown_active` 与 `next_eligible_date`。
+   - `ceiling_mode == "ebbinghaus"` 且 `base == ceiling < 100`：若 `last_applied_date` 为空（如未实测的高分预设节点首次直接 `applied`）则锚定冷却起点（`cooldown_anchored`）；否则检查 `(today - last_applied_date).days >= ebbinghaus_cooldown_days[stage - 1]`，达标则 `stage + 1, ceiling + 10, mastery + 10`，未达标返回 `cooldown_active` 与 `next_eligible_date`。
+   - *(人工 `set` 在 `ebbinghaus` 模式下设为 `10 ~ 90` 时同步以当天作为冷却起点，设为 `0` 或 `100` 以及 `full` 模式下置空 `last_applied_date`。)*
 
 ### 3.4 逐层等权纯整数算术均值聚合（四舍五入）
 - **L4+ 分组节点**：**直接子节点**分数（`LeafNode.mastery` 或 `GroupNode.computed_mastery`）的纯整数四舍五入算术均值。

@@ -295,8 +295,8 @@ class TestThreeSignalsNewAndExisting:
         assert result.node.misconceptions == []
 
     def test_exposed_signal_ebbinghaus_and_full_modes(self) -> None:
-        # 1. Ebbinghaus 0 -> 10 without setting last_applied_date, then repeat stays 10,
-        #    and subsequent applied anchors cooldown.
+        # 1. Ebbinghaus 0 -> 10 anchors today as cooldown start so next-day review/applied
+        #    immediately unlocks 20, while repeat exposed never resets the countdown.
         ebb_zero = make_leaf("clm", "上下文文件", 0, CeilingMode.EBBINGHAUS)
         first = apply_signal(
             ebb_zero, Signal.EXPOSED, CeilingMode.EBBINGHAUS, created_node=True,
@@ -307,27 +307,32 @@ class TestThreeSignalsNewAndExisting:
         assert first.signal == Signal.EXPOSED
         assert first.before == 0 and first.after == 10 and first.delta == 10
         assert first.status == UpdateStatus.APPLIED and first.skip_reason is None
-        assert ebb_zero.ceiling == 10 and ebb_zero.last_applied_date is None
+        assert ebb_zero.ceiling == 10 and ebb_zero.last_applied_date == "2026-12-14"
         assert ebb_zero.evidence_count == 1
         assert ebb_zero.misconceptions == []
         assert len(ebb_zero.learned_entries) == 1
+        assert is_ebbinghaus_cooldown_ready(ebb_zero, CeilingMode.EBBINGHAUS, "2026-12-14") is False
+        assert is_ebbinghaus_cooldown_ready(ebb_zero, CeilingMode.EBBINGHAUS, "2026-12-15") is True
 
+        # Repeat exposed next day keeps score=10 and MUST NOT reset last_applied_date
         second = apply_signal(
             ebb_zero, Signal.EXPOSED, CeilingMode.EBBINGHAUS,
-            today="2026-12-14", now_iso="2026-12-14T10:10:00+08:00",
+            today="2026-12-15", now_iso="2026-12-15T10:10:00+08:00",
             learned="支持原地改写与删除旧记录", context="CLM 论文：第 2 节机制细节",
         )
         assert second.before == 10 and second.after == 10 and second.delta == 0
-        assert ebb_zero.last_applied_date is None and len(ebb_zero.learned_entries) == 2
+        assert ebb_zero.last_applied_date == "2026-12-14" and len(ebb_zero.learned_entries) == 2
 
-        anchored = apply_signal(
-            ebb_zero, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-14",
+        # Next-day applied directly unlocks 10 -> 20 without an extra cooldown_anchored step
+        unlocked = apply_signal(
+            ebb_zero, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-15",
         )
-        assert anchored.status == UpdateStatus.SKIPPED
-        assert anchored.skip_reason == SkipReason.COOLDOWN_ANCHORED
-        assert ebb_zero.last_applied_date == "2026-12-14"
+        assert unlocked.status == UpdateStatus.APPLIED
+        assert unlocked.before == 10 and unlocked.after == 20 and unlocked.ceiling_after == 20
+        assert ebb_zero.last_applied_date == "2026-12-15"
 
-        # 2. Ebbinghaus high-mastery node: exposed preserves mastery, ceiling, and cooldown date
+        # 2. Ebbinghaus high-mastery node with active cooldown: exposed preserves mastery,
+        #    ceiling, and existing cooldown start date.
         ebb_high = LeafNode(
             id="kv", name="KV Cache", mastery=60, ceiling=60,
             last_applied_date="2026-12-01", evidence_count=6,
@@ -341,7 +346,24 @@ class TestThreeSignalsNewAndExisting:
         assert ebb_high.ceiling == 60 and ebb_high.last_applied_date == "2026-12-01"
         assert ebb_high.evidence_count == 7 and len(ebb_high.learned_entries) == 1
 
-        # 3. Full mode: 0 -> 10 without burning daily applied cap; 60 stays 60
+        # 3. Untouched high-prior preset leaf (last_applied_date=None): stays unanchored
+        #    at init, then anchors today on first exposed.
+        ebb_preset = make_leaf("attn_preset", "Attention", 60, CeilingMode.EBBINGHAUS)
+        assert ebb_preset.last_applied_date is None
+        apply_signal(ebb_preset, Signal.EXPOSED, CeilingMode.EBBINGHAUS, today="2026-12-14")
+        assert ebb_preset.mastery == 60 and ebb_preset.last_applied_date == "2026-12-14"
+
+        # 4. Ebbinghaus 0 -> 10 via unfamiliar and 10/10 re-exposed via unfamiliar anchor today
+        ebb_unf = make_leaf("repl_ebb", "REPL", 0, CeilingMode.EBBINGHAUS)
+        apply_signal(ebb_unf, Signal.UNFAMILIAR, CeilingMode.EBBINGHAUS, today="2026-12-14")
+        assert ebb_unf.mastery == 10 and ebb_unf.last_applied_date == "2026-12-14"
+        assert is_ebbinghaus_cooldown_ready(ebb_unf, CeilingMode.EBBINGHAUS, "2026-12-15") is True
+        apply_signal(ebb_unf, Signal.UNFAMILIAR, CeilingMode.EBBINGHAUS, today="2026-12-20")
+        assert ebb_unf.mastery == 10 and ebb_unf.last_applied_date == "2026-12-20"
+        assert is_ebbinghaus_cooldown_ready(ebb_unf, CeilingMode.EBBINGHAUS, "2026-12-20") is False
+        assert is_ebbinghaus_cooldown_ready(ebb_unf, CeilingMode.EBBINGHAUS, "2026-12-21") is True
+
+        # 5. Full mode: 0 -> 10 without burning daily applied cap; 60 stays 60
         full_zero = make_leaf("svd", "SVD", 0, CeilingMode.FULL)
         res_full_zero = apply_signal(full_zero, Signal.EXPOSED, CeilingMode.FULL, today="2026-12-14")
         assert res_full_zero.before == 0 and res_full_zero.after == 10
@@ -1200,18 +1222,23 @@ class TestHierarchicalAggregation:
 
 class TestManualSet:
     @pytest.mark.parametrize("mode", [CeilingMode.FULL, CeilingMode.EBBINGHAUS])
-    def test_same_day_applied_set_applied_is_consistent(self, mode: CeilingMode) -> None:
+    def test_same_day_applied_set_applied_behavior(self, mode: CeilingMode) -> None:
         node = make_leaf("n", "概念", 0, mode)
         first = apply_signal(node, Signal.APPLIED, mode, today="2026-12-13")
         assert first.after == 10
         apply_manual_set(node, 30, mode, today="2026-12-13")
         second = apply_signal(node, Signal.APPLIED, mode, today="2026-12-13")
-        assert second.skip_reason != SkipReason.DAILY_CAP_REACHED
-        assert second.after == (40 if mode == CeilingMode.FULL else 30)
-        if mode == CeilingMode.EBBINGHAUS:
-            assert second.skip_reason == SkipReason.COOLDOWN_ANCHORED
+        if mode == CeilingMode.FULL:
+            assert second.status == UpdateStatus.APPLIED and second.after == 40
+        else:
+            assert second.status == UpdateStatus.SKIPPED
+            assert second.skip_reason == SkipReason.DAILY_CAP_REACHED
+            assert second.after == 30
+            # Stage 3 cooldown is 2 days (2026-12-13 -> 2026-12-15)
+            unlocked = apply_signal(node, Signal.APPLIED, mode, today="2026-12-15")
+            assert unlocked.status == UpdateStatus.APPLIED and unlocked.after == 40
 
-    def test_manual_set_a2_syncs_ceiling_stage_and_anchors_next_applied(self) -> None:
+    def test_manual_set_ebbinghaus_syncs_ceiling_and_anchors_today(self) -> None:
         node = LeafNode(
             id="attn",
             name="注意力机制",
@@ -1236,12 +1263,14 @@ class TestManualSet:
         assert node.mastery == 60
         assert node.ceiling == 60
         assert node.stage == 6
-        assert node.last_applied_date is None
+        assert node.last_applied_date == "2026-12-11"
 
-        # Next applied anchors cooldown rather than immediately jumping to 70
-        res_app = apply_signal(node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-11")
-        assert res_app.status == UpdateStatus.SKIPPED
-        assert res_app.skip_reason == SkipReason.COOLDOWN_ANCHORED
+        # Same-day applied is blocked; stage 6 cooldown (15 days) unlocks on 2026-12-26
+        res_same_day = apply_signal(node, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-11")
+        assert res_same_day.status == UpdateStatus.SKIPPED
+        assert res_same_day.skip_reason == SkipReason.DAILY_CAP_REACHED
+        assert is_ebbinghaus_cooldown_ready(node, CeilingMode.EBBINGHAUS, "2026-12-25") is False
+        assert is_ebbinghaus_cooldown_ready(node, CeilingMode.EBBINGHAUS, "2026-12-26") is True
 
     def test_manual_set_a2_zero_keeps_ceiling_10_stage_1(self) -> None:
         res = apply_manual_set(
@@ -1255,6 +1284,7 @@ class TestManualSet:
         assert res.after == 0
         assert res.ceiling_after == 10
         assert res.node.stage == 1
+        assert res.node.last_applied_date is None
 
     def test_manual_set_full_keeps_ceiling_100(self) -> None:
         node = LeafNode(id="k", name="K", mastery=20, ceiling=100,

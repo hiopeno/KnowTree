@@ -1333,7 +1333,7 @@ aside.drawer.open { transform: translateX(0); }
       } else if (leaf.cooldown_ready) {
         statusLine = "冷却已到期：今日巩固即可解锁下一档 " + Math.min(100, leaf.mastery + 10) + "！";
       } else if (leaf.last_applied_date == null) {
-        statusLine = "尚未锚定冷却起点：下次准确运用将锚定今日为起点。";
+        statusLine = "尚未锚定冷却起点：首次对话暴露或准确运用后将自动以当天为起点。";
       } else if (leaf.next_eligible_date) {
         statusLine = "下次可提分日期：" + leaf.next_eligible_date +
           (leaf.days_until_eligible != null ? "（倒计时 " + leaf.days_until_eligible + " 天）" : "");

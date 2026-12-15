@@ -229,9 +229,13 @@ def apply_signal(
                 else UNFAMILIAR_LOW_RESET
             )
         if resolved_mode == CeilingMode.EBBINGHAUS:
-            # Monotonic unlocked ceiling: preserve ceiling/stage; clear stale past
-            # date (keep today's date for same-day anti-farming cap).
-            if new_last_applied != today_str:
+            # Monotonic unlocked ceiling: preserve ceiling/stage.
+            # If the node lands at its current ceiling (e.g. 0 -> 10 or re-exposed at 10/10),
+            # anchor today as the forgetting-curve start so it enters review on schedule;
+            # otherwise clear stale past date for daily +10 recovery (keep today's anti-farming cap).
+            if new_score == new_ceiling:
+                new_last_applied = today_str
+            elif new_last_applied != today_str:
                 new_last_applied = None
         else:
             new_ceiling = MAX_MASTERY
@@ -242,6 +246,10 @@ def apply_signal(
         new_score = MIN_ACTIVE_SCORE if base == 0 else base
         if resolved_mode == CeilingMode.FULL:
             new_ceiling = MAX_MASTERY
+        elif new_score == new_ceiling and new_last_applied is None:
+            # First exposure at ceiling (e.g. 0 -> 10 or untouched preset): anchor today
+            # without ever resetting an existing cooldown countdown.
+            new_last_applied = today_str
 
     elif effective_signal == Signal.APPLIED:
         if base >= MAX_MASTERY:
@@ -336,15 +344,16 @@ def apply_manual_set(
     """Manually override `node`'s mastery to a multiple of 10 (0 ~ 100) in-place."""
     checked_value = _validate_manual_set_value(value)
     resolved_mode = CeilingMode(ceiling_mode)
-    _, _, timestamp_str = resolve_date_and_timestamp(today, now_iso)
+    _, today_str, timestamp_str = resolve_date_and_timestamp(today, now_iso)
     cleaned_note = note.strip() if note is not None and note.strip() else None
 
     before = node.mastery
     if resolved_mode == CeilingMode.FULL:
         new_ceiling = MAX_MASTERY
+        node.last_applied_date = None
     else:
         new_ceiling = max(STAGE_STEP, checked_value)
-    node.last_applied_date = None
+        node.last_applied_date = today_str if 0 < checked_value < MAX_MASTERY else None
 
     node.mastery = checked_value
     node.ceiling = new_ceiling

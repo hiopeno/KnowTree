@@ -108,6 +108,14 @@ def test_import_builtin_review_history_and_export_viz(tmp_path: Path, monkeypatc
 
     code, output, error = run(["review", "--data-dir", str(data), "--json"])
     assert code == 0 and "items" in json.loads(output), error
+    code, output, error = run([
+        "update", "--data-dir", str(data), "--path",
+        "CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/新暴露节点",
+        "--signal", "exposed", "--date", "2026-12-13", "--json",
+    ])
+    assert code == 0, error
+    code, output, error = run(["review", "--data-dir", str(data), "--date", "2026-12-14", "--json"])
+    assert code == 0 and any(item["name"] == "新暴露节点" for item in json.loads(output)["items"]), error
     code, output, error = run(["history", "--data-dir", str(data), "--date", "2026-12-13", "--json"])
     assert code == 0 and "timeline" in json.loads(output), error
 
