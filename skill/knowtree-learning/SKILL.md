@@ -51,6 +51,8 @@ Reading L4s to calibrate explanation depth may cover every module relevant to th
 
 `learned` is optional (≤ 1 short sentence) for the concrete knowledge point or mechanism learned this turn. `context` is optional (≤ 1 short sentence) describing either “文档+具体内容概述” (e.g., `FlashAttention 论文：分块矩阵乘与在线 Softmax 显存优化推导`) or “用户具体的提问背景” (e.g., `排查 KnowTree 看板筛选异常时的追问`). Supply either field only when the turn adds a real learning point; identical content and context pairs are deduplicated. Only a `misconception` signal writes `note` into the node's historical misconceptions. Other signals may retain `note` in the event timeline.
 
+When the turn involves an existing local attachment or a directly relevant `http(s)://` URL, pass it through optional `sources: [{"ref":"...","label":"..."}]`. KnowTree archives local files under `data/chat_file_source/` and records URLs offline. Never invent a local path or attach an unrelated link; keep sources separate from `context`.
+
 **Noise Firewall (MUST IGNORE — never call `knowtree update`)**:
 - Technical terms appearing passively inside pasted stack traces, terminal logs, code dumps, or paper quotes → **not `applied`**.
 - Pure mechanical / utility tasks (translation, formatting, polishing, boilerplate scripts) → **no updates**.

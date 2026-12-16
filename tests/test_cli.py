@@ -72,6 +72,26 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     assert code == 0 and "新学内容：对话历史与上下文可以分离保存" in output and "背景：KnowTree 调试" in output, error
     assert output.index("新学内容：") < output.index("背景：")
 
+    attachment = tmp_path / "课堂论文.pdf"
+    attachment.write_bytes(b"pdf bytes")
+    code, output, error = run([
+        "update", "--data-dir", str(store.data_dir), "--path", "课程甲/运行时/REPL",
+        "--signal", "applied", "--learned", "对话历史与上下文可以分离保存",
+        "--context", "KnowTree 调试", "--source", str(attachment), "--source",
+        "https://example.org/repl", "--date", "2026-12-13", "--json",
+    ])
+    assert code == 0, error
+    outcome = json.loads(output)["updates"][0]
+    assert [s["kind"] for s in outcome["sources"]] == ["file", "url"]
+    assert store.source_dir.joinpath(outcome["sources"][0]["ref"]).read_bytes() == b"pdf bytes"
+    assert "index.json" in [p.name for p in store.source_dir.iterdir()]
+    code, search_json, error = run(["search", "--data-dir", str(store.data_dir), "课堂论文.pdf", "--json"])
+    assert code == 0, error
+    assert json.loads(search_json)["results"][0]["matched_in"] == "source"
+    code, search_json, error = run(["search", "--data-dir", str(store.data_dir), "example.org/repl", "--json"])
+    assert code == 0, error
+    assert json.loads(search_json)["results"][0]["matched_in"] == "source"
+
     code, text_output, error = run(["get", "--data-dir", str(store.data_dir), "课程甲"])
     assert code == 0, error
     assert "[课程] 课程甲" in text_output and "ceiling_mode=" in text_output
@@ -96,6 +116,33 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     assert code == 0 and "涉猎 1" in hist_text, error
     code, output, error = run(["search", "--data-dir", str(store.data_dir), "REPL", "--json"])
     assert code == 0 and json.loads(output)["results"]
+
+
+def test_cli_batch_sources_and_invalid_source_are_atomic(tmp_path: Path) -> None:
+    store = make_store(tmp_path / "data")
+    attachment = tmp_path / "batch-source.txt"
+    attachment.write_text("source body", encoding="utf-8")
+    batch = [{
+        "path": "课程甲/运行时/REPL", "signal": "applied", "learned": "流式读取脚本",
+        "context": "命令行示例", "sources": [{"ref": str(attachment)}],
+    }]
+    code, output, error = run([
+        "update", "--data-dir", str(store.data_dir), "--batch-json",
+        json.dumps(batch, ensure_ascii=False), "--date", "2026-12-14", "--json",
+    ])
+    assert code == 0, error
+    assert json.loads(output)["updates"][0]["sources"][0]["label"] == "batch-source.txt"
+    code, got, error = run(["get", "--data-dir", str(store.data_dir), "课程甲/运行时/REPL", "--json"])
+    assert code == 0, error
+    assert json.loads(got)["items"][0]["learned_entries"][0]["sources"][0]["label"] == "batch-source.txt"
+
+    invalid = [{"path": "课程甲/运行时/REPL", "signal": "applied",
+                "sources": [{"ref": "javascript:alert(1)"}]}]
+    code, _, error = run([
+        "update", "--data-dir", str(store.data_dir), "--batch-json",
+        json.dumps(invalid), "--json",
+    ])
+    assert code == 1 and "ERR_INVALID_ARGUMENT" in error
 
 
 def test_import_builtin_review_history_and_export_viz(tmp_path: Path, monkeypatch) -> None:

@@ -31,6 +31,10 @@ def _load_clean_script() -> ModuleType:
 def _populate_knowtree_dir(base: Path) -> None:
     (base / "courses").mkdir(parents=True, exist_ok=True)
     (base / "curriculum").mkdir(parents=True, exist_ok=True)
+    (base / "chat_file_source" / "2026-12").mkdir(parents=True, exist_ok=True)
+    (base / "chat_file_source" / "index.json").write_text('{"schema_version":1,"files":{},"urls":{}}\n', encoding="utf-8")
+    (base / "chat_file_source" / "links.md").write_text("# links\n", encoding="utf-8")
+    (base / "chat_file_source" / "2026-12" / "attachment.pdf").write_bytes(b"file")
     (base / "config.json").write_text('{"schema_version":"1.0"}\n', encoding="utf-8")
     (base / "changelog.jsonl").write_text("{}\n", encoding="utf-8")
     (base / ".init_state.json").write_text('{"status":"in_progress"}\n', encoding="utf-8")
@@ -519,6 +523,50 @@ def test_init_skills_always_creates_other_knowledge_fallback(tmp_path: Path) -> 
     assert OTHER_KNOWLEDGE_COURSE_IDS.issubset(
         {c.course_id for c in KnowTreeStore(data_dir).list_courses()}
     )
+    assert KnowTreeStore(data_dir).load_config().source_dir == str(onboarding.DEFAULT_SOURCE_DIR.resolve())
+
+
+def test_init_skills_source_dir_override_is_persisted(tmp_path: Path) -> None:
+    source_dir = tmp_path / "custom-source-archive"
+    data_dir = tmp_path / "data"
+    code = onboarding.run_onboarding(
+        ["--non-interactive", "--use-builtin", "--skip-skills", "--skip-mcp",
+         "--skip-course", "线性代数", "--skip-course", "CS336", "--skip-course", "Learn Claude Code",
+         "--skip-course", "CMU 11-768", "--data-dir", str(data_dir), "--source-dir", str(source_dir)],
+        output_fn=lambda _: None,
+    )
+    assert code == 0
+    assert KnowTreeStore(data_dir).load_config().source_dir == str(source_dir.resolve())
+
+
+def test_initialized_onboarding_backfills_source_dir_only_outside_dry_run(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    home = tmp_path / "home"
+    home.mkdir()
+    base_args = [
+        "--non-interactive", "--use-builtin", "--skip-skills", "--skip-mcp",
+        "--skip-course", "线性代数", "--skip-course", "CS336",
+        "--skip-course", "Learn Claude Code", "--skip-course", "CMU 11-768",
+        "--data-dir", str(data_dir),
+    ]
+    assert onboarding.run_onboarding(base_args, home_dir=home, output_fn=lambda _: None) == 0
+    store = KnowTreeStore(data_dir)
+    config = store.load_config()
+    config.source_dir = None
+    store.save_config(config)
+
+    override = tmp_path / "override-archive"
+    assert onboarding.run_onboarding(
+        [*base_args, "--source-dir", str(override), "--dry-run"],
+        home_dir=home, output_fn=lambda _: None,
+    ) == 0
+    assert store.load_config().source_dir is None
+
+    assert onboarding.run_onboarding(
+        [*base_args, "--source-dir", str(override)],
+        home_dir=home, output_fn=lambda _: None,
+    ) == 0
+    assert store.load_config().source_dir == str(override.resolve())
 
 
 def test_init_skills_rerun_skips_imported_courses_and_reuses_archive(tmp_path: Path) -> None:
@@ -1175,6 +1223,9 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
         ],
         today="2026-12-10",
     )
+    archived_attachment = store.source_dir / "2026-12" / "paper.pdf"
+    archived_attachment.parent.mkdir(parents=True, exist_ok=True)
+    archived_attachment.write_bytes(b"paper")
     store.import_course_spec(spec_data, today="2026-12-10")
     store.update_node(
         "示例课程/核心基础/核心概念甲",
@@ -1207,6 +1258,8 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert "归档大纲还原" in preview_text
     assert "计算机" in preview_text
     assert "dry-run" in preview_text
+    assert str(store.source_dir) in preview_text
+    assert archived_attachment.exists()
     assert store.course_path("other_cs").exists()
     assert stale_board.exists()
 
@@ -1224,6 +1277,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert store.course_path("other_cs").exists()
     assert store.load_course("other_cs").modules == []
     assert not stale_board.exists()
+    assert not store.source_dir.exists()
     assert (fake_home_data / "config.json").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
     assert (ws_curriculum / "cs_sample.json").exists()
@@ -1262,6 +1316,8 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     # 5. Interactive choice: pick '2' (all) then confirm 'y' wipes everything
     out.clear()
     answers_all = iter(["2", "y"])
+    (fake_workspace / "data" / "chat_file_source" / "2026-12").mkdir(parents=True, exist_ok=True)
+    (fake_workspace / "data" / "chat_file_source" / "2026-12" / "asset.bin").write_bytes(b"all")
     code = mod.main(
         ["--data-dir", str(fake_home_data)],
         workspace_root=fake_workspace,
@@ -1272,7 +1328,25 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert not (fake_home_data / "config.json").exists()
     assert not (fake_home_data / "courses").exists()
     assert not ws_curriculum.exists()
+    assert not (fake_workspace / "data" / "chat_file_source").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
+
+
+def test_interactions_clean_ignores_empty_chat_source_directory(tmp_path: Path) -> None:
+    mod = _load_clean_script()
+    workspace = tmp_path / "empty_workspace"
+    empty_archive = workspace / "data" / "chat_file_source"
+    empty_archive.mkdir(parents=True)
+    out: list[str] = []
+    code = mod.main(
+        ["--workspace-only", "--mode", "interactions", "--dry-run"],
+        workspace_root=workspace,
+        output_fn=out.append,
+    )
+    assert code == 0
+    joined = "\n".join(out)
+    assert "未发现需要清理" in joined
+    assert "对话来源归档" not in joined
 
 
 def test_curriculum_model_env_override_and_unified_client_mapping(monkeypatch: Any) -> None:

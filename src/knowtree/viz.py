@@ -47,6 +47,7 @@ from knowtree.scoring import (
     round_half_up_div,
 )
 from knowtree.storage import KnowTreeStore, atomic_write_text
+from knowtree.sources import SourceArchive
 from knowtree.utils import (
     is_weak_leaf,
     resolve_date_and_timestamp,
@@ -79,6 +80,8 @@ def _serialize_tree_node(
     anchor_date: date,
     cooldown_days: Sequence[int],
     leaf_history_map: dict[str, list[dict[str, Any]]],
+    source_archive: SourceArchive,
+    output_dir: Path | None,
 ) -> dict[str, Any]:
     cur_path = f"{path_prefix}/{node.name}"
     if isinstance(node, LeafNode):
@@ -112,7 +115,13 @@ def _serialize_tree_node(
             "evidence_count": node.evidence_count,
             "is_measured": node.is_measured,
             "misconceptions": list(node.misconceptions),
-            "learned_entries": [entry.to_dict() for entry in node.learned_entries],
+            "learned_entries": [
+                {**entry.to_dict(), "sources": [
+                    source_archive.resolve_for_dashboard(source, output_dir=output_dir)
+                    for source in entry.sources
+                ]}
+                for entry in node.learned_entries
+            ],
             "next_eligible_date": next_eligible,
             "cooldown_ready": cooldown_ready,
             "days_until_eligible": days_until_eligible,
@@ -128,6 +137,8 @@ def _serialize_tree_node(
             anchor_date=anchor_date,
             cooldown_days=cooldown_days,
             leaf_history_map=leaf_history_map,
+            source_archive=source_archive,
+            output_dir=output_dir,
         )
         for child in node.children
     ]
@@ -151,6 +162,7 @@ def build_dashboard_data(
     *,
     today: date | str | None = None,
     now_iso: str | None = None,
+    output_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Assemble pure-integer structured dashboard data from local JSON & JSONL files."""
     anchor_date, anchor_str, generated_at = resolve_date_and_timestamp(today, now_iso)
@@ -163,6 +175,7 @@ def build_dashboard_data(
         user_dict = {"education": "", "major": "", "focus_topics": []}
         schema_version = SCHEMA_VERSION
     cooldown_days = EBBINGHAUS_COOLDOWN_DAYS
+    source_archive = store.source_archive
 
     courses = store.list_courses()
     changelog_entries = store.read_changelog()
@@ -214,6 +227,8 @@ def build_dashboard_data(
                         anchor_date=anchor_date,
                         cooldown_days=cooldown_days,
                         leaf_history_map=leaf_history_map,
+                        source_archive=source_archive,
+                        output_dir=output_dir,
                     )
                     for child in module.children
                 ]
@@ -899,6 +914,9 @@ aside.drawer.open { transform: translateX(0); }
 .misconception-list { margin: 0; padding-left: 18px; font-size: 13px; }
 .misconception-list li { margin-bottom: 6px; }
 .learning-line { margin-top: 4px; font-size: 13px; color: var(--text); }
+.source-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.source-link:hover { color: var(--accent); }
+.source-missing { color: var(--text-subtle); }
 </style>
 </head>
 <body>
@@ -1010,6 +1028,14 @@ aside.drawer.open { transform: translateX(0); }
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function safeSourceHref(href) {
+    const value = String(href || "").trim();
+    if (!value) return false;
+    if (/^https?:\\/\\//i.test(value) || /^file:\\/\\//i.test(value)) return true;
+    return !/^[a-z][a-z0-9+.-]*:/i.test(value) && !value.startsWith("//") &&
+      !value.startsWith("/") && !value.split("/").some(part => part === "..");
   }
 
   function formatDateTimeMinute(ts, fallbackDate) {
@@ -1127,7 +1153,11 @@ aside.drawer.open { transform: translateX(0); }
     if ((leaf.misconceptions || []).some(item => String(item).toLowerCase().includes(q))) return true;
     return (leaf.learned_entries || []).some(entry =>
       String(entry.content || "").toLowerCase().includes(q) ||
-      String(entry.context || "").toLowerCase().includes(q)
+      String(entry.context || "").toLowerCase().includes(q) ||
+      (entry.sources || []).some(source =>
+        String(source.label || "").toLowerCase().includes(q) ||
+        String(source.ref || "").toLowerCase().includes(q)
+      )
     );
   }
 
@@ -1353,13 +1383,29 @@ aside.drawer.open { transform: translateX(0); }
       : '<div style="font-size:13px;color:var(--text-subtle)">暂无历史误区记录。</div>';
     const learnedEntries = leaf.learned_entries || [];
     const learnedHtml = learnedEntries.length
-      ? learnedEntries.slice().reverse().map(entry =>
-          '<div class="timeline-item"><div>' +
-          '<div style="font-size:12px;color:var(--text-muted)">' + esc(entry.at) + "</div>" +
-          (entry.content ? '<div class="learning-line">新学内容：' + esc(entry.content) + "</div>" : "") +
-          (entry.context ? '<div class="learning-line">背景：' + esc(entry.context) + "</div>" : "") +
-          "</div></div>"
-        ).join("")
+      ? learnedEntries.slice().reverse().map(entry => {
+          const sources = entry.sources || [];
+          const sourceHtml = sources.map(source => {
+            if (source.exists === false) {
+              return '<span class="source-missing">' + esc(source.label) + "（本地文件已移除）</span>";
+            }
+            if (!safeSourceHref(source.href)) {
+              return '<span class="source-missing">' + esc(source.label) + "（来源链接不安全）</span>";
+            }
+            return '<a class="source-link" href="' + esc(source.href) + '" target="_blank" rel="noopener noreferrer">' +
+              esc(source.label) + "</a>";
+          }).join(" · ");
+          const context = entry.context || "";
+          const backgroundHtml = context || sources.length
+            ? '<div class="learning-line">背景：' + esc(context) +
+              (sourceHtml ? (context ? "（附件：" : "") + sourceHtml + (context ? "）" : "") : "") +
+              "</div>"
+            : "";
+          return '<div class="timeline-item"><div>' +
+            '<div style="font-size:12px;color:var(--text-muted)">' + esc(entry.at) + "</div>" +
+            (entry.content ? '<div class="learning-line">新学内容：' + esc(entry.content) + "</div>" : "") +
+            backgroundHtml + "</div></div>";
+        }).join("")
       : '<div style="font-size:13px;color:var(--text-subtle)">暂无新学内容记录。</div>';
 
     const hist = leaf.history || [];
@@ -1687,6 +1733,7 @@ def export_dashboard(
         store,
         today=today,
         now_iso=now_iso,
+        output_dir=Path(output_path).expanduser().resolve().parent,
     )
     html = render_dashboard_html(data)
     target = Path(output_path).expanduser()

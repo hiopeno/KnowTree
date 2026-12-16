@@ -197,7 +197,7 @@ class TestEmptyDashboard:
             encoding="utf-8",
         )
         proc = subprocess.run([str(JSC_PATH), str(script)], capture_output=True, text=True, check=False)
-        assert proc.returncode == 0, proc.stderr
+        assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "暂无归入的零散知识点" in proc.stdout
 
         script.write_text(
@@ -238,12 +238,18 @@ class TestEmptyDashboard:
             now_iso="2026-12-14T13:18:12+08:00",
         )
         path = "学习界面测试/检索模块/语义检索"
+        attachment = tmp_path / "附件图表 图.png"
+        attachment.write_bytes(b"image bytes")
         store.update_node(
             path,
             Signal.MISCONCEPTION,
             note="误把 <script>alert('mis')</script> 当作关键词",
             learned="BM25 会按词项统计相关性 <script>alert('learned')</script>",
             context="CLM <script>alert('context')</script>",
+            sources=[
+                {"ref": str(attachment), "label": "附件图表 图.png<script>label</script>"},
+                {"ref": "https://example.org/CLM/paper", "label": "论文主页"},
+            ],
             today="2026-12-14",
             now_iso="2026-12-14T13:18:12+08:00",
         )
@@ -251,7 +257,7 @@ class TestEmptyDashboard:
             "学习界面测试/检索模块/上下文文件",
             Signal.EXPOSED,
             learned="将对话上下文镜像为可编辑文件",
-            context="CLM 论文：第 1 节核心动机导读",
+            sources=[{"ref": "https://example.org/context-file", "label": "上下文模型"}],
             today="2026-12-14",
             now_iso="2026-12-14T13:19:00+08:00",
         )
@@ -262,9 +268,21 @@ class TestEmptyDashboard:
         html_text = html_path.read_text(encoding="utf-8")
         assert "context-tag" not in html_text
         embedded, inline_blocks = _extract_and_validate_html(html_text)
+        leaf_data = embedded["tree"][0]["courses"][0]["modules"][0]["children"][0]
+        serialized_sources = leaf_data["learned_entries"][0]["sources"]
+        file_source = next(source for source in serialized_sources if source["kind"] == "file")
+        assert file_source["href"].startswith("data/chat_file_source/2026-12/")
+        assert "%E9%99%84%E4%BB%B6%E5%9B%BE%E8%A1%A8%20%E5%9B%BE.png" in file_source["href"]
+        url_source = next(source for source in serialized_sources if source["kind"] == "url")
+        assert url_source["href"] == "https://example.org/CLM/paper"
+        leaf_data["learned_entries"][0]["sources"][0]["exists"] = False
+        leaf_data["learned_entries"][0]["sources"].append(
+            dict(url_source, href="javascript:alert(1)", label="<script>label</script>")
+        )
         inline = inline_blocks[0]
         ui_functions = "\n".join((
             _js_section(inline, "  function esc(val)", "  function highlightText("),
+            _js_section(inline, "  function safeSourceHref(", "  function formatDateTimeMinute("),
             _js_section(inline, "  function highlightText(", "  // ---- View 1:"),
             _js_section(inline, "  const treeState = {", "  function renderTierChips()"),
             _js_section(inline, "  function openLeafDrawer(path)", "  function closeLeafDrawer()"),
@@ -293,29 +311,42 @@ class TestEmptyDashboard:
             function scoreBar() { return ""; }
             """ + ui_functions + f"""
             renderTree();
+            if (safeSourceHref("") !== false) throw new Error("empty source href must be rejected");
             if (!elements["tree-root"].innerHTML) throw new Error("initial tree render was empty");
             treeState.query = "CLM"; renderTree();
             if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("context search missed the leaf");
             treeState.query = "BM25"; renderTree();
             if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("learned search missed the leaf");
+            treeState.query = "附件图表"; renderTree();
+            if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("file source search missed the leaf");
+            treeState.query = "example.org/CLM"; renderTree();
+            if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("URL source search missed the leaf");
             treeState.query = "absent-token"; renderTree();
             if (!elements["tree-root"].innerHTML.includes("empty-state")) throw new Error("empty search state missing");
             treeState.query = ""; renderTree();
             openLeafDrawer({json.dumps(path, ensure_ascii=False)});
             const drawer = elements["drawer-body"].innerHTML;
-            for (const marker of ["<h3>历史误区</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "BM25", "CLM", "&lt;script&gt;"]) {{
+            for (const marker of ["<h3>历史误区</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "BM25", "CLM", "&lt;script&gt;label&lt;/script&gt;", "source-link", "target=", "_blank", "noopener noreferrer", "本地文件已移除"]) {{
               if (!drawer.includes(marker)) throw new Error("drawer missing marker: " + marker);
             }}
-            if (drawer.includes("历史误区" + "与备注") || drawer.includes("context-tag") || drawer.includes("<script>alert")) throw new Error("drawer legacy text, badge, or unescaped payload");
+            if (drawer.includes("历史误区" + "与备注") || drawer.includes("context-tag") || drawer.includes("<script>alert") || drawer.includes("javascript:alert(1)")) throw new Error("drawer legacy text, badge, or unescaped payload");
             const [beforeHist, histSection] = drawer.split("<h3>节点专属变更轨迹</h3>");
             const learnedSection = beforeHist.split("<h3>新学内容与背景</h3>")[1] || "";
             const idxLearned = learnedSection.indexOf("新学内容：");
             const idxContext = learnedSection.indexOf("背景：");
             if (idxLearned < 0 || idxContext < 0 || idxLearned >= idxContext) throw new Error("learned must precede context in drawer: " + learnedSection);
+            const backgroundLine = learnedSection.slice(idxContext, learnedSection.indexOf("</div>", idxContext));
+            if (!backgroundLine.includes("source-link") || backgroundLine.indexOf("source-link") < backgroundLine.indexOf("背景：")) throw new Error("source link is not appended to background");
+            if (!backgroundLine.includes("noopener noreferrer") || !backgroundLine.includes("target=") || !backgroundLine.includes("_blank")) throw new Error("source link is missing safe target attributes");
             if (!histSection.includes("2026-12-14 13:18") || !histSection.includes("误把")) throw new Error("history section missing timestamp or note");
+            if (histSection.includes("source-link") || histSection.includes("论文主页")) throw new Error("history section duplicated source links");
             for (const forbidden of ["新学内容：", "背景：", "BM25", "CLM"]) {{
               if (histSection.includes(forbidden)) throw new Error("history section duplicated learning/context: " + forbidden);
             }}
+            openLeafDrawer("学习界面测试/检索模块/上下文文件");
+            const sourceOnlyDrawer = elements["drawer-body"].innerHTML;
+            const sourceOnlySection = sourceOnlyDrawer.split("<h3>新学内容与背景</h3>")[1].split("<h3>节点专属变更轨迹</h3>")[0];
+            if (!sourceOnlySection.includes('背景：<a class="source-link"')) throw new Error("sources without context should render under 背景");
             renderTimeline();
             const timeline = elements["timeline-root"].innerHTML;
             for (const marker of ["13:18", "13:19", "涉猎 1", "新学内容：", "背景：", "CLM", "BM25", "&lt;script&gt;"]) {{
@@ -334,7 +365,7 @@ class TestEmptyDashboard:
             encoding="utf-8",
         )
         proc = subprocess.run([str(JSC_PATH), str(script_path)], capture_output=True, text=True, check=False)
-        assert proc.returncode == 0, proc.stderr
+        assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "jsc learning UI OK" in proc.stdout
 
 

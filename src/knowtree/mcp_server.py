@@ -9,10 +9,11 @@ from typing import Any
 
 from knowtree import __version__
 from knowtree.integrations import COMPANION_PROTOCOL_INSTRUCTIONS
-from knowtree.models import ERR_INVALID_ARGUMENT, NonLeafPolicy, Signal
+from knowtree.models import ERR_INVALID_ARGUMENT, NonLeafPolicy, Signal, SourceKind
 from knowtree.queries import build_get_payload, build_history_payload, build_search_payload, build_summary_payload
 from knowtree.review import build_store_review_report
 from knowtree.storage import KnowTreeError, KnowTreeStore
+from knowtree.sources import normalize_source_inputs
 
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -35,10 +36,14 @@ TOOLS = [
     {"name": "knowtree_search", "description": "OR-search node names, IDs, misconceptions, learned content, and learning contexts.",
      "inputSchema": _schema({"keywords": {"type": "array", "items": _STRING}, "limit": _INT}, ["keywords"]),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "knowtree_update", "description": "Atomically record 1-3 signals (misconception/unfamiliar/exposed/applied) from the user's own prompt. Use unfamiliar only when the user explicitly asks about a specific concept, and exposed when guiding through a paper section or chapter (0->10, >=10 preserved). Optional learned (concrete knowledge point) and context ('document + brief content overview' or user's specific question background) preserve concise learning entries. Prefer domain courses that teach the concept itself; otherwise use one of the 12 fixed L2 category courses under 其他知识 (数学/英语/语文/化学/物理/地理/生物/历史/政治/计算机/电子/经济) via <大类>/<module>/<concept>.",
+    {"name": "knowtree_update", "description": "Atomically record 1-3 signals (misconception/unfamiliar/exposed/applied) from the user's own prompt. Use unfamiliar only when the user explicitly asks about a specific concept, and exposed when guiding through a paper section or chapter (0->10, >=10 preserved). Optional learned/context preserve concise learning entries. Pass only existing local files or directly relevant http(s) URLs in sources; files are archived locally and URLs recorded offline. Prefer domain courses that teach the concept itself; otherwise use one of the 12 fixed L2 category courses under 其他知识 (数学/英语/语文/化学/物理/地理/生物/历史/政治/计算机/电子/经济) via <大类>/<module>/<concept>.",
      "inputSchema": _schema({"events": {"type": "array", "items": {"type": "object",
         "properties": {"path": _STRING, "signal": {"type": "string", "enum": [s.value for s in Signal]},
                        "note": _STRING, "learned": _STRING, "context": _STRING,
+                       "sources": {"type": "array", "items": {"type": "object",
+                           "properties": {"ref": _STRING, "label": _STRING,
+                                           "kind": {"type": "string", "enum": [kind.value for kind in SourceKind]}},
+                           "required": ["ref"], "additionalProperties": False}},
                        "non_leaf_policy": {"type": "string", "enum": ["fallback", "reject"]},
                        "allow_new_module": _BOOL, "date": _STRING},
         "required": ["path", "signal"], "additionalProperties": False}}, "date": _STRING}, ["events"]),
@@ -100,6 +105,8 @@ def call_tool(store: KnowTreeStore, name: str, args: dict[str, Any]) -> dict[str
             for field in ("note", "learned", "context"):
                 if event.get(field) is not None and not isinstance(event[field], str):
                     raise TypeError(f"{field} must be a string")
+            if "sources" in event:
+                event["sources"] = normalize_source_inputs(event["sources"])
         outcomes = store.update_batch(events, today=args.get("date"))
         return {"ok": True, "count": len(outcomes), "updates": [item.to_dict() for item in outcomes]}
     if name == "knowtree_set":

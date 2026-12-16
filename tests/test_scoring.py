@@ -20,6 +20,8 @@ from knowtree.models import (
     MasteryTier,
     ModuleNode,
     Signal,
+    SourceKind,
+    SourceRef,
     SkipReason,
     UpdateStatus,
 )
@@ -52,7 +54,7 @@ class TestSemanticsAndInitialRatings:
     def test_learning_entry_validates_and_normalizes_fields(self) -> None:
         entry = LearningEntry("2026-12-14 13:18", content="  新学机制  ", context="  背景 ")
         assert entry.to_dict() == {
-            "at": "2026-12-14 13:18", "content": "新学机制", "context": "背景",
+            "at": "2026-12-14 13:18", "content": "新学机制", "context": "背景", "sources": [],
         }
         normalized = LearningEntry("2026-12-14 13:18", content="  ", context=" 背景 ")
         assert normalized.content is None and normalized.context == "背景"
@@ -60,6 +62,12 @@ class TestSemanticsAndInitialRatings:
             LearningEntry("2026-02-30 13:18", content="内容")
         with pytest.raises(ValueError):
             LearningEntry("2026-12-14 13:18", content="  ", context=" ")
+        source = SourceRef(SourceKind.FILE, "paper.pdf", "2026-12/paper.pdf", "a" * 12)
+        only_sources = LearningEntry("2026-12-14 13:18", sources=[source.to_dict(), source])
+        assert only_sources.sources == (source,)
+        assert only_sources.to_dict()["sources"] == [source.to_dict()]
+        with pytest.raises(ValueError):
+            SourceRef(SourceKind.URL, "bad", "javascript:alert(1)")
 
     @pytest.mark.parametrize(
         ("score", "expected_tier", "expected_label"),
@@ -1326,6 +1334,7 @@ class TestSchemaSerializationAndInvariants:
             },
             "created_at": "2026-12-11T12:00:00+08:00",
             "updated_at": "2026-12-11T12:00:00+08:00",
+            "source_dir": "/tmp/knowtree-sources",
         }
         cfg = KnowTreeConfig.from_dict(raw)
         assert cfg.to_dict() == {k: v for k, v in raw.items() if k != "scoring"}
@@ -1401,6 +1410,7 @@ class TestSchemaSerializationAndInvariants:
             "created_paths": [],
             "learned": None,
             "context": None,
+            "sources": [],
         }
         entry = ChangelogEntry.from_dict(raw)
         assert entry.to_dict() == raw

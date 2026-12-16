@@ -41,10 +41,12 @@ from knowtree.models import (
     NonLeafPolicy,
     SCHEMA_VERSION,
     Signal,
+    SourceRef,
     TransitionResult,
     UpdateStatus,
     UserProfile,
 )
+from knowtree.sources import SourceArchive, SourceStageSession
 from knowtree.scoring import (
     apply_manual_set,
     apply_signal,
@@ -386,9 +388,27 @@ class UpdateOutcome:
 class KnowTreeStore:
     """File-backed JSON + JSONL store for a user's personal knowledge tree."""
 
-    def __init__(self, data_dir: Path | str | None = None) -> None:
+    def __init__(self, data_dir: Path | str | None = None, *, source_dir: Path | str | None = None) -> None:
         self.data_dir: Path = resolve_data_dir(data_dir)
+        self._explicit_source_dir = Path(source_dir).expanduser() if source_dir is not None else None
         self._lock_depth: int = 0
+
+    @property
+    def source_dir(self) -> Path:
+        if self._explicit_source_dir is not None:
+            return self._explicit_source_dir.resolve()
+        env_dir = os.environ.get("KNOWTREE_SOURCE_DIR", "").strip()
+        if env_dir:
+            return Path(env_dir).expanduser().resolve()
+        if self.config_path.is_file():
+            config = KnowTreeConfig.from_dict(json.loads(self.config_path.read_text(encoding="utf-8")))
+            if config.source_dir:
+                return Path(config.source_dir).expanduser().resolve()
+        return (self.data_dir / "chat_file_source").resolve()
+
+    @property
+    def source_archive(self) -> SourceArchive:
+        return SourceArchive(self.source_dir)
 
     @property
     def lock_path(self) -> Path:
@@ -453,6 +473,7 @@ class KnowTreeStore:
         force: bool = False,
         today: date | str | None = None,
         now_iso: str | None = None,
+        source_dir: Path | str | None = None,
     ) -> KnowTreeConfig:
         """Persist initial config.json and courses atomically."""
         with self._write_lock():
@@ -465,6 +486,7 @@ class KnowTreeStore:
                 user=user,
                 created_at=ts_str,
                 updated_at=ts_str,
+                source_dir=(str(Path(source_dir).expanduser().resolve()) if source_dir is not None else str(self.source_dir)),
             )
 
             self.courses_dir.mkdir(parents=True, exist_ok=True)
@@ -559,6 +581,7 @@ class KnowTreeStore:
                 schema_version=SCHEMA_VERSION,
                 user=UserProfile(education="未填写", major="未填写", focus_topics=[]),
                 created_at=ts_str, updated_at=ts_str,
+                source_dir=str(self.source_dir),
             )
         self.save_config(config)
 
@@ -954,6 +977,7 @@ class KnowTreeStore:
             created_paths=created_paths,
             learned=transition.learned,
             context=transition.context,
+            sources=list(transition.sources),
         )
         return UpdateOutcome(
             course=course,
@@ -974,6 +998,7 @@ class KnowTreeStore:
         note: str | None = None,
         learned: str | None = None,
         context: str | None = None,
+        sources: Sequence[dict[str, Any]] | None = None,
         non_leaf_policy: NonLeafPolicy | str = NonLeafPolicy.FALLBACK,
         allow_new_module: bool = False,
         today: date | str | None = None,
@@ -986,13 +1011,15 @@ class KnowTreeStore:
         return self._commit_single_mutation(
             segments, policy=resolved_policy, allow_new_module=allow_new_module,
             today=today, now_iso=now_iso,
-            apply_factory=lambda course, today_date, ts_str: (
+            apply_factory=lambda course, today_date, ts_str, resolved_sources: (
                 lambda leaf, is_new: apply_signal(
                     leaf, resolved_signal, course.ceiling_mode,
                     created_node=is_new, today=today_date, now_iso=ts_str, note=note,
                     learned=learned, context=context,
+                    sources=resolved_sources,
                 )
             ),
+            sources=sources,
         )
 
     def set_node(
@@ -1013,7 +1040,7 @@ class KnowTreeStore:
         return self._commit_single_mutation(
             segments, policy=resolved_policy, allow_new_module=allow_new_module,
             today=today, now_iso=now_iso,
-            apply_factory=lambda course, today_date, ts_str: (
+            apply_factory=lambda course, today_date, ts_str, resolved_sources: (
                 lambda leaf, is_new: apply_manual_set(
                     leaf, value=value, ceiling_mode=course.ceiling_mode,
                     created_node=is_new, today=today_date, now_iso=ts_str, note=note,
@@ -1029,11 +1056,20 @@ class KnowTreeStore:
         allow_new_module: bool,
         today: date | str | None,
         now_iso: str | None,
-        apply_factory: Callable[[Course, date, str], Callable[[LeafNode, bool], TransitionResult]],
+        apply_factory: Callable[[Course, date, str, Sequence[SourceRef]], Callable[[LeafNode, bool], TransitionResult]],
+        sources: Sequence[dict[str, Any]] | None = None,
     ) -> UpdateOutcome:
         with self._write_lock():
             course, is_new_other = self._course_for_write(segments[0])
             today_date, today_str, ts_str = resolve_date_and_timestamp(today, now_iso)
+            refs: list[SourceRef] = []
+            source_session: SourceStageSession | None = None
+            if sources is not None:
+                if not isinstance(sources, Sequence) or isinstance(sources, (str, bytes)):
+                    raise TypeError("sources must be a sequence of source objects")
+                refs, source_session = self.source_archive.stage(
+                    list(sources), timestamp=ts_str, resolved_path=""
+                )
             new_other_init = (
                 self._course_init_entry(
                     course, today_str=today_str, ts_str=ts_str,
@@ -1044,8 +1080,11 @@ class KnowTreeStore:
             outcome = self._mutate_course_in_memory(
                 course, segments=segments, non_leaf_policy=policy,
                 allow_new_module=allow_new_module, today_str=today_str, ts_str=ts_str,
-                apply_fn=apply_factory(course, today_date, ts_str),
+                apply_fn=apply_factory(course, today_date, ts_str, refs),
             )
+            if source_session is not None and refs:
+                SourceArchive.bind_event_path(source_session, 0, outcome.resolved_path)
+                self.source_archive.commit(source_session)
             if new_other_init is not None:
                 self._prepare_config_for_course_write(ts_str)
             self.save_course(course)
@@ -1073,6 +1112,7 @@ class KnowTreeStore:
             loaded_courses: dict[str, Course] = {}
             course_alias_map: dict[str, str] = {}
             new_other_inits: dict[str, ChangelogEntry] = {}
+            source_session: SourceStageSession | None = None
 
             for event in events:
                 resolved_signal = Signal(event["signal"])
@@ -1109,6 +1149,13 @@ class KnowTreeStore:
                 note = event.get("note")
                 learned = event.get("learned")
                 context = event.get("context")
+                refs: list[SourceRef] = []
+                raw_sources = event.get("sources")
+                if raw_sources is not None:
+                    refs, source_session = self.source_archive.stage(
+                        raw_sources, timestamp=ts_str, resolved_path="", session=source_session
+                    )
+                source_event_index = len(source_session.refs_by_event) - 1 if raw_sources else None
                 outcome = self._mutate_course_in_memory(
                     course,
                     segments=segments,
@@ -1116,7 +1163,7 @@ class KnowTreeStore:
                     allow_new_module=allow_new,
                     today_str=today_str,
                     ts_str=ts_str,
-                    apply_fn=lambda leaf, is_new, _sig=resolved_signal, _course=course, _td=today_date, _ts=ts_str, _note=note, _learned=learned, _context=context: apply_signal(
+                    apply_fn=lambda leaf, is_new, _sig=resolved_signal, _course=course, _td=today_date, _ts=ts_str, _note=note, _learned=learned, _context=context, _sources=refs: apply_signal(
                         leaf,
                         _sig,
                         _course.ceiling_mode,
@@ -1126,10 +1173,17 @@ class KnowTreeStore:
                         note=_note,
                         learned=_learned,
                         context=_context,
+                        sources=_sources,
                         ),
                 )
+                if source_session is not None and source_event_index is not None:
+                    SourceArchive.bind_event_path(source_session, source_event_index, outcome.resolved_path)
                 outcomes.append(outcome)
 
+            if source_session is not None and (
+                source_session.staged_files or source_session.urls or source_session.index_dirty
+            ):
+                self.source_archive.commit(source_session)
             if new_other_inits:
                 last_init_ts = list(new_other_inits.values())[-1].timestamp
                 self._prepare_config_for_course_write(last_init_ts)

@@ -10,7 +10,9 @@ from datetime import date, datetime
 from enum import StrEnum
 import json
 import re
+from pathlib import PurePosixPath
 from typing import Any, Sequence
+from urllib.parse import urlsplit
 
 SCHEMA_VERSION: str = "1.0"
 
@@ -90,6 +92,11 @@ class Signal(StrEnum):
     UNFAMILIAR = "unfamiliar"
     EXPOSED = "exposed"
     APPLIED = "applied"
+
+
+class SourceKind(StrEnum):
+    FILE = "file"
+    URL = "url"
 
 
 class ChangeSource(StrEnum):
@@ -186,10 +193,56 @@ def _require_non_empty_str(value: str, field_name: str) -> str:
 
 
 @dataclass(frozen=True)
+class SourceRef:
+    kind: SourceKind
+    label: str
+    ref: str
+    sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", SourceKind(self.kind))
+        for field_name in ("label", "ref"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field_name} must be a non-empty string")
+            object.__setattr__(self, field_name, value.strip())
+        if self.kind == SourceKind.FILE:
+            if "\\" in self.ref:
+                raise ValueError("file source ref must use POSIX separators")
+            path = PurePosixPath(self.ref)
+            if path.is_absolute() or any(part in {"", ".", ".."} for part in self.ref.split("/")):
+                raise ValueError("file source ref must be a safe POSIX relative path")
+            if self.sha256 is not None and (
+                not isinstance(self.sha256, str)
+                or not re.fullmatch(r"[0-9a-fA-F]{12,64}", self.sha256)
+            ):
+                raise ValueError("file source sha256 must be 12..64 hexadecimal characters")
+        else:
+            parsed = urlsplit(self.ref)
+            if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+                raise ValueError("URL source must use http or https and include a host")
+            if any(ord(char) < 32 for char in self.ref):
+                raise ValueError("URL source cannot contain control characters")
+            if self.sha256 is not None:
+                raise ValueError("URL source cannot have sha256")
+
+    def to_dict(self) -> dict[str, Any]:
+        data = {"kind": self.kind.value, "label": self.label, "ref": self.ref}
+        if self.sha256 is not None:
+            data["sha256"] = self.sha256
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SourceRef:
+        return cls(kind=data["kind"], label=data["label"], ref=data["ref"], sha256=data.get("sha256"))
+
+
+@dataclass(frozen=True)
 class LearningEntry:
     at: str
     content: str | None = None
     context: str | None = None
+    sources: tuple[SourceRef, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.at, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", self.at):
@@ -205,15 +258,28 @@ class LearningEntry:
             if isinstance(value, str):
                 cleaned = value.strip() or None
                 object.__setattr__(self, field_name, cleaned)
-        if self.content is None and self.context is None:
-            raise ValueError("content and context cannot both be empty")
+        if not isinstance(self.sources, Sequence) or isinstance(self.sources, (str, bytes)):
+            raise TypeError("sources must be a sequence of SourceRef values")
+        unique: list[SourceRef] = []
+        seen: set[tuple[SourceKind, str]] = set()
+        for source in self.sources:
+            item = source if isinstance(source, SourceRef) else SourceRef.from_dict(source)
+            key = (item.kind, item.ref)
+            if key not in seen:
+                seen.add(key)
+                unique.append(item)
+        object.__setattr__(self, "sources", tuple(unique))
+        if self.content is None and self.context is None and not self.sources:
+            raise ValueError("content, context, and sources cannot all be empty")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"at": self.at, "content": self.content, "context": self.context}
+        return {"at": self.at, "content": self.content, "context": self.context,
+                "sources": [source.to_dict() for source in self.sources]}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> LearningEntry:
-        return cls(at=data["at"], content=data.get("content"), context=data.get("context"))
+        return cls(at=data["at"], content=data.get("content"), context=data.get("context"),
+                   sources=data.get("sources", ()))
 
 
 @dataclass
@@ -253,6 +319,13 @@ class KnowTreeConfig:
     schema_version: str = SCHEMA_VERSION
     created_at: str = ""
     updated_at: str = ""
+    source_dir: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.source_dir is not None:
+            if not isinstance(self.source_dir, str):
+                raise TypeError("source_dir must be a string or None")
+            self.source_dir = self.source_dir.strip() or None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -260,6 +333,7 @@ class KnowTreeConfig:
             "user": self.user.to_dict(),
             "created_at": self.created_at,
             "updated_at": self.updated_at,
+            "source_dir": self.source_dir,
         }
 
     @classmethod
@@ -269,6 +343,7 @@ class KnowTreeConfig:
             user=UserProfile.from_dict(data["user"]),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
+            source_dir=data.get("source_dir"),
         )
 
 
@@ -536,6 +611,7 @@ class ChangelogEntry:
     created_paths: list[str] = field(default_factory=list)
     learned: str | None = None
     context: str | None = None
+    sources: list[SourceRef] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         for field_name in ("timestamp", "date", "course_id", "discipline", "requested_path", "resolved_path"):
@@ -566,6 +642,9 @@ class ChangelogEntry:
                 raise TypeError(f"{field_name} must be a string or None")
             if isinstance(value, str):
                 setattr(self, field_name, value.strip() or None)
+        if not isinstance(self.sources, list):
+            raise TypeError("sources must be a list")
+        self.sources = [s if isinstance(s, SourceRef) else SourceRef.from_dict(s) for s in self.sources]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -593,6 +672,7 @@ class ChangelogEntry:
             "created_paths": list(self.created_paths),
             "learned": self.learned,
             "context": self.context,
+            "sources": [source.to_dict() for source in self.sources],
         }
 
     @classmethod
@@ -621,6 +701,7 @@ class ChangelogEntry:
             created_paths=list(data.get("created_paths", [])),
             learned=data.get("learned"),
             context=data.get("context"),
+            sources=[SourceRef.from_dict(s) for s in data.get("sources", [])],
         )
 
     def to_json_line(self) -> str:
@@ -649,3 +730,4 @@ class TransitionResult:
     note: str | None = None
     learned: str | None = None
     context: str | None = None
+    sources: list[SourceRef] = field(default_factory=list)

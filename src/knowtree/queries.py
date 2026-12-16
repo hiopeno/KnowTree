@@ -35,7 +35,7 @@ class SearchHit:
     ceiling_mode: str
     misconceptions: list[str]
     learned_entries: list[dict[str, Any]]
-    matched_in: Literal["name", "id", "misconception", "learned", "context"]
+    matched_in: Literal["name", "id", "misconception", "learned", "context", "source"]
     match_count: int = 1
 
     def to_dict(self) -> dict[str, Any]:
@@ -84,7 +84,9 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
                 fields = [("name", node.name), ("id", node.id),
                           *(('misconception', item) for item in node.misconceptions),
                           *(('learned', entry.content) for entry in node.learned_entries if entry.content),
-                          *(('context', entry.context) for entry in node.learned_entries if entry.context)]
+                          *(('context', entry.context) for entry in node.learned_entries if entry.context),
+                          *(('source', source.label) for entry in node.learned_entries for source in entry.sources),
+                          *(('source', source.ref) for entry in node.learned_entries for source in entry.sources)]
                 record(course, path, node.id, node.name, "leaf", node.mastery,
                        node.ceiling, list(node.misconceptions), learned_entries, fields)
             else:

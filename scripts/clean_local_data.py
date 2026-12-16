@@ -39,6 +39,7 @@ KNOWN_DATA_FILES: tuple[str, ...] = (
 KNOWN_DATA_DIRS: tuple[str, ...] = (
     "courses",
     "curriculum",
+    "chat_file_source",
 )
 
 MODE_ALL = "all"
@@ -55,6 +56,7 @@ def collect_targets(
     home_data_dir: Path | None,
     workspace_root: Path | None,
     keep_config: bool = False,
+    source_dirs: Sequence[Path] = (),
 ) -> list[Path]:
     """收集 `all` 模式下所有待清理的 KnowTree 已知文件与子目录（去重并排序）。"""
     targets: list[Path] = []
@@ -97,6 +99,12 @@ def collect_targets(
         ws_dashboard = workspace_root / "dashboard.html"
         if ws_dashboard.exists():
             _add(ws_dashboard)
+
+    for source_dir in source_dirs:
+        if source_dir.exists():
+            if _is_unsafe_root(source_dir):
+                raise ValueError(f"拒绝清理危险归档目录：{source_dir}")
+            _add(source_dir)
 
     targets.sort(key=lambda p: str(p))
     return targets
@@ -162,6 +170,7 @@ def collect_interaction_scope(
 def _print_interaction_preview(
     previews: Sequence[dict[str, Any]],
     dashboards: Sequence[Path],
+    source_dirs: Sequence[Path],
     output_fn: Callable[[str], None],
 ) -> None:
     output_fn(
@@ -216,6 +225,11 @@ def _print_interaction_preview(
         output_fn("\n待清理的旧可视化看板（避免展示过期交互痕迹）：")
         for board in dashboards:
             output_fn(f"  - [旧看板] {board}")
+    if source_dirs:
+        output_fn("\n待清理的对话来源归档：")
+        for source_dir in source_dirs:
+            count = sum(1 for p in source_dir.rglob("*") if p.is_file())
+            output_fn(f"  - [归档目录，{count} 个文件] {source_dir}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -225,6 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     scope.add_argument("--workspace-only", action="store_true")
     scope.add_argument("--home-only", action="store_true")
     parser.add_argument("--data-dir", help="Override the global KnowTree data directory")
+    parser.add_argument("--source-dir", help="Override the conversation source archive directory")
     parser.add_argument("--keep-config", action="store_true", help="Keep config.json in all mode")
     parser.add_argument("--dry-run", action="store_true", help="Preview without changing files")
     parser.add_argument("-y", "--yes", action="store_true", help="Skip confirmation")
@@ -307,6 +322,7 @@ def _run_interactions_clean(
     *,
     home_dir: Path | None,
     ws_root: Path | None,
+    source_dirs: Sequence[Path],
     workspace_root: Path,
     dry_run: bool,
     yes: bool,
@@ -326,12 +342,19 @@ def _run_interactions_clean(
         reset_interactions(KnowTreeStore(d), spec_dirs=spec_dirs, dry_run=True)
         for d in data_dirs
     ]
-    has_changes = any(r["changed"] for r in previews) or bool(stale_dashboards)
+    active_source_dirs = sorted(
+        {p.resolve() for p in source_dirs if p.exists() and p.is_dir() and any(p.iterdir())},
+        key=str,
+    )
+    for source_dir in active_source_dirs:
+        if _is_unsafe_root(source_dir):
+            raise ValueError(f"拒绝清理危险归档目录：{source_dir}")
+    has_changes = any(r["changed"] for r in previews) or bool(stale_dashboards) or bool(active_source_dirs)
     if not has_changes:
         output_fn("未发现需要清理的交互痕迹或记录（初始化知识图已处于干净状态）。")
         return 0
 
-    _print_interaction_preview(previews, stale_dashboards, output_fn)
+    _print_interaction_preview(previews, stale_dashboards, active_source_dirs, output_fn)
 
     if dry_run:
         output_fn("\n[dry-run] 仅预览模式，未修改或删除任何文件。")
@@ -359,6 +382,7 @@ def _run_interactions_clean(
         removed_changelog_total += int(result["changelog_removed"])
 
     removed_dashboards = remove_targets(stale_dashboards)
+    removed_sources = remove_targets(active_source_dirs)
     parts: list[str] = []
     if reset_courses_total:
         parts.append(f"重置 {reset_courses_total} 门课程")
@@ -368,6 +392,8 @@ def _run_interactions_clean(
         parts.append(f"移除 {removed_changelog_total} 条交互日志")
     if removed_dashboards:
         parts.append(f"清理 {len(removed_dashboards)} 个旧看板")
+    if removed_sources:
+        parts.append(f"清理 {len(removed_sources)} 个对话来源归档")
     summary = "、".join(parts) if parts else "无改动"
     output_fn(
         f"\n交互痕迹清理完成：{summary}（已保留初始化知识图、大纲归档与用户配置）。"
@@ -389,11 +415,23 @@ def main(
         None if args.workspace_only else resolve_data_dir(args.data_dir).resolve()
     )
     ws_root: Path | None = None if args.home_only else workspace_root
+    source_dirs: list[Path] = []
+    if not args.workspace_only:
+        if args.source_dir:
+            source_dirs.append(Path(args.source_dir).expanduser().resolve())
+        else:
+            try:
+                source_dirs.append(KnowTreeStore(home_dir).source_dir)
+            except (OSError, ValueError, KeyError, TypeError):
+                source_dirs.append(home_dir / "chat_file_source")
+    if ws_root is not None:
+        source_dirs.append(workspace_root / "data" / "chat_file_source")
 
     targets = collect_targets(
         home_data_dir=home_dir,
         workspace_root=ws_root,
         keep_config=args.keep_config,
+        source_dirs=source_dirs,
     )
     mode = _resolve_mode(
         args,
@@ -410,6 +448,7 @@ def main(
         return _run_interactions_clean(
             home_dir=home_dir,
             ws_root=ws_root,
+            source_dirs=source_dirs,
             workspace_root=workspace_root,
             dry_run=args.dry_run,
             yes=args.yes,

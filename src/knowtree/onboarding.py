@@ -68,10 +68,11 @@ from knowtree.templates import (
     list_builtin_templates,
     validate_and_build_course_spec,
 )
-from knowtree.utils import normalize_key, slugify_id, split_csv_tokens
+from knowtree.utils import normalize_key, resolve_date_and_timestamp, slugify_id, split_csv_tokens
 from knowtree.viz import export_dashboard
 
 DEFAULT_CURRICULUM_DIR = DEFAULT_REPO_ROOT / "data" / "curriculum"
+DEFAULT_SOURCE_DIR = DEFAULT_REPO_ROOT / "data" / "chat_file_source"
 
 # ---------------------------------------------------------------------------
 # 课程计划收集（交互 / 非交互 / 配置文件）
@@ -910,6 +911,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"联网检索生成的结构化课程大纲归档目录（默认：{DEFAULT_CURRICULUM_DIR}）",
     )
     parser.add_argument(
+        "--source-dir",
+        default=None,
+        help=f"对话附件归档目录（默认：{DEFAULT_SOURCE_DIR.resolve()}）",
+    )
+    parser.add_argument(
         "--skip-data", action="store_true",
         help="跳过用户信息与知识树初始化；仍按客户端目标挂载 Skills 并注册 MCP",
     )
@@ -1088,8 +1094,14 @@ def run_onboarding(argv: Sequence[str] | None = None, *,
         except ValueError as exc:
             output_fn(f"参数错误：{exc}")
             return 1
-    store = KnowTreeStore(data_dir)
+    source_dir = Path(args.source_dir).expanduser().resolve() if args.source_dir else DEFAULT_SOURCE_DIR.resolve()
+    store = KnowTreeStore(data_dir, source_dir=source_dir)
     initialized = store.is_initialized()
+    if initialized and not args.source_dir:
+        configured_source_dir = store.load_config().source_dir
+        if configured_source_dir:
+            source_dir = Path(configured_source_dir).expanduser().resolve()
+            store = KnowTreeStore(data_dir, source_dir=source_dir)
     try:
         if initialized and not args.force_data:
             user = store.load_config().user
@@ -1131,8 +1143,15 @@ def run_onboarding(argv: Sequence[str] | None = None, *,
     if args.dry_run:
         output_fn(f"[dry-run] 将处理 {len(entries)} 门课程；数据目录：{data_dir}")
         return 0
+    if initialized and not args.force_data:
+        config = store.load_config()
+        if config.source_dir is None or args.source_dir:
+            config.source_dir = str(source_dir)
+            _, _, config.updated_at = resolve_date_and_timestamp(args.date, None)
+            store.save_config(config)
     if not initialized or args.force_data:
-        store.initialize_cold_start(user, [], force=args.force_data, today=args.date)
+        store.initialize_cold_start(user, [], force=args.force_data, today=args.date,
+                                    source_dir=source_dir)
     try:
         courses = _execute_imports(entries, store=store, user=user, args=args,
                                    runner=runner, output_fn=output_fn)

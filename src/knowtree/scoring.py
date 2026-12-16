@@ -26,6 +26,7 @@ from knowtree.models import (
     INITIAL_RATING_TIER_MAP,
     INITIAL_RATING_VALUES,
     LearningEntry,
+    SourceRef,
     KnowledgeNode,
     LeafNode,
     MASTERY_TIER_LABELS,
@@ -153,8 +154,13 @@ def _append_unique_text(items: list[str], text: str | None) -> list[str]:
 
 def _append_learning_entry(entries: list[LearningEntry], entry: LearningEntry) -> list[LearningEntry]:
     key = (entry.content, entry.context)
-    if any((existing.content, existing.context) == key for existing in entries):
-        return entries
+    for index, existing in enumerate(entries):
+        if (existing.content, existing.context) == key:
+            sources = list(existing.sources)
+            seen = {(source.kind, source.ref) for source in sources}
+            sources.extend(source for source in entry.sources if (source.kind, source.ref) not in seen)
+            merged = LearningEntry(existing.at, existing.content, existing.context, tuple(sources))
+            return [*entries[:index], merged, *entries[index + 1:]]
     return [*entries, entry]
 
 
@@ -190,6 +196,7 @@ def apply_signal(
     note: str | None = None,
     learned: str | None = None,
     context: str | None = None,
+    sources: Sequence[SourceRef] = (),
     cooldown_days: Sequence[int] = EBBINGHAUS_COOLDOWN_DAYS,
 ) -> TransitionResult:
     """Apply a deterministic cognitive signal to `node` in-place."""
@@ -199,6 +206,7 @@ def apply_signal(
     cleaned_note = _clean_optional_text(note, "note")
     cleaned_learned = _clean_optional_text(learned, "learned")
     cleaned_context = _clean_optional_text(context, "context")
+    resolved_sources = tuple(source if isinstance(source, SourceRef) else SourceRef.from_dict(source) for source in sources)
 
     base = node.mastery
     ceiling_before = node.ceiling
@@ -290,11 +298,12 @@ def apply_signal(
     node.ceiling = new_ceiling
     node.last_applied_date = new_last_applied
     node.last_seen_at = timestamp_str
-    if cleaned_learned is not None or cleaned_context is not None:
+    if cleaned_learned is not None or cleaned_context is not None or resolved_sources:
         entry = LearningEntry(
             at=format_timestamp_minute(timestamp_str, today_str),
             content=cleaned_learned,
             context=cleaned_context,
+            sources=resolved_sources,
         )
         node.learned_entries = _append_learning_entry(node.learned_entries, entry)
     if created_node:
@@ -319,6 +328,7 @@ def apply_signal(
         note=cleaned_note,
         learned=cleaned_learned,
         context=cleaned_context,
+        sources=list(resolved_sources),
     )
 
 

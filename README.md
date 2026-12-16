@@ -14,7 +14,7 @@ AI 时代个人动态知识树与伴随式学习工具（Python 3.11+，纯文�
 
 > **内置精简默认课程**：冷启动默认包含 **`线性代数`**（10 模块 / 60 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，17 模块 / 109 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 98 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 23 模块 / 138 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/curriculum/` 并经 `knowtree import-course` 导入。
 
-课程 JSON 的叶节点使用 `misconceptions` 保存历史误区，并用 `learned_entries` 保存带分钟时间、学习内容与背景标签的记录；变更日志另行保存每次更新的 `learned` 与 `context`。旧叶子备注字段不再读取。
+课程 JSON 的叶节点使用 `misconceptions` 保存历史误区，并用 `learned_entries` 保存带分钟时间、学习内容、背景与 `SourceRef` 来源的记录。对话附件集中归档在 `data/chat_file_source/`，按月保存并跨月按 SHA-256 去重；`index.json` 管理文件与 URL 索引，`links.md` 幂等记录相关网址。变更日志也保存本次更新的 `learned`、`context` 与 `sources`。所有归档均本地离线完成，不抓取 URL 内容。
 
 ## 1. 安装 CLI
 
@@ -101,7 +101,7 @@ knowtree summary --json                                                # 首轮�
 knowtree get "CMU 11-768/长上下文与上下文管理（Context Management）" "Learn Claude Code/s08 Context Compact：四步上下文压缩管线" --json  # 语义路由后一次批量拉取多课 L4 节点
 knowtree get "CS336" --json                                            # 单课程 L3 模块目录（加 --full 展开全树）
 knowtree search "上下文压缩" "compaction" "context compact" --json     # 多关键词 OR 辅助反查（术语/历史 notes 兜底）
-knowtree update --path "..." --signal applied --learned "..." --context "..." --json # 可选记录新学内容与背景
+knowtree update --path "..." --signal applied --learned "..." --context "..." --source paper.pdf --source https://example.org/paper --json # 可选归档来源
 knowtree set --path "..." --value 60 --json                            # 人工纠偏
 knowtree import-course --builtin cs336_llm_scratch --rating 0        # 离线导入内置课程
 knowtree import-course --spec data/curriculum/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲

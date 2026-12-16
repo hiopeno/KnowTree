@@ -87,7 +87,8 @@ KnowTree/
     "focus_topics": ["CS336", "Learn Claude Code", "CMU 11-768"]
   },
   "created_at": "2026-12-12T10:00:00+08:00",
-  "updated_at": "2026-12-12T20:00:00+08:00"
+  "updated_at": "2026-12-12T20:00:00+08:00",
+  "source_dir": "/path/to/KnowTree/data/chat_file_source"
 }
 ```
 
@@ -123,7 +124,17 @@ KnowTree/
               "last_seen_at": "2026-12-12T20:00:00+08:00",
               "evidence_count": 1,
               "misconceptions": [],
-              "learned_entries": []
+              "learned_entries": [
+                {
+                  "at": "2026-12-16 19:50",
+                  "content": "跨轮复用对话附件作为知识依据",
+                  "context": "论文第 1 节导读",
+                  "sources": [
+                    {"kind": "file", "label": "paper.pdf", "ref": "2026-12/paper.pdf", "sha256": "a1b2c3d4e5f6"},
+                    {"kind": "url", "label": "arXiv paper", "ref": "https://arxiv.org/abs/2609.3725"}
+                  ]
+                }
+              ]
             }
           ]
         }
@@ -134,7 +145,9 @@ KnowTree/
 ```
 
 ### 2.4 `changelog.jsonl` Schema
-每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`learned`、`context`、`course_mastery_after`。`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
+每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`learned`、`context`、`sources`、`course_mastery_after`。`sources` 是本次关联文件/URL 的 `SourceRef` 列表；`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
+
+对话来源集中归档在 `data/chat_file_source/`：附件按月保存并以 SHA-256 去重，`index.json` 作为资产索引，`links.md` 幂等列出关联 URL。`KnowTreeConfig.source_dir` 可覆盖归档根目录。
 
 ---
 

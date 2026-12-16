@@ -22,6 +22,7 @@ from knowtree.models import (
     Signal,
     UpdateStatus,
 )
+from knowtree.sources import normalize_source_inputs
 from knowtree.review import build_store_review_report
 from knowtree.scoring import (
     collect_leaves,
@@ -170,6 +171,8 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
                 lines.append(f"{prefix}      新学内容：{entry['content']}")
             if entry.get("context"):
                 lines.append(f"{prefix}      背景：{entry['context']}")
+            for source in entry.get("sources", []):
+                lines.append(f"{prefix}      来源：{source['label']} ({source['ref']})")
     return lines
 
 
@@ -222,6 +225,8 @@ def _cmd_search(
                 parts.append(f"新学内容：{latest['content']}")
             if latest.get("context"):
                 parts.append(f"背景：{latest['context']}")
+            if latest.get("sources"):
+                parts.append("来源：" + "、".join(source["label"] for source in latest["sources"]))
             if parts:
                 note_hint = " | " + "；".join(parts)
         lines.append(
@@ -274,6 +279,8 @@ def _load_batch_events(raw_batch: str) -> list[dict[str, Any]]:
             for field in ("note", "learned", "context"):
                 if item.get(field) is not None and not isinstance(item[field], str):
                     raise TypeError(f"{field} must be a string")
+            if "sources" in item:
+                item["sources"] = normalize_source_inputs(item["sources"])
         return parsed
     raise ValueError("--batch-json must decode to a JSON array or object")
 
@@ -309,6 +316,7 @@ def _cmd_update(
                 note=args.note,
                 learned=args.learned,
                 context=args.context,
+                sources=normalize_source_inputs([{"ref": ref} for ref in (args.source or [])]),
                 non_leaf_policy=NonLeafPolicy(args.non_leaf_policy),
                 allow_new_module=args.allow_new_module,
                 today=args.date,
@@ -484,9 +492,11 @@ def _cmd_history(
             time = format_timestamp_minute(entry.get("timestamp"), entry.get("date", ""))
             learned = f" 新学内容：{entry['learned']}" if entry.get("learned") else ""
             context = f" 背景：{entry['context']}" if entry.get("context") else ""
+            sources = entry.get("sources", [])
+            source_text = " 来源：" + "、".join(source["label"] for source in sources) if sources else ""
             lines.append(
                 f"  - {time} {entry.get('resolved_path')}: {entry.get('before')} → {entry.get('after')} "
-                f"({status_tag}){redir}{learned}{context}{note}"
+                f"({status_tag}){redir}{learned}{context}{source_text}{note}"
             )
     output_fn("\n".join(lines))
     return 0
@@ -571,6 +581,7 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--note")
     update.add_argument("--learned")
     update.add_argument("--context")
+    update.add_argument("--source", action="append", help="本地文件路径或 http(s) URL，可重复")
     update.add_argument("--batch-json")
     update.add_argument("--non-leaf-policy", choices=[p.value for p in NonLeafPolicy], default="fallback")
     update.add_argument("--allow-new-module", action="store_true")

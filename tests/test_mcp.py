@@ -46,6 +46,12 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     tools = dispatch(store, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]
     assert len(tools) == 7
     assert all(tool["annotations"]["openWorldHint"] is False for tool in tools)
+    update_tool = next(tool for tool in tools if tool["name"] == "knowtree_update")
+    for category in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济"):
+        assert category in update_tool["description"]
+    from knowtree.models import SourceKind
+    source_schema = update_tool["inputSchema"]["properties"]["events"]["items"]["properties"]["sources"]
+    assert source_schema["items"]["properties"]["kind"]["enum"] == [kind.value for kind in SourceKind]
 
 
 def test_mcp_single_schema_batch_get_and_validation(tmp_path: Path) -> None:
@@ -142,6 +148,32 @@ def test_mcp_update_persists_learning_fields_and_rejects_bad_text(tmp_path: Path
         invalid = _tool_result(store, {"name": "knowtree_update", "arguments": {
             "events": [{"path": "课程甲/运行时/REPL", "signal": "applied", field: 7}],
         }})
+        assert invalid["isError"]
+        assert _content_payload(invalid)["error"]["code"] == "ERR_INVALID_ARGUMENT"
+
+
+def test_mcp_sources_schema_archiving_search_and_invalid_input(tmp_path: Path) -> None:
+    from knowtree.mcp_server import TOOLS, _tool_result, call_tool
+
+    store = _store(tmp_path / "data")
+    source = tmp_path / "附件.pdf"
+    source.write_bytes(b"attachment")
+    update_tool = next(tool for tool in TOOLS if tool["name"] == "knowtree_update")
+    source_schema = update_tool["inputSchema"]["properties"]["events"]["items"]["properties"]["sources"]
+    assert source_schema["type"] == "array"
+    assert source_schema["items"]["additionalProperties"] is False
+
+    result = call_tool(store, "knowtree_update", {"events": [{
+        "path": "课程甲/运行时/REPL", "signal": "applied",
+        "sources": [{"ref": str(source)}, {"ref": "https://example.org/repl"}],
+    }], "date": "2026-12-16"})
+    assert [item["kind"] for item in result["updates"][0]["sources"]] == ["file", "url"]
+    assert store.source_dir.joinpath(result["updates"][0]["sources"][0]["ref"]).is_file()
+    assert store.source_dir.joinpath("links.md").is_file()
+    for bad_source in ("javascript:alert(1)", str(tmp_path / "missing.pdf")):
+        invalid = _tool_result(store, {"name": "knowtree_update", "arguments": {"events": [{
+            "path": "课程甲/运行时/REPL", "signal": "applied", "sources": [{"ref": bad_source}],
+        }]}})
         assert invalid["isError"]
         assert _content_payload(invalid)["error"]["code"] == "ERR_INVALID_ARGUMENT"
 
