@@ -40,6 +40,7 @@ KNOWN_DATA_DIRS: tuple[str, ...] = (
     "trees",
     "specs",
     "chat_file_source",
+    "briefings",
 )
 
 MODE_ALL = "all"
@@ -84,7 +85,12 @@ def collect_targets(
         for dname in KNOWN_DATA_DIRS:
             candidate = data_dir / dname
             if candidate.exists():
-                _add(candidate)
+                if keep_config and dname == "briefings" and candidate.is_dir():
+                    for child in candidate.iterdir():
+                        if child.name != "feeds.json":
+                            _add(child)
+                else:
+                    _add(candidate)
 
         # 同时清理残留的原子写入临时文件（*.tmp）
         for tmp_file in data_dir.glob("*.tmp"):

@@ -445,6 +445,10 @@ class KnowTreeStore:
         return self.data_dir / "trees"
 
     @property
+    def briefings_dir(self) -> Path:
+        return self.data_dir / "briefings"
+
+    @property
     def changelog_path(self) -> Path:
         return self.data_dir / "changelog.jsonl"
 

@@ -1,0 +1,461 @@
+"""RSS/Atom briefing inbox, isolated from knowledge trees and learning history."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from email.utils import parsedate_to_datetime
+import hashlib
+from html import unescape
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+from typing import Any, Callable
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit, urlunsplit
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
+import xml.etree.ElementTree as ET
+
+from knowtree.storage import atomic_write_json
+
+
+def _text(value: Any, name: str, *, required: bool = False) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    result = value.strip()
+    if required and not result:
+        raise ValueError(f"{name} cannot be empty")
+    return result
+
+
+def _integer(value: Any, name: str, *, minimum: int = 0) -> int:
+    if type(value) is not int or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return value
+
+
+def _strings(value: Any, name: str) -> list[str]:
+    if not isinstance(value, list):
+        raise TypeError(f"{name} must be a list of strings")
+    return [_text(item, name) for item in value]
+
+
+def _object(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise TypeError("expected a JSON object")
+    _no_floats(value)
+    return value
+
+
+def _no_floats(value: Any) -> None:
+    if isinstance(value, float):
+        raise ValueError("briefings cannot contain floating-point values")
+    if isinstance(value, dict):
+        for item in value.values():
+            _no_floats(item)
+    elif isinstance(value, list):
+        for item in value:
+            _no_floats(item)
+
+
+def sanitize_http_url(url: str) -> str:
+    if not isinstance(url, str):
+        return ""
+    value = url.strip()
+    if any(ord(c) < 32 or c.isspace() for c in value):
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+            return ""
+        return urlunsplit((parsed.scheme.lower(), parsed.netloc, parsed.path, parsed.query, parsed.fragment))
+    except ValueError:
+        return ""
+
+
+@dataclass
+class FeedConfig:
+    id: str
+    name: str
+    channel: str
+    url: str
+    enabled: bool = True
+    limit: int = 10
+    tags: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        for key in ("id", "name", "channel", "url"):
+            setattr(self, key, _text(getattr(self, key), key, required=True))
+        self.url = sanitize_http_url(self.url)
+        if not self.url:
+            raise ValueError("feed URL must use http(s) with a host")
+        if not isinstance(self.enabled, bool):
+            raise TypeError("enabled must be a bool")
+        _integer(self.limit, "limit", minimum=1)
+        self.tags = _strings(self.tags, "tags")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> FeedConfig:
+        return cls(**_object(data))
+
+
+@dataclass
+class FeedFetchStatus:
+    feed_id: str
+    feed_name: str
+    channel: str
+    ok: bool
+    fetched_count: int = 0
+    new_count: int = 0
+    error: str = ""
+
+    def __post_init__(self) -> None:
+        for key in ("feed_id", "feed_name", "channel"):
+            setattr(self, key, _text(getattr(self, key), key, required=True))
+        if not isinstance(self.ok, bool):
+            raise TypeError("ok must be a bool")
+        _integer(self.fetched_count, "fetched_count")
+        _integer(self.new_count, "new_count")
+        self.error = _text(self.error, "error")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> FeedFetchStatus:
+        return cls(**_object(data))
+
+
+@dataclass
+class BriefingItem:
+    id: str
+    feed_id: str
+    feed_name: str
+    channel: str
+    title: str
+    url: str = ""
+    author: str = ""
+    published_at: str = ""
+    summary: str = ""
+    takeaway: str = ""
+    tags: list[str] = field(default_factory=list)
+    related_modules: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        for key in ("id", "feed_id", "feed_name", "channel", "title"):
+            setattr(self, key, _text(getattr(self, key), key, required=True))
+        for key in ("url", "author", "published_at", "summary", "takeaway"):
+            setattr(self, key, _text(getattr(self, key), key))
+        self.url = sanitize_http_url(self.url)
+        self.tags = _strings(self.tags, "tags")
+        self.related_modules = _strings(self.related_modules, "related_modules")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BriefingItem:
+        return cls(**_object(data))
+
+
+@dataclass
+class BriefingReport:
+    date: str
+    generated_at: str
+    mode: str = "raw"
+    overview: str = ""
+    sources_status: list[FeedFetchStatus] = field(default_factory=list)
+    items: list[BriefingItem] = field(default_factory=list)
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        self.date = _date(self.date)
+        self.generated_at = _text(self.generated_at, "generated_at", required=True)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", self.generated_at):
+            raise ValueError("generated_at must be YYYY-MM-DD HH:MM")
+        datetime.strptime(self.generated_at, "%Y-%m-%d %H:%M")
+        if self.mode not in {"raw", "curated"}:
+            raise ValueError("mode must be raw or curated")
+        self.overview = _text(self.overview, "overview")
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise ValueError("schema_version must be 1")
+        if not isinstance(self.items, list) or not isinstance(self.sources_status, list):
+            raise TypeError("items and sources_status must be arrays")
+        self.items = [item if isinstance(item, BriefingItem) else BriefingItem.from_dict(item) for item in self.items]
+        self.sources_status = [s if isinstance(s, FeedFetchStatus) else FeedFetchStatus.from_dict(s) for s in self.sources_status]
+        self.items = list({item.id: item for item in self.items}.values())
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BriefingReport:
+        return cls(**_object(data))
+
+
+def _date(value: str) -> str:
+    value = _text(value, "date", required=True)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValueError("date must be YYYY-MM-DD")
+    date.fromisoformat(value)
+    return value
+
+
+DEFAULT_FEEDS = (
+    FeedConfig("arxiv-agent-context-compression", "arXiv · Agent 上下文压缩", "arxiv",
+               'http://localhost:1200/arxiv/search_query=all:(%22context+compression%22+OR+%22context+management%22+OR+%22memory+compression%22)+AND+all:(agent+OR+LLM)&sortBy=submittedDate&sortOrder=descending&max_results=10',
+               tags=["Agent", "上下文压缩"]),
+    FeedConfig("x-elonmusk", "X · @elonmusk", "x", "http://localhost:1200/twitter/user/elonmusk", tags=["X", "elonmusk"]),
+)
+
+
+def fetch_feed_bytes(url: str, *, timeout: int = 15) -> bytes:
+    _integer(timeout, "timeout", minimum=1)
+    url = sanitize_http_url(url)
+    if not url:
+        raise ValueError("feed URL must use http(s)")
+    request = Request(url, headers={"User-Agent": "KnowTree-Briefing/1.0"})
+    if urlsplit(url).hostname in {"localhost", "127.0.0.1", "::1"}:
+        open_url = build_opener(ProxyHandler({})).open
+    else:
+        open_url = urlopen
+    with open_url(request, timeout=timeout) as response:
+        return response.read()
+
+
+class _PlainText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"script", "style"}:
+            self.hidden += 1
+        elif tag in {"br", "p", "li", "div"}:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"script", "style"}:
+            self.hidden = max(0, self.hidden - 1)
+        elif tag in {"p", "li", "div"}:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def clean_html(value: str) -> str:
+    parser = _PlainText()
+    parser.feed(value)
+    parser.close()
+    return " ".join(unescape("".join(parser.parts)).split())
+
+
+def parse_feed_time(value: str) -> str:
+    if not value:
+        return ""
+    for parse in (lambda v: datetime.fromisoformat(v.replace("Z", "+00:00")), parsedate_to_datetime):
+        try:
+            return parse(value).astimezone().strftime("%Y-%m-%d %H:%M")
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return value[:16]
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _child_text(node: ET.Element, *names: str) -> str:
+    for name in names:
+        for child in node:
+            if _local(child.tag) == name:
+                value = "".join(child.itertext()).strip()
+                if value:
+                    return value
+    return ""
+
+
+def _diagnose_error(text: str, feed: FeedConfig | None = None) -> str:
+    lowered = text.lower()
+    if "logged-out visitors no posts" in lowered or (
+        feed is not None and feed.channel == "x"
+        and any(token in lowered for token in ("x.com", "twitter"))
+    ):
+        return "X 路由未登录被拒或受限（可在 RSSHub/.env 填入 TWITTER_AUTH_TOKEN 并重启 RSSHub）"
+    message = clean_html(text)
+    if "Error Message" in message:
+        message = message.split("Error Message", 1)[1].strip(" :：")
+    return "信源返回无效 RSS/Atom 内容：" + message[:180]
+
+
+def parse_feed(data: bytes, feed: FeedConfig) -> list[BriefingItem]:
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise ValueError(_diagnose_error(data.decode("utf-8", errors="replace"), feed)) from exc
+    kind = _local(root.tag)
+    if kind not in {"rss", "feed"}:
+        raise ValueError(_diagnose_error(data.decode("utf-8", errors="replace"), feed))
+    entries = [node for node in root.iter() if _local(node.tag) == ("entry" if kind == "feed" else "item")]
+    result: dict[str, BriefingItem] = {}
+    for entry in entries:
+        title = clean_html(_child_text(entry, "title")) or "无标题"
+        links = [child for child in entry if _local(child.tag) == "link"]
+        if kind == "feed":
+            link = next((node.get("href", "") for node in links if node.get("rel", "alternate") == "alternate"), "")
+            if not link and links:
+                link = links[0].get("href", "")
+        else:
+            link = _child_text(entry, "link")
+        url = sanitize_http_url(link)
+        guid = _child_text(entry, "guid", "id")
+        stable_id = hashlib.sha256((guid or url or f"{feed.id}:{title}").encode()).hexdigest()[:16]
+        summary = clean_html(_child_text(entry, "description", "summary", "encoded", "content"))
+        if len(summary) > 280:
+            summary = summary[:277] + "..."
+        authors = [clean_html("".join(node.itertext())) for node in entry if _local(node.tag) in {"creator", "author"}]
+        tags = list(feed.tags)
+        for child in entry:
+            if _local(child.tag) == "category":
+                tag = child.get("term") or "".join(child.itertext()).strip()
+                if tag and tag not in tags:
+                    tags.append(tag)
+        result[stable_id] = BriefingItem(
+            stable_id, feed.id, feed.name, feed.channel, title, url,
+            ", ".join(authors), parse_feed_time(_child_text(entry, "pubDate", "published", "updated")), summary, tags=tags,
+        )
+        if len(result) >= feed.limit:
+            break
+    return list(result.values())
+
+
+def init_feeds(briefings_dir: Path, *, force: bool = False) -> list[FeedConfig]:
+    path = Path(briefings_dir) / "feeds.json"
+    if force or not path.exists():
+        atomic_write_json(path, {"schema_version": 1, "feeds": [feed.to_dict() for feed in DEFAULT_FEEDS]})
+    return load_feeds(briefings_dir)
+
+
+def load_feeds(briefings_dir: Path) -> list[FeedConfig]:
+    data = _object(json.loads((Path(briefings_dir) / "feeds.json").read_text(encoding="utf-8")))
+    if type(data.get("schema_version")) is not int or data["schema_version"] != 1 or not isinstance(data.get("feeds"), list):
+        raise ValueError("invalid feed configuration")
+    feeds = [FeedConfig.from_dict(raw) for raw in data["feeds"]]
+    if len({feed.id for feed in feeds}) != len(feeds):
+        raise ValueError("duplicate feed IDs")
+    return feeds
+
+
+def load_seen(briefings_dir: Path) -> dict[str, Any]:
+    path = Path(briefings_dir) / "seen.json"
+    if not path.exists():
+        return {"schema_version": 1, "items": {}}
+    data = _object(json.loads(path.read_text(encoding="utf-8")))
+    if type(data.get("schema_version")) is not int or data["schema_version"] != 1 or not isinstance(data.get("items"), dict):
+        raise ValueError("invalid seen index")
+    return data
+
+
+def save_seen(briefings_dir: Path, seen: dict[str, Any]) -> None:
+    _object(seen)
+    if type(seen.get("schema_version")) is not int or seen["schema_version"] != 1 or not isinstance(seen.get("items"), dict):
+        raise ValueError("invalid seen index")
+    atomic_write_json(Path(briefings_dir) / "seen.json", seen)
+
+
+def _register_items(seen: dict[str, Any], report: BriefingReport) -> None:
+    for item in report.items:
+        seen["items"].setdefault(item.id, {
+            "feed_id": item.feed_id, "title": item.title, "url": item.url, "first_seen_date": report.date,
+        })
+
+
+def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bool = False,
+                    include_seen: bool = False, timeout: int = 15, date: str | None = None,
+                    fetch_fn: Callable[..., bytes] | None = None) -> BriefingReport:
+    _integer(timeout, "timeout", minimum=1)
+    day = _date(date or datetime.now().astimezone().strftime("%Y-%m-%d"))
+    feeds = init_feeds(briefings_dir)
+    if feed_id is not None and feed_id not in {feed.id for feed in feeds}:
+        raise ValueError(f"unknown feed: {feed_id}")
+    seen = load_seen(briefings_dir)
+    statuses: list[FeedFetchStatus] = []
+    items: dict[str, BriefingItem] = {}
+    fetch = fetch_fn or fetch_feed_bytes
+    for feed in feeds:
+        if not feed.enabled or (feed_id is not None and feed.id != feed_id):
+            continue
+        try:
+            parsed = parse_feed(fetch(feed.url, timeout=timeout), feed)
+            fresh = [item for item in parsed if item.id not in seen["items"]]
+            statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, True, len(parsed), len(fresh)))
+            for item in parsed if include_seen else fresh:
+                items.setdefault(item.id, item)
+        except (URLError, TimeoutError, OSError, ValueError) as exc:
+            if isinstance(exc, HTTPError):
+                try:
+                    body = exc.read().decode("utf-8", errors="replace")
+                except OSError:
+                    body = ""
+                finally:
+                    exc.close()
+                error = _diagnose_error(body, feed) if body else f"HTTP {exc.code}：{exc.reason}"
+            elif isinstance(exc, (URLError, OSError)):
+                error = f"抓取失败：{exc}；请确认本地 RSSHub 是否已启动 http://localhost:1200"
+            else:
+                error = str(exc)
+            statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, False, error=error))
+    report = BriefingReport(day, datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"), sources_status=statuses, items=list(items.values()))
+    if save:
+        target = Path(briefings_dir) / f"{day}.json"
+        if target.exists():
+            old = BriefingReport.from_dict(json.loads(target.read_text(encoding="utf-8")))
+            statuses_by_feed = {status.feed_id: status for status in old.sources_status}
+            statuses_by_feed.update({status.feed_id: status for status in report.sources_status})
+            report.sources_status = list(statuses_by_feed.values())
+            old_ids = {item.id for item in old.items}
+            new_only = [item for item in report.items if item.id not in old_ids]
+            report.items = [*new_only, *old.items]
+            if old.mode == "curated":
+                report.mode = old.mode
+                report.overview = old.overview
+        atomic_write_json(target, report.to_dict())
+        _register_items(seen, report)
+        save_seen(briefings_dir, seen)
+    return report
+
+
+def save_curated_briefing(briefings_dir: Path, payload: dict[str, Any], *, date: str | None = None) -> BriefingReport:
+    data = dict(_object(payload))
+    data["date"] = _date(date or data.get("date") or datetime.now().astimezone().strftime("%Y-%m-%d"))
+    data["mode"] = "curated"
+    data.setdefault("generated_at", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"))
+    report = BriefingReport.from_dict(data)
+    seen = load_seen(briefings_dir)
+    _register_items(seen, report)
+    atomic_write_json(Path(briefings_dir) / f"{report.date}.json", report.to_dict())
+    save_seen(briefings_dir, seen)
+    return report
+
+
+def load_recent_briefings(briefings_dir: Path, *, limit: int = 30) -> list[dict[str, Any]]:
+    _integer(limit, "limit", minimum=1)
+    reports: list[dict[str, Any]] = []
+    for path in sorted(Path(briefings_dir).glob("????-??-??.json"), reverse=True):
+        try:
+            report = BriefingReport.from_dict(json.loads(path.read_text(encoding="utf-8")))
+            if path.stem != report.date:
+                continue
+            reports.append(report.to_dict())
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+        if len(reports) >= limit:
+            break
+    return reports

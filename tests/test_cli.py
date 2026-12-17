@@ -28,11 +28,11 @@ def make_store(path: Path) -> KnowTreeStore:
     return store
 
 
-def test_cli_exposes_only_nine_refactored_commands() -> None:
+def test_cli_exposes_learning_commands_and_briefing_inbox() -> None:
     parser = build_parser()
     commands = set(parser._subparsers._group_actions[0].choices)
     assert commands == {"summary", "get", "search", "update", "set", "import-course",
-                        "review", "history", "export-viz"}
+                        "review", "history", "export-viz", "briefing"}
 
 
 def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:

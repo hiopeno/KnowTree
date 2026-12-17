@@ -46,6 +46,35 @@ def _populate_knowtree_dir(base: Path) -> None:
     (base / "unrelated_note.txt").write_text("keep me", encoding="utf-8")
 
 
+def test_briefings_clean_preserves_feeds_with_keep_config_and_interactions(tmp_path: Path) -> None:
+    from knowtree.briefings import init_feeds
+    clean = _load_clean_script()
+    workspace = tmp_path / "workspace"
+    data_dir = workspace / "data"
+    inbox = data_dir / "briefings"
+    init_feeds(inbox)
+    (inbox / "seen.json").write_text('{"schema_version":1,"items":{}}', encoding="utf-8")
+    (inbox / "2026-12-17.json").write_text("{}", encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in inbox.iterdir()}
+    out: list[str] = []
+    def no_prompt(_):
+        raise AssertionError("briefings must not count as learning interactions")
+    assert clean.main(["--workspace-only", "--mode", "interactions"], workspace_root=workspace,
+                      input_fn=no_prompt, output_fn=out.append) == 0
+    assert {p.name: p.read_bytes() for p in inbox.iterdir()} == before
+    assert clean.main(["--workspace-only", "--mode", "all", "--keep-config", "--dry-run"],
+                      workspace_root=workspace, output_fn=out.append) == 0
+    assert "2026-12-17.json" in "\n".join(out)
+    assert {p.name: p.read_bytes() for p in inbox.iterdir()} == before
+    assert clean.main(["--workspace-only", "--mode", "all", "--keep-config", "--yes"],
+                      workspace_root=workspace, output_fn=out.append) == 0
+    assert [p.name for p in inbox.iterdir()] == ["feeds.json"]
+    assert inbox.joinpath("feeds.json").read_bytes() == before["feeds.json"]
+    assert clean.main(["--workspace-only", "--mode", "all", "--yes"], workspace_root=workspace,
+                      output_fn=out.append) == 0
+    assert not inbox.exists()
+
+
 def _sample_spec(
     *,
     course_id: str,

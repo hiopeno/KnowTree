@@ -1,7 +1,6 @@
 """Command-line interface (`knowtree`) for KnowTree.
 
-Implements nine CLI subcommands: `summary`, `get`, `search`, `update`, `set`,
-`import-course`, `review`, `history`, and `export-viz`.
+Provides learning commands and the independent `briefing` RSS/Atom inbox.
 All mastery inputs/outputs are strictly `0 ~ 100` integers.
 """
 
@@ -23,6 +22,9 @@ from knowtree.models import (
     UpdateStatus,
 )
 from knowtree.sources import normalize_source_inputs
+from knowtree.briefings import (
+    fetch_briefings, init_feeds, load_recent_briefings, save_curated_briefing,
+)
 from knowtree.review import build_store_review_report
 from knowtree.scoring import (
     collect_leaves,
@@ -544,6 +546,56 @@ def _cmd_export_viz(
 # ---------------------------------------------------------------------------
 
 
+def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
+                  output_fn: Callable[[str], None]) -> int:
+    directory = store.briefings_dir
+    if args.briefing_action == "init":
+        payload = {"ok": True, "feeds": [feed.to_dict() for feed in init_feeds(directory, force=args.force)]}
+    elif args.briefing_action == "list":
+        reports = load_recent_briefings(directory, limit=args.limit)
+        payload = {"ok": True, "count": len(reports), "briefings": [
+            {"date": report["date"], "mode": report["mode"], "item_count": len(report["items"]),
+             "sources_status": report["sources_status"]} for report in reports
+        ]}
+    else:
+        if args.briefing_action == "fetch":
+            if args.export_viz and not args.save:
+                raise ValueError("--export-viz requires --save when fetching")
+            report = fetch_briefings(directory, feed_id=args.feed, save=args.save,
+                                     include_seen=args.include_seen, timeout=args.timeout, date=args.date)
+        else:
+            try:
+                raw = sys.stdin.read() if args.input == "-" else Path(args.input).expanduser().read_text(encoding="utf-8")
+            except OSError as exc:
+                raise ValueError(f"无法读取简报输入：{exc}") from exc
+            report = save_curated_briefing(directory, json.loads(raw), date=args.date)
+        payload = {"ok": True, **report.to_dict()}
+        if args.export_viz:
+            path, _ = export_dashboard(store, args.export_viz, today=args.date)
+            payload["output"] = str(path.resolve())
+    if args.json:
+        output_fn(_dump_json(payload))
+    elif args.briefing_action == "init":
+        output_fn(f"已初始化 {len(payload['feeds'])} 路简报订阅：{directory / 'feeds.json'}")
+    elif args.briefing_action == "list":
+        lines = [f"前沿简报：最近 {payload['count']} 期"]
+        for report in payload["briefings"]:
+            failed = sum(not status["ok"] for status in report["sources_status"])
+            lines.append(f"{report['date']} · {report['mode']} · {report['item_count']} 条 · {failed} 路异常信源")
+        output_fn("\n".join(lines))
+    else:
+        lines = [f"前沿简报 {payload['date']} · {payload['mode']} · {len(payload['items'])} 条"]
+        if payload["overview"]:
+            lines.append(payload["overview"])
+        for status in payload["sources_status"]:
+            lines.append(f"{status['feed_name']}：新增 {status['new_count']} / 抓取 {status['fetched_count']}" if status["ok"]
+                         else f"{status['feed_name']}：{status['error']}")
+        for item in payload["items"]:
+            lines.append(f"- {item['title']} {item['url']}\n  {item['summary']}")
+        output_fn("\n".join(lines))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="knowtree",
@@ -625,6 +677,27 @@ def build_parser() -> argparse.ArgumentParser:
     viz.add_argument("--date")
     viz.add_argument("--open", action="store_true")
     viz.add_argument("--json", action="store_true")
+
+    briefing = add("briefing", "Manage the independent frontier briefing inbox", _cmd_briefing)
+    actions = briefing.add_subparsers(dest="briefing_action", required=True)
+    for action in ("init", "fetch", "save", "list"):
+        sub = actions.add_parser(action)
+        sub.add_argument("--data-dir", default=argparse.SUPPRESS)
+        sub.add_argument("--json", action="store_true")
+        if action == "init":
+            sub.add_argument("--force", action="store_true")
+        elif action == "list":
+            sub.add_argument("--limit", type=_parse_int_strict, default=30)
+        else:
+            sub.add_argument("--date")
+            sub.add_argument("--export-viz")
+            if action == "fetch":
+                sub.add_argument("--feed")
+                sub.add_argument("--save", action="store_true")
+                sub.add_argument("--include-seen", action="store_true")
+                sub.add_argument("--timeout", type=_parse_int_strict, default=15)
+            else:
+                sub.add_argument("--input", required=True)
     return parser
 
 

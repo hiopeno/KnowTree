@@ -20,6 +20,7 @@ import subprocess
 from typing import Any, Sequence
 
 from knowtree.cli import main
+from knowtree.briefings import save_curated_briefing
 from knowtree.queries import build_summary_payload
 from knowtree.models import (
     CourseOrigin,
@@ -714,3 +715,103 @@ def test_research_workspace_styles_preserve_reading_and_responsive_contracts() -
         "drawer-title", "drawer-close", "drawer-body",
     ):
         assert _HTML_TEMPLATE.count(f'id="{element_id}"') == 1
+
+
+def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) -> None:
+    if not JSC_PATH.is_file():
+        import pytest
+        pytest.skip("JavaScriptCore jsc is unavailable")
+    store = KnowTreeStore(tmp_path / "data")
+    dangerous = '<script>alert("xss")</script>'
+    payload = {
+        "date": "2026-12-17", "generated_at": "2026-12-17 20:00", "overview": dangerous,
+        "sources_status": [
+            {"feed_id": "arxiv", "feed_name": "arXiv " + dangerous, "channel": "arxiv", "ok": True,
+             "fetched_count": 5, "new_count": 2},
+            {"feed_id": "x", "feed_name": "X", "channel": "x", "ok": False, "error": "登录受限 " + dangerous},
+        ],
+        "items": [
+            {"id": "paper", "feed_id": "arxiv", "feed_name": "arXiv " + dangerous, "channel": "arxiv",
+             "title": "Context paper " + dangerous, "url": "https://example.org/paper?a=1&b=2",
+             "author": "Alice " + dangerous, "published_at": "2026-12-17 11:55", "summary": "中文摘要 " + dangerous,
+             "takeaway": "方法改进 " + dangerous, "tags": ["Memory", dangerous], "related_modules": ["CMU/Context " + dangerous]},
+            {"id": "post", "feed_id": "x", "feed_name": "X", "channel": "x", "title": "Post from X",
+             "url": "javascript:alert(1)", "summary": "tweet"},
+        ],
+    }
+    save_curated_briefing(store.briefings_dir, payload)
+    save_curated_briefing(store.briefings_dir, {
+        "date": "2026-12-16", "generated_at": "2026-12-16 09:00", "overview": "昨日简报",
+        "items": [{"id": "old", "feed_id": "old", "feed_name": "Old", "channel": "arxiv", "title": "Old paper"}],
+    })
+    out, data = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-17")
+    html = out.read_text(encoding="utf-8")
+    embedded, blocks = _extract_and_validate_html(html)
+    search_at = html.index('id="briefing-search"')
+    search_wrap = html[html.rfind('<div class="search-wrap">', 0, search_at):html.index("</div>", search_at)]
+    assert '<svg class="search-icon"' in search_wrap
+    assert ".briefing-overview .briefing-meta:only-child { margin-bottom: 0; }" in html
+    assert embedded == data
+    assert [report["date"] for report in embedded["briefings"]] == ["2026-12-17", "2026-12-16"]
+    assert embedded["briefings"][0]["items"][1]["url"] == ""
+    # Frontend must also reject unsafe links in a tampered HTML payload.
+    embedded["briefings"][0]["items"][1]["url"] = "file:///tmp/unsafe"
+    js = blocks[0]
+    functions = (
+        _js_section(js, "  function esc(val)", "  // ---- View 1:") +
+        _js_section(js, "  // ---- View 5: Frontier Briefings ----", "  // Initial render")
+    )
+    script = tmp_path / "briefing_ui.js"
+    script.write_text("const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
+      const elements = {};
+      const document = { getElementById(id) { return elements[id] || (elements[id] = {
+        innerHTML:"", textContent:"", handlers:{}, addEventListener(name,fn){this.handlers[name]=fn}
+      }); }};
+      let copied = "";
+      const navigator = {clipboard:{async writeText(value){copied=value}}};
+      const setTimeout = () => {};
+      const TIER_COLOR = {};
+      function click(id,dataset) {
+        return document.getElementById(id).handlers.click({target:{closest(){return {dataset,textContent:""}}}});
+      }
+    """ + functions + """
+      renderBriefings();
+      const root = document.getElementById("briefing-root");
+      if (!root.innerHTML.includes("Context paper") || !root.innerHTML.includes("Post from X")) throw Error("latest issue not rendered");
+      if (!root.innerHTML.includes('target="_blank" rel="noopener noreferrer"')) throw Error("link attributes missing");
+      if (root.innerHTML.includes('href="file:') || root.innerHTML.includes('href="javascript:')) throw Error("unsafe link allowed");
+      if (!root.innerHTML.includes('<div class="briefing-meta">X · X</div>')) throw Error("missing date metadata must end at source name");
+      if (root.innerHTML.includes("X · X · </div>")) throw Error("missing publication date leaves a separator");
+      for (const id of ["briefing-root","briefing-overview","briefing-source-status"]) {
+        const html = document.getElementById(id).innerHTML;
+        if (html.includes("<script>") || !html.includes("&lt;script&gt;")) throw Error("unescaped field in " + id);
+      }
+      const health = document.getElementById("briefing-source-status").innerHTML;
+      if (!health.includes("登录受限") || !health.includes("failed") || !health.includes("新增 2 / 抓取 5")) throw Error("health status missing");
+      click("briefing-channel-chips",{briefingChannel:"arxiv"});
+      if (root.innerHTML.includes("Post from X") || !root.innerHTML.includes("Context paper")) throw Error("channel filter failed");
+      for (const query of ["Alice", "Memory", "CMU/Context", "中文摘要", "方法改进"]) {
+        document.getElementById("briefing-search").handlers.input({target:{value:query}});
+        if (!root.innerHTML.includes("Context paper")) throw Error("search missed " + query);
+        if (query === "方法改进" && !root.innerHTML.includes('<div class="briefing-takeaway">看点：<mark class="highlight-mark">方法改进</mark>')) throw Error("takeaway was not highlighted");
+      }
+      document.getElementById("briefing-search").handlers.input({target:{value:"absent"}});
+      if (!root.innerHTML.includes("empty-state")) throw Error("empty search state missing");
+      document.getElementById("briefing-search").handlers.input({target:{value:""}});
+      click("briefing-date-chips",{briefingDate:"2026-12-16"});
+      if (!root.innerHTML.includes("Old paper") || root.innerHTML.includes("Context paper")) throw Error("date filter failed");
+      click("briefing-date-chips",{briefingDate:"2026-12-17"});
+      DATA.briefings[0].overview = ""; renderBriefings();
+      if (!elements["briefing-overview"].innerHTML.endsWith("AI 精炼</div></div>")) throw Error("empty overview must leave metadata as only child");
+      if (buildBriefingGuidePrompt(DATA.briefings[0].items[1]).includes("file:")) throw Error("unsafe URL in guide prompt");
+      (async function(){
+        await click("briefing-root",{briefingCopy:"paper"});
+        if (!copied.includes("请结合我的 KnowTree") || !copied.includes("https://example.org/paper")) throw Error("copy guide failed");
+        DATA.briefings = []; renderBriefings();
+        if (!root.innerHTML.includes("knowtree briefing fetch --save")) throw Error("first issue instructions missing");
+        print("jsc briefing OK");
+      })();
+    """, encoding="utf-8")
+    result = subprocess.run([str(JSC_PATH), str(script)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "jsc briefing OK" in result.stdout

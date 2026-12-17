@@ -10,6 +10,7 @@ Features:
           misconception history, learned entries, and per-leaf change trajectory)
 - View 3: Daily evolution SVG trend chart & day-grouped changelog timeline
 - View 4: Pending consolidation & forgetting-curve unlock queue with one-click filter pills
+- View 5: Offline frontier briefing snapshots with source health and reading prompts
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ import subprocess
 import sys
 from typing import Any, Sequence
 import webbrowser
+
+from knowtree.briefings import load_recent_briefings
 
 from knowtree.models import (
     ChangeSource,
@@ -347,6 +350,7 @@ def build_dashboard_data(
         "daily_trend": history_summary["daily"],
         "timeline": history_summary["timeline"],
         "review_queue": review_dict,
+        "briefings": load_recent_briefings(store.briefings_dir, limit=30),
     }
 
 
@@ -571,6 +575,25 @@ aside.drawer.open { transform: translateX(0); }
 .source-link { color: inherit; font-size: inherit; text-decoration: underline; text-decoration-color: rgba(37, 99, 235, 0.45); text-underline-offset: 3px; overflow-wrap: anywhere; }
 .source-link:hover { color: var(--accent); text-decoration-color: currentColor; }
 .source-missing { color: var(--text-subtle); }
+.briefing-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.briefing-toolbar .search-wrap { max-width: 420px; }
+.briefing-toolbar .filter-chips { flex: 1; }
+.briefing-status-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.briefing-status { font-size: 12px; padding: 6px 10px; border-radius: var(--radius-sm); background: #edf7f1; color: #397553; overflow-wrap: anywhere; }
+.briefing-status.failed { background: #fff8eb; color: #9a631c; }
+.briefing-overview { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-alt); margin-bottom: 18px; overflow-wrap: anywhere; }
+.briefing-overview .briefing-meta:only-child { margin-bottom: 0; }
+.briefing-meta { color: var(--text-subtle); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.briefing-list { display: flex; flex-direction: column; gap: 14px; }
+.briefing-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; background: var(--surface); overflow-wrap: anywhere; }
+.briefing-card:hover { border-color: var(--accent-border); }
+.briefing-card h3 { margin: 0 0 10px; font-size: 17px; line-height: 1.5; }
+.briefing-title-link { color: var(--text); text-decoration: none; }
+.briefing-title-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.briefing-summary { font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; }
+.briefing-takeaway { font-size: 13px; color: var(--text-muted); margin-top: 10px; }
+.briefing-footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; }
+.briefing-footer .briefing-meta { flex: 1 1 200px; margin: 0; }
 @media (max-width: 1100px) and (min-width: 769px) {
   .kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .kpi-card { grid-column: span 2; }
@@ -596,6 +619,9 @@ aside.drawer.open { transform: translateX(0); }
   .drawer-head, .drawer-body { padding: 20px; }
   .drawer-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .drawer-meta:last-child { grid-column: 1 / -1; }
+  .tabs { gap: 2px; }
+  .briefing-card { padding: 14px; }
+  .briefing-toolbar .search-wrap { max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
@@ -619,6 +645,7 @@ aside.drawer.open { transform: translateX(0); }
     <button class="tab-btn active" data-tab="tree">知识树热力图<span class="tab-count" id="tab-count-tree">0</span></button>
     <button class="tab-btn" data-tab="trend">每日演化与变更轴<span class="tab-count" id="tab-count-trend">0</span></button>
     <button class="tab-btn" data-tab="review">待巩固与到期解锁<span class="tab-count" id="tab-count-review">0</span></button>
+    <button class="tab-btn" data-tab="briefing">前沿简报<span class="tab-count" id="tab-count-briefing">0</span></button>
   </nav>
 
   <section class="panel active" id="panel-tree">
@@ -656,6 +683,19 @@ aside.drawer.open { transform: translateX(0); }
       <div class="filter-chips" id="review-filter-chips"></div>
       <div class="review-list" id="review-root"></div>
     </div>
+  </section>
+  <section class="panel" id="panel-briefing">
+  <div class="card-section">
+    <h2>前沿简报</h2>
+    <div class="filter-chips" id="briefing-date-chips"></div>
+    <div class="briefing-toolbar">
+      <div class="filter-chips" id="briefing-channel-chips"></div>
+      <div class="search-wrap"><svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" class="search-input" id="briefing-search" aria-label="搜索前沿简报" placeholder="搜索标题、摘要、看点、作者、标签或关联模块"></div>
+    </div>
+    <div class="briefing-status-list" id="briefing-source-status"></div>
+    <div id="briefing-overview"></div>
+    <div class="briefing-list" id="briefing-root"></div>
+  </div>
   </section>
 </div>
 
@@ -817,6 +857,9 @@ aside.drawer.open { transform: translateX(0); }
     for (const it of (rq.items || [])) revPaths.add(it.path);
     for (const it of (rq.weak_leaves || [])) revPaths.add(it.path);
     document.getElementById("tab-count-review").textContent = String(revPaths.size);
+    document.getElementById("tab-count-briefing").textContent = String(
+      DATA.briefings && DATA.briefings.length ? DATA.briefings[0].items.length : 0
+    );
   }
 
   // ---- View 2: Interactive Collapsible Knowledge Tree Heatmap ----
@@ -1403,6 +1446,115 @@ aside.drawer.open { transform: translateX(0); }
     }
   });
 
+  // ---- View 5: Frontier Briefings ----
+  const briefingState = { date: "", channel: "ALL", query: "" };
+
+  function buildBriefingGuidePrompt(item) {
+    const url = /^https?:\\/\\//i.test(String(item.url || "")) && safeSourceHref(item.url) ? item.url : "";
+    return "请结合我的 KnowTree 帮我导读这篇前沿内容：" + item.title + (url ? " " + url : "");
+  }
+
+  function renderBriefings() {
+    const reports = DATA.briefings || [];
+    const root = document.getElementById("briefing-root");
+    const dates = document.getElementById("briefing-date-chips");
+    const channelsEl = document.getElementById("briefing-channel-chips");
+    const health = document.getElementById("briefing-source-status");
+    const overview = document.getElementById("briefing-overview");
+    if (!reports.length) {
+      dates.innerHTML = channelsEl.innerHTML = health.innerHTML = overview.innerHTML = "";
+      root.innerHTML = '<div class="empty-state">暂无前沿简报。运行 <code>knowtree briefing fetch --save --export-viz dashboard.html</code> 获取首期简报。</div>';
+      return;
+    }
+    const report = reports.find(item => item.date === briefingState.date) || reports[0];
+    briefingState.date = report.date;
+    dates.innerHTML = reports.map(item => '<button class="btn' + (item.date === report.date ? " active" : "") +
+      '" data-briefing-date="' + esc(item.date) + '">' + esc(item.date) + " (" + item.items.length + ")</button>").join("");
+    const channels = Array.from(new Set([
+      ...(report.items || []).map(item => item.channel),
+      ...(report.sources_status || []).map(item => item.channel)
+    ]));
+    if (briefingState.channel !== "ALL" && !channels.includes(briefingState.channel)) briefingState.channel = "ALL";
+    const channelLabel = channel => channel === "arxiv" ? "arXiv" : (channel === "x" ? "X" : channel);
+    channelsEl.innerHTML = ["ALL", ...channels].map(channel => '<button class="btn' +
+      (briefingState.channel === channel ? " active" : "") + '" data-briefing-channel="' + esc(channel) + '">' +
+      esc(channel === "ALL" ? "全部" : channelLabel(channel)) + "</button>").join("");
+    health.innerHTML = (report.sources_status || []).map(status => '<div class="briefing-status' +
+      (status.ok ? "" : " failed") + '">' + esc(status.feed_name) + " · " +
+      (status.ok ? "新增 " + esc(status.new_count) + " / 抓取 " + esc(status.fetched_count)
+        : "⚠ 未抓取 · " + esc(status.error)) + "</div>").join("");
+    overview.innerHTML = '<div class="briefing-overview"><div class="briefing-meta">' + esc(report.generated_at) +
+      " · " + (report.mode === "curated" ? "AI 精炼" : "原始抓取") + "</div>" +
+      (report.overview ? "<div>" + esc(report.overview) + "</div>" : "") + "</div>";
+    const query = briefingState.query.trim();
+    const filtered = (report.items || []).filter(item => {
+      if (briefingState.channel !== "ALL" && item.channel !== briefingState.channel) return false;
+      return !query || [item.title, item.summary, item.takeaway, item.author, ...(item.tags || []), ...(item.related_modules || [])]
+        .some(text => String(text || "").toLowerCase().includes(query.toLowerCase()));
+    });
+    root.innerHTML = filtered.length ? filtered.map(item => {
+      const url = String(item.url || "");
+      const title = highlightText(item.title, query);
+      const titleHtml = /^https?:\\/\\//i.test(url) && safeSourceHref(url)
+        ? '<a class="briefing-title-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + title + "</a>"
+        : '<span class="briefing-title-link">' + title + "</span>";
+      return '<article class="briefing-card"><div class="briefing-meta">' + esc(channelLabel(item.channel)) + " · " +
+        esc(item.feed_name) + (item.author ? " · " + highlightText(item.author, query) : "") +
+        (item.published_at ? " · " + esc(item.published_at) : "") +
+        "</div><h3>" + titleHtml + '</h3><div class="briefing-summary">' + highlightText(item.summary, query) + "</div>" +
+        (item.takeaway ? '<div class="briefing-takeaway">看点：' + highlightText(item.takeaway, query) + "</div>" : "") +
+        '<div class="briefing-footer"><div class="briefing-meta">' +
+        (item.tags || []).map(tag => highlightText(tag, query)).join(" · ") +
+        (item.related_modules && item.related_modules.length ? "<br>关联模块：" + item.related_modules.map(mod => highlightText(mod, query)).join(" · ") : "") +
+        '</div><button class="btn" data-briefing-copy="' + esc(item.id) + '">复制导读提示词</button></div></article>';
+    }).join("") : '<div class="empty-state">当前日期与筛选条件下暂无简报条目。</div>';
+  }
+
+  document.getElementById("briefing-date-chips").addEventListener("click", event => {
+    const button = event.target.closest("[data-briefing-date]");
+    if (!button) return;
+    briefingState.date = button.dataset.briefingDate;
+    briefingState.channel = "ALL";
+    renderBriefings();
+  });
+  document.getElementById("briefing-channel-chips").addEventListener("click", event => {
+    const button = event.target.closest("[data-briefing-channel]");
+    if (!button) return;
+    briefingState.channel = button.dataset.briefingChannel;
+    renderBriefings();
+  });
+  document.getElementById("briefing-search").addEventListener("input", event => {
+    briefingState.query = event.target.value;
+    renderBriefings();
+  });
+  document.getElementById("briefing-root").addEventListener("click", async event => {
+    const button = event.target.closest("[data-briefing-copy]");
+    if (!button) return;
+    const report = (DATA.briefings || []).find(item => item.date === briefingState.date);
+    const item = report && report.items.find(entry => entry.id === button.dataset.briefingCopy);
+    if (!item) return;
+    const prompt = buildBriefingGuidePrompt(item);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(prompt);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = prompt;
+        document.body.appendChild(area);
+        try {
+          area.select();
+          if (!document.execCommand("copy")) throw new Error("clipboard unavailable");
+        } finally {
+          area.remove();
+        }
+      }
+      button.textContent = "已复制";
+    } catch (_) {
+      button.textContent = "复制失败，请手动复制标题链接";
+    }
+    setTimeout(() => { button.textContent = "复制导读提示词"; }, 1800);
+  });
+
   // Initial render
   renderOverview();
   renderTierChips();
@@ -1410,6 +1562,7 @@ aside.drawer.open { transform: translateX(0); }
   renderTrendChart();
   renderTimeline();
   renderReviewQueue();
+  renderBriefings();
 })();
 </script>
 </body>

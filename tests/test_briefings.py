@@ -1,0 +1,336 @@
+"""Offline briefing protocol, parsing, persistence, and CLI regressions."""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime
+import hashlib
+from io import BytesIO, StringIO
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
+from urllib.error import HTTPError, URLError
+
+import pytest
+
+from knowtree import briefings as b
+from knowtree.cli import main
+from knowtree.storage import KnowTreeStore, atomic_write_json
+
+RSS = b'''<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><item><title>Context &amp; Memory</title><guid>paper-1</guid><link>https://example.org/1</link>
+<description><![CDATA[<p>Useful &amp; clear<br>summary</p><script>bad()</script>]]></description>
+<pubDate>Thu, 17 Dec 2026 11:55:00 +0000</pubDate><dc:creator>Alice</dc:creator><category>Memory</category></item>
+<item><title>Second paper</title><link>https://example.org/2</link><content:encoded><![CDATA[<b>Content</b> only]]></content:encoded></item>
+<item><title>Unsafe URL</title><link>javascript:alert(1)</link></item></channel></rss>'''
+ATOM = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>atom-1</id><title>Atom paper</title>
+<link rel="self" href="https://example.org/self"/><link rel="alternate" href="https://example.org/paper"/>
+<content type="html">&lt;p&gt;Atom &amp;amp; clean&lt;/p&gt;</content><updated>2026-12-17T11:55:00Z</updated>
+<author><name>Bob</name></author><category term="Agent"/></entry></feed>'''
+
+
+@pytest.fixture(autouse=True)
+def prevent_real_network(monkeypatch):
+    def blocked(*args, **kwargs):
+        raise AssertionError("briefing tests must never access the network")
+    monkeypatch.setattr(b, "urlopen", blocked)
+    monkeypatch.setattr(b, "build_opener", blocked)
+
+
+def assert_no_floats(value):
+    assert not isinstance(value, float)
+    if isinstance(value, dict):
+        for item in value.values():
+            assert_no_floats(item)
+    elif isinstance(value, list):
+        for item in value:
+            assert_no_floats(item)
+
+
+def report_payload(day="2026-12-17"):
+    return {
+        "date": day, "generated_at": day + " 20:00", "mode": "curated", "overview": "今日概览",
+        "items": [{"id": "curated-id", "feed_id": "arxiv", "feed_name": "arXiv", "channel": "arxiv",
+                   "title": "精炼内容", "url": "https://example.org/paper", "summary": "一句话摘要"}],
+        "sources_status": [{"feed_id": "arxiv", "feed_name": "arXiv", "channel": "arxiv", "ok": True,
+                            "fetched_count": 3, "new_count": 1}],
+    }
+
+
+def test_models_roundtrip_and_strict_types():
+    for model in (b.DEFAULT_FEEDS[0], b.FeedFetchStatus("a", "A", "arxiv", True, 2, 1),
+                  b.BriefingItem("id", "a", "A", "arxiv", "title"),
+                  b.BriefingReport.from_dict(report_payload())):
+        assert type(model).from_dict(model.to_dict()).to_dict() == model.to_dict()
+        assert_no_floats(model.to_dict())
+    for invalid in (True, 0, 1.5, "10"):
+        with pytest.raises((TypeError, ValueError)):
+            replace(b.DEFAULT_FEEDS[0], limit=invalid)
+    for changes in ({"enabled": 1}, {"tags": [3]}, {"url": "file:///tmp/feed"}):
+        with pytest.raises((ValueError, TypeError)):
+            replace(b.DEFAULT_FEEDS[0], **changes)
+    with pytest.raises(ValueError):
+        b.BriefingReport.from_dict(dict(report_payload(), unknown=1.5))
+    with pytest.raises(ValueError):
+        b.FeedFetchStatus("a", "A", "x", True, fetched_count=True)
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "data:text/html,bad", "file:///tmp/a", "//example.org", "https:///nohost", ""])
+def test_url_safety(url):
+    assert b.sanitize_http_url(url) == ""
+
+
+def test_parsers_rss_atom_html_dates_and_stable_ids():
+    feed = replace(b.DEFAULT_FEEDS[0], limit=10)
+    rss = b.parse_feed(RSS, feed)
+    assert len(rss) == 3
+    assert rss[0].id == hashlib.sha256(b"paper-1").hexdigest()[:16]
+    assert rss[1].id == hashlib.sha256(b"https://example.org/2").hexdigest()[:16]
+    assert rss[2].id == hashlib.sha256((feed.id + ":Unsafe URL").encode()).hexdigest()[:16]
+    assert rss[0].summary == "Useful & clear summary"
+    assert rss[1].summary == "Content only"
+    assert rss[0].author == "Alice" and "Memory" in rss[0].tags
+    assert rss[2].url == ""
+    assert rss[0].published_at == datetime.fromisoformat("2026-12-17T11:55:00+00:00").astimezone().strftime("%Y-%m-%d %H:%M")
+    atom = b.parse_feed(ATOM, feed)[0]
+    assert atom.url == "https://example.org/paper"
+    assert atom.author == "Bob" and atom.summary == "Atom & clean" and "Agent" in atom.tags
+    assert b.parse_feed_time("invalid date") == "invalid date"
+    assert b.parse_feed_time("") == ""
+    long_rss = RSS.replace(b"Useful &amp; clear<br>summary", b"x" * 400)
+    assert len(b.parse_feed(long_rss, feed)[0].summary) == 280
+    assert b.parse_feed(long_rss, feed)[0].summary.endswith("...")
+    assert len(b.parse_feed(RSS, replace(feed, limit=1))) == 1
+    assert b.sanitize_http_url(" HTTPS://example.org/a ") == "https://example.org/a"
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]"])
+def test_loopback_bypasses_system_proxy(monkeypatch, host):
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = RSS
+    opener = MagicMock()
+    opener.open.return_value = response
+    build = MagicMock(return_value=opener)
+    public = MagicMock(side_effect=AssertionError("loopback must bypass default proxy"))
+    monkeypatch.setattr(b, "build_opener", build)
+    monkeypatch.setattr(b, "urlopen", public)
+    assert b.fetch_feed_bytes(f"http://{host}:1200/rss", timeout=9) == RSS
+    assert build.call_args.args[0].proxies == {}
+    request = opener.open.call_args.args[0]
+    assert request.get_header("User-agent") == "KnowTree-Briefing/1.0"
+    assert opener.open.call_args.kwargs["timeout"] == 9
+
+
+def test_public_feed_uses_default_opener(monkeypatch):
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = ATOM
+    public = MagicMock(return_value=response)
+    monkeypatch.setattr(b, "urlopen", public)
+    monkeypatch.setattr(b, "build_opener", MagicMock(side_effect=AssertionError("no proxy override")))
+    assert b.fetch_feed_bytes("https://example.org/rss") == ATOM
+    assert public.call_args.kwargs["timeout"] == 15
+
+
+def test_fetch_source_isolation_dedup_append_and_seen(tmp_path):
+    directory = tmp_path / "briefings"
+    def fetch(url, **kwargs):
+        if "twitter" in url:
+            raise HTTPError(url, 503, "Unavailable", {}, BytesIO(b"<html>Error Message: x.com shows logged-out visitors no posts</html>"))
+        return RSS
+    first = b.fetch_briefings(directory, fetch_fn=fetch, date="2026-12-17")
+    assert len(first.items) == 3
+    assert first.sources_status[0].ok and not first.sources_status[1].ok
+    assert "TWITTER_AUTH_TOKEN" in first.sources_status[1].error
+    assert not (directory / "seen.json").exists()
+    saved = b.fetch_briefings(directory, fetch_fn=fetch, save=True, date="2026-12-17")
+    assert len(b.load_seen(directory)["items"]) == 3
+    again = b.fetch_briefings(directory, fetch_fn=fetch, save=True, date="2026-12-17")
+    assert len(again.items) == 3 and again.sources_status[0].new_count == 0
+    assert not b.fetch_briefings(directory, fetch_fn=fetch, date="2026-12-18").items
+    assert len(b.fetch_briefings(directory, fetch_fn=fetch, include_seen=True, date="2026-12-18").items) == 3
+    assert saved.to_dict()["mode"] == "raw"
+    assert_no_floats(saved.to_dict())
+    changed = RSS.replace(b"paper-1", b"paper-4")
+    appended = b.fetch_briefings(directory, fetch_fn=lambda *a, **kw: changed, feed_id=b.DEFAULT_FEEDS[0].id,
+                                  save=True, date="2026-12-17")
+    assert len(appended.items) == 4
+
+
+def test_same_day_single_feed_fetch_preserves_other_status_and_prepends_new_items(tmp_path):
+    first = b.fetch_briefings(tmp_path, fetch_fn=lambda *a, **kw: RSS, save=True, date="2026-12-17")
+    old_x = next(status.to_dict() for status in first.sources_status if status.channel == "x")
+    updated = b.fetch_briefings(
+        tmp_path, feed_id=b.DEFAULT_FEEDS[0].id, save=True, date="2026-12-17",
+        fetch_fn=lambda *a, **kw: RSS.replace(b"paper-1", b"paper-new"),
+    )
+    assert next(status.to_dict() for status in updated.sources_status if status.channel == "x") == old_x
+    assert next(status for status in updated.sources_status if status.channel == "arxiv").new_count == 1
+    assert updated.items[0].id == hashlib.sha256(b"paper-new").hexdigest()[:16]
+    assert [item.to_dict() for item in updated.items[1:]] == [item.to_dict() for item in first.items]
+    assert b.load_recent_briefings(tmp_path)[0] == updated.to_dict()
+
+
+def test_fetch_include_seen_preserves_curated_mode_overview_and_item_content(tmp_path):
+    original = b.parse_feed(RSS, b.DEFAULT_FEEDS[0])[0]
+    edited = replace(original, title="精炼标题", summary="人工精炼摘要", takeaway="重要看点")
+    curated = b.save_curated_briefing(tmp_path, {
+        "date": "2026-12-17", "generated_at": "2026-12-17 09:00", "overview": "已精炼总览",
+        "items": [edited.to_dict()],
+    })
+    merged = b.fetch_briefings(tmp_path, feed_id=b.DEFAULT_FEEDS[0].id, save=True,
+                               include_seen=True, date="2026-12-17", fetch_fn=lambda *a, **kw: RSS)
+    assert merged.mode == "curated" and merged.overview == "已精炼总览"
+    assert [item.id for item in merged.items] == [
+        item.id for item in b.parse_feed(RSS, b.DEFAULT_FEEDS[0])[1:]
+    ] + [edited.id]
+    assert merged.items[-1].to_dict() == curated.items[0].to_dict()
+    assert b.load_recent_briefings(tmp_path)[0] == merged.to_dict()
+
+
+@pytest.mark.parametrize("http_error", [False, True])
+def test_non_x_error_footer_does_not_trigger_x_auth_diagnosis(tmp_path, http_error):
+    body = b'<html><body>Error Message: upstream unavailable<footer><a href="https://twitter.com/rsshub">Twitter</a></footer></body></html>'
+    def fetch(url, **kwargs):
+        if http_error:
+            raise HTTPError(url, 503, "Unavailable", {}, BytesIO(body))
+        return body
+    report = b.fetch_briefings(tmp_path, feed_id=b.DEFAULT_FEEDS[0].id, fetch_fn=fetch)
+    status = report.sources_status[0]
+    assert status.ok is False
+    assert "upstream unavailable" in status.error
+    assert "TWITTER_AUTH_TOKEN" not in status.error
+    assert "TWITTER_AUTH_TOKEN" in b._diagnose_error(body.decode(), b.DEFAULT_FEEDS[1])
+    assert "TWITTER_AUTH_TOKEN" in b._diagnose_error("logged-out visitors no posts")
+
+
+def test_cli_fetch_export_requires_save_before_fetching(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, "fetch_feed_bytes", lambda *a, **kw: pytest.fail("must reject before fetching"))
+    out, err = [], []
+    code = main(["briefing", "fetch", "--data-dir", str(tmp_path / "data"),
+                 "--export-viz", str(tmp_path / "dashboard.html"), "--json"],
+                output_fn=out.append, error_fn=err.append)
+    assert code == 1 and not out
+    assert json.loads(err[0])["error"] == {
+        "code": "ERR_INVALID_ARGUMENT", "message": "--export-viz requires --save when fetching", "details": {},
+    }
+    assert not (tmp_path / "data").exists()
+
+
+def test_cli_fetch_text_omits_empty_overview_line_and_exports_requested_date(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, "fetch_feed_bytes", lambda *a, **kw: RSS)
+    out, err = [], []
+    dashboard = tmp_path / "dashboard.html"
+    code = main(["briefing", "fetch", "--data-dir", str(tmp_path / "data"), "--save",
+                 "--date", "2026-12-12", "--export-viz", str(dashboard)],
+                output_fn=out.append, error_fn=err.append)
+    assert code == 0, err
+    assert out[0].splitlines()[1].startswith("arXiv")
+    assert "\n\n" not in out[0]
+    assert '"as_of_date":"2026-12-12"' in dashboard.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("failure", [URLError("Connection refused"), TimeoutError("timeout"),
+                                      ValueError("bad xml")])
+def test_feed_errors_are_independent(tmp_path, failure):
+    def fail(*args, **kwargs):
+        raise failure
+    result = b.fetch_briefings(tmp_path, fetch_fn=fail)
+    assert all(not status.ok for status in result.sources_status)
+    assert all(status.error for status in result.sources_status)
+    with pytest.raises(ValueError, match="unknown feed"):
+        b.fetch_briefings(tmp_path, feed_id="missing", fetch_fn=fail)
+    with pytest.raises(ValueError, match="无效 RSS/Atom"):
+        b.parse_feed(b"<html><body>Error Message: broken feed</body></html>", b.DEFAULT_FEEDS[0])
+
+
+def test_curated_overwrite_corrupt_snapshots_and_no_floats(tmp_path):
+    directory = tmp_path / "briefings"
+    report = b.save_curated_briefing(directory, report_payload())
+    assert report.mode == "curated"
+    assert b.load_seen(directory)["items"]["curated-id"]["first_seen_date"] == "2026-12-17"
+    replacement = dict(report_payload(), overview="更新", items=[])
+    assert not b.save_curated_briefing(directory, replacement).items
+    b.save_curated_briefing(directory, report_payload("2026-12-16"))
+    (directory / "2026-12-19.json").write_text("not json")
+    (directory / "2026-12-18.json").write_text('{"date":"2026-12-18","generated_at":"bad"}')
+    assert [report["date"] for report in b.load_recent_briefings(directory)] == ["2026-12-17", "2026-12-16"]
+    assert len(b.load_recent_briefings(directory, limit=1)) == 1
+    bad = report_payload()
+    bad["items"][0]["score"] = 0.7
+    with pytest.raises(ValueError):
+        b.save_curated_briefing(directory, bad)
+    assert b.load_recent_briefings(directory)[0]["overview"] == "更新"
+
+
+def test_config_init_force_disabled_feeds_and_validation(tmp_path):
+    feeds = b.init_feeds(tmp_path)
+    assert len(feeds) == 2
+    modified = replace(feeds[0], enabled=False)
+    atomic_write_json(tmp_path / "feeds.json", {"schema_version": 1, "feeds": [modified.to_dict()]})
+    assert b.init_feeds(tmp_path)[0].enabled is False
+    report = b.fetch_briefings(tmp_path, fetch_fn=lambda *a, **k: pytest.fail("disabled feed was fetched"))
+    assert not report.items and not report.sources_status
+    assert len(b.init_feeds(tmp_path, force=True)) == 2
+    with pytest.raises(ValueError):
+        b.load_recent_briefings(tmp_path, limit=True)
+    with pytest.raises(ValueError):
+        b.save_curated_briefing(tmp_path, dict(report_payload(), date="../escape"))
+    with pytest.raises(ValueError):
+        b.save_curated_briefing(tmp_path, dict(report_payload(), generated_at="2026-12-17 1:2"))
+    with pytest.raises((ValueError, TypeError)):
+        b.save_curated_briefing(tmp_path, dict(report_payload(), items=[{"id": 1}]))
+    assert not list(tmp_path.glob("????-??-??.json"))
+
+
+def test_cli_briefings_never_mutate_learning_data(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    store = KnowTreeStore(data)
+    store.trees_dir.mkdir(parents=True)
+    tree = store.trees_dir / "sentinel.json"
+    tree.write_text('{"sentinel": true}')
+    store.changelog_path.write_text("existing history\n")
+    before = {p: p.read_bytes() for p in (tree, store.changelog_path)}
+    monkeypatch.setattr(b, "fetch_feed_bytes", lambda *a, **kw: RSS)
+    def run(*args):
+        out, err = [], []
+        code = main(["briefing", *args, "--data-dir", str(data), "--json"], output_fn=out.append, error_fn=err.append)
+        assert code == 0, err
+        result = json.loads(out[0])
+        assert result["ok"] is True
+        assert_no_floats(result)
+        return result
+    run("init")
+    run("fetch", "--save", "--date", "2026-12-17")
+    monkeypatch.setattr("sys.stdin", StringIO(json.dumps(report_payload())))
+    run("save", "--input", "-")
+    assert run("list", "--limit", "1")["count"] == 1
+    for path, content in before.items():
+        assert path.read_bytes() == content
+    assert sorted(p.name for p in data.iterdir()) == ["briefings", "changelog.jsonl", "trees"]
+    empty = tmp_path / "uninitialized"
+    assert main(["briefing", "init", "--data-dir", str(empty)], output_fn=lambda _: None) == 0
+    assert [p.name for p in empty.iterdir()] == ["briefings"]
+
+
+def test_cli_save_file_export_and_invalid_json_leave_tree_untouched(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    source = tmp_path / "curated.json"
+    source.write_text(json.dumps(report_payload(), ensure_ascii=False), encoding="utf-8")
+    out, err = [], []
+    dashboard = tmp_path / "dashboard.html"
+    code = main(["briefing", "save", "--input", str(source), "--data-dir", str(data),
+                 "--date", "2026-12-18", "--export-viz", str(dashboard), "--json"],
+                output_fn=out.append, error_fn=err.append)
+    assert code == 0, err
+    assert json.loads(out[0])["date"] == "2026-12-18"
+    assert dashboard.is_file() and "精炼内容" in dashboard.read_text(encoding="utf-8")
+    assert '"as_of_date":"2026-12-18"' in dashboard.read_text(encoding="utf-8")
+    assert [p.name for p in data.iterdir()] == ["briefings"]
+    source.write_text('{"overview": 0.1}', encoding="utf-8")
+    assert main(["briefing", "save", "--input", str(source), "--data-dir", str(data), "--json"],
+                output_fn=out.append, error_fn=err.append) == 1
+    assert json.loads(err[-1])["error"]["code"] == "ERR_INVALID_ARGUMENT"
+    monkeypatch.setattr(b, "fetch_feed_bytes", lambda *a, **kw: ATOM)
+    assert main(["briefing", "fetch", "--data-dir", str(data), "--save", "--export-viz", str(dashboard), "--json"],
+                output_fn=out.append, error_fn=err.append) == 0
+    assert_no_floats(json.loads(out[-1]))
+    assert [p.name for p in data.iterdir()] == ["briefings"]
