@@ -286,8 +286,12 @@ class TestEmptyDashboard:
             _js_section(inline, "  function highlightText(", "  // ---- View 1:"),
             _js_section(inline, "  const treeState = {", "  function renderTierChips()"),
             _js_section(inline, "  function openLeafDrawer(path)", "  function closeLeafDrawer()"),
+            _js_section(inline, "  function renderTrendChart()", "  function renderTimeline()"),
             "  let timelineFilter = \"ALL\";\n" + _js_section(
                 inline, "  function renderTimeline()", "  // ---- View 4:"
+            ),
+            "  let reviewFilter = \"ALL\";\n" + _js_section(
+                inline, "  function renderReviewQueue()", "  // ---- Event Wiring"
             ),
         ))
         script_path = tmp_path / "learning_ui.js"
@@ -326,12 +330,20 @@ class TestEmptyDashboard:
             treeState.query = ""; renderTree();
             openLeafDrawer({json.dumps(path, ensure_ascii=False)});
             const drawer = elements["drawer-body"].innerHTML;
+            const breadcrumb = elements["drawer-breadcrumb"].textContent;
+            if (breadcrumb !== "计算机 › 学习界面测试 › 检索模块") throw new Error("unexpected breadcrumb: " + breadcrumb);
+            if (breadcrumb.split("学习界面测试").length !== 2 || breadcrumb.includes("语义检索")) throw new Error("breadcrumb repeats course or leaf name");
+            if (!drawer.includes("drawer-hero") || !drawer.includes("drawer-meta-grid")) throw new Error("drawer overview card missing");
+            const lastSeen = drawer.split("最近出现</span>")[1].split("</span>")[0];
+            if (!lastSeen.includes("2026-12-14 13:18") || drawer.includes("T13:18:12+08:00")) throw new Error("last seen must use minute precision");
             for (const marker of ["<h3>历史误区</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "BM25", "CLM", "&lt;script&gt;label&lt;/script&gt;", "source-link", "target=", "_blank", "noopener noreferrer", "本地文件已移除"]) {{
               if (!drawer.includes(marker)) throw new Error("drawer missing marker: " + marker);
             }}
             if (drawer.includes("历史误区" + "与备注") || drawer.includes("context-tag") || drawer.includes("<script>alert") || drawer.includes("javascript:alert(1)")) throw new Error("drawer legacy text, badge, or unescaped payload");
             const [beforeHist, histSection] = drawer.split("<h3>节点专属变更轨迹</h3>");
             const learnedSection = beforeHist.split("<h3>新学内容与背景</h3>")[1] || "";
+            if (!learnedSection.includes('class="learning-card"') || learnedSection.includes("timeline-item")) throw new Error("learning entries must use their own note cards");
+            if (!histSection.includes("history-item") || histSection.includes("timeline-item")) throw new Error("leaf history must use its own timeline");
             const idxLearned = learnedSection.indexOf("新学内容：");
             const idxContext = learnedSection.indexOf("背景：");
             if (idxLearned < 0 || idxContext < 0 || idxLearned >= idxContext) throw new Error("learned must precede context in drawer: " + learnedSection);
@@ -360,6 +372,11 @@ class TestEmptyDashboard:
             timelineFilter = "negative"; renderTimeline();
             const negativeOnly = elements["timeline-root"].innerHTML;
             if (!negativeOnly.includes("语义检索") || negativeOnly.includes("上下文文件")) throw new Error("negative timeline filter should exclude exposed");
+            renderTrendChart();
+            if (!elements["trend-chart"].innerHTML.includes("涉猎: 1")) throw new Error("exposure series missing from chart");
+            renderReviewQueue();
+            const review = elements["review-root"].innerHTML;
+            if (!review.includes("review-breadcrumb") || !review.includes("语义检索")) throw new Error("review path hierarchy missing");
             print("jsc learning UI OK");
             """,
             encoding="utf-8",
@@ -670,3 +687,30 @@ def test_group_box_aligns_flush_with_sibling_leaf_rows(tmp_path: Path) -> None:
     children_rule = re.search(r"\.group-box\s*>\s*\.node-children\s*\{([^}]*)\}", html)
     assert children_rule is not None
     assert "border-left: 2px solid var(--border-strong);" in children_rule.group(1)
+
+
+def test_research_workspace_styles_preserve_reading_and_responsive_contracts() -> None:
+    css = _HTML_TEMPLATE.split("<style>", 1)[1].split("</style>", 1)[0]
+    assert "width: min(580px, 94vw)" in css
+    assert "@media (max-width: 768px)" in css
+    assert ":focus-visible" in css
+    assert "--shadow-drawer:" in css
+    assert ".drawer-score-row" not in css
+    assert "max-width: 520px" not in css
+    leaf_main = re.search(r"\.leaf-main\s*\{([^}]*)\}", css).group(1)
+    assert "flex: 1;" in leaf_main and "min-width: 0;" in leaf_main
+    learning_line = re.search(r"\.learning-line\s*\{([^}]*)\}", css).group(1)
+    assert "font-size: 13.5px;" in learning_line
+    assert "color: var(--text);" in learning_line
+    learning_card = re.search(r"\.learning-card\s*\{([^}]*)\}", css).group(1)
+    assert "border-radius: 10px;" in learning_card
+    assert "border-left" not in learning_card and "margin-left" not in learning_card
+    for element_id in (
+        "user-meta", "legend-bar", "kpi-grid", "dist-bar", "tab-count-tree",
+        "tab-count-trend", "tab-count-review", "tree-search", "only-measured",
+        "btn-expand-all", "btn-collapse-all", "tier-filter-chips", "tree-root",
+        "trend-chart", "timeline-filter-chips", "timeline-root", "review-filter-chips",
+        "review-root", "drawer-backdrop", "leaf-drawer", "drawer-breadcrumb",
+        "drawer-title", "drawer-close", "drawer-body",
+    ):
+        assert _HTML_TEMPLATE.count(f'id="{element_id}"') == 1
