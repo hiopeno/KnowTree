@@ -195,7 +195,7 @@ def serve(*, data_dir: str | None = None, stdin=None, stdout=None) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="knowtree-mcp")
     parser.add_argument("--data-dir", default=None,
-                        help="KnowTree data directory (defaults to KNOWTREE_HOME or ~/.knowtree)")
+                        help="KnowTree data directory (defaults to KNOWTREE_HOME or repo data/)")
     args = parser.parse_args(argv)
     return serve(data_dir=args.data_dir)
 

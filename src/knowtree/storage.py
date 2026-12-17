@@ -70,6 +70,7 @@ from knowtree.utils import (
 )
 
 ENV_KNOWTREE_HOME: str = "KNOWTREE_HOME"
+DEFAULT_DATA_DIR: Path = Path(__file__).resolve().parent.parent.parent / "data"
 
 
 # ---------------------------------------------------------------------------
@@ -220,13 +221,13 @@ class NonLeafTargetError(KnowTreeError):
 
 
 def resolve_data_dir(data_dir: Path | str | None = None) -> Path:
-    """Resolve data directory: explicit arg > KNOWTREE_HOME > ~/.knowtree."""
+    """Resolve data directory: explicit arg > KNOWTREE_HOME > repo data/."""
     if data_dir is not None:
         return Path(data_dir).expanduser()
     env_home = os.environ.get(ENV_KNOWTREE_HOME, "").strip()
     if env_home:
         return Path(env_home).expanduser()
-    return Path.home() / ".knowtree"
+    return DEFAULT_DATA_DIR
 
 
 def atomic_write_text(path: Path, content: str) -> None:

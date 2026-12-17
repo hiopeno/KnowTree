@@ -550,7 +550,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="KnowTree: personal dynamic knowledge tree and companion learning CLI",
     )
     parser.add_argument("--data-dir", default=None,
-                        help="Override KnowTree data directory (default: KNOWTREE_HOME or ~/.knowtree)")
+                        help="Override KnowTree data directory (default: KNOWTREE_HOME or repo data/)")
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, help_text: str, handler: Callable[..., int]) -> argparse.ArgumentParser:

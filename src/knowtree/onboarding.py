@@ -903,7 +903,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--data-dir",
         default=None,
-        help="KnowTree 数据目录（默认 $KNOWTREE_HOME 或 ~/.knowtree）",
+        help="KnowTree 数据目录（默认 $KNOWTREE_HOME 或仓库 data/）",
     )
     parser.add_argument(
         "--curriculum-dir",

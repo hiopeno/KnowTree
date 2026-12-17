@@ -38,6 +38,7 @@ from knowtree.storage import (
     CourseAlreadyExistsError,
     CourseModuleNotFoundError,
     CourseNotFoundError,
+    DEFAULT_DATA_DIR,
     ENV_KNOWTREE_HOME,
     InvalidPathError,
     KnowTreeStore,
@@ -435,7 +436,7 @@ class TestDataDirAndAtomicWrites:
         assert resolve_data_dir(None) == env_dir
 
         monkeypatch.delenv(ENV_KNOWTREE_HOME, raising=False)
-        assert resolve_data_dir(None) == Path.home() / ".knowtree"
+        assert resolve_data_dir(None) == DEFAULT_DATA_DIR
 
     def test_atomic_write_cleans_temp_files_and_preserves_existing_on_failure(
         self,
