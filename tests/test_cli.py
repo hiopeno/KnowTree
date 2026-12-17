@@ -84,7 +84,8 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     outcome = json.loads(output)["updates"][0]
     assert [s["kind"] for s in outcome["sources"]] == ["file", "url"]
     assert store.source_dir.joinpath(outcome["sources"][0]["ref"]).read_bytes() == b"pdf bytes"
-    assert "index.json" in [p.name for p in store.source_dir.iterdir()]
+    assert ".index.json" in [p.name for p in store.source_dir.iterdir()]
+    assert store.source_dir.joinpath("2026-12", "links.md").is_file()
     code, search_json, error = run(["search", "--data-dir", str(store.data_dir), "课堂论文.pdf", "--json"])
     assert code == 0, error
     assert json.loads(search_json)["results"][0]["matched_in"] == "source"

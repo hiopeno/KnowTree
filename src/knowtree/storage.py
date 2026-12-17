@@ -1082,7 +1082,9 @@ class KnowTreeStore:
                 allow_new_module=allow_new_module, today_str=today_str, ts_str=ts_str,
                 apply_fn=apply_factory(course, today_date, ts_str, refs),
             )
-            if source_session is not None and refs:
+            if source_session is not None and (
+                source_session.staged_files or source_session.monthly_urls or source_session.index_dirty
+            ):
                 SourceArchive.bind_event_path(source_session, 0, outcome.resolved_path)
                 self.source_archive.commit(source_session)
             if new_other_init is not None:
@@ -1181,7 +1183,7 @@ class KnowTreeStore:
                 outcomes.append(outcome)
 
             if source_session is not None and (
-                source_session.staged_files or source_session.urls or source_session.index_dirty
+                source_session.staged_files or source_session.monthly_urls or source_session.index_dirty
             ):
                 self.source_archive.commit(source_session)
             if new_other_inits:

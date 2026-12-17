@@ -169,7 +169,7 @@ def test_mcp_sources_schema_archiving_search_and_invalid_input(tmp_path: Path) -
     }], "date": "2026-12-16"})
     assert [item["kind"] for item in result["updates"][0]["sources"]] == ["file", "url"]
     assert store.source_dir.joinpath(result["updates"][0]["sources"][0]["ref"]).is_file()
-    assert store.source_dir.joinpath("links.md").is_file()
+    assert store.source_dir.joinpath("2026-12", "links.md").is_file()
     for bad_source in ("javascript:alert(1)", str(tmp_path / "missing.pdf")):
         invalid = _tool_result(store, {"name": "knowtree_update", "arguments": {"events": [{
             "path": "课程甲/运行时/REPL", "signal": "applied", "sources": [{"ref": bad_source}],

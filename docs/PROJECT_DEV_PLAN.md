@@ -147,7 +147,7 @@ KnowTree/
 ### 2.4 `changelog.jsonl` Schema
 每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`learned`、`context`、`sources`、`course_mastery_after`。`sources` 是本次关联文件/URL 的 `SourceRef` 列表；`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
 
-对话来源集中归档在 `data/chat_file_source/`：附件按月保存并以 SHA-256 去重，`index.json` 作为资产索引，`links.md` 幂等列出关联 URL。`KnowTreeConfig.source_dir` 可覆盖归档根目录。
+对话来源集中归档在 `data/chat_file_source/`：附件按月保存并在 `.index.json` 中仅存文件 SHA-256 跨月去重索引，`YYYY-MM/links.md` 按月幂等列出关联 URL。`KnowTreeConfig.source_dir` 可覆盖归档根目录。
 
 ---
 

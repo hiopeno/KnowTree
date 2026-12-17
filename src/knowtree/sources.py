@@ -92,14 +92,53 @@ def _safe_filename(name: str) -> str:
     return name
 
 
+_LINKS_LINE_RE = re.compile(
+    r"^- \[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\] \[((?:\\.|[^\]])*)\]\(<([^>]+)>\) — (.+)$"
+)
+
+
+def _parse_links_md(path: Path) -> dict[str, dict[str, Any]]:
+    if not path.is_file():
+        return {}
+    entries: dict[str, dict[str, Any]] = {}
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        match = _LINKS_LINE_RE.match(raw_line.strip())
+        if not match:
+            continue
+        ts, raw_label, raw_url, paths_part = match.groups()
+        label = re.sub(r"\\([\\\[\]])", r"\1", raw_label)
+        url = raw_url.replace("%28", "(").replace("%29", ")").replace("%3E", ">")
+        paths = [p.replace("\\`", "`") for p in re.findall(r"`((?:\\`|[^`])+)`", paths_part)]
+        entries[url] = {
+            "url": url,
+            "label": label,
+            "last_seen_at": ts,
+            "paths": paths,
+        }
+    return entries
+
+
+def _render_links_md(month: str, entries: dict[str, dict[str, Any]]) -> str:
+    lines = [f"# KnowTree 对话网址归档（{month}）", ""]
+    ordered = sorted(entries.values(), key=lambda item: item["last_seen_at"], reverse=True)
+    for item in ordered:
+        label = item["label"].replace("\r", " ").replace("\n", " ")
+        label = re.sub(r"([\\\[\]])", r"\\\1", label)
+        url = item["url"].replace("(", "%28").replace(")", "%29").replace(">", "%3E")
+        paths = "、".join("`" + path.replace("`", "\\`") + "`" for path in item["paths"])
+        lines.append(f"- [{item['last_seen_at']}] [{label}](<{url}>) — {paths}")
+    return "\n".join(lines) + "\n"
+
+
 @dataclass
 class SourceStageSession:
     index: dict[str, Any]
     index_dirty: bool = False
     staged_files: dict[str, tuple[Path, str]] = field(default_factory=dict)
-    urls: dict[str, dict[str, Any]] = field(default_factory=dict)
+    loaded_months: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    monthly_urls: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     refs_by_event: list[list[SourceRef]] = field(default_factory=list)
-    url_keys_by_event: list[list[str]] = field(default_factory=list)
+    url_keys_by_event: list[list[tuple[str, str]]] = field(default_factory=list)
 
 
 class SourceArchive:
@@ -108,48 +147,58 @@ class SourceArchive:
 
     @property
     def index_path(self) -> Path:
-        return self.source_dir / "index.json"
+        return self.source_dir / ".index.json"
 
-    @property
-    def links_path(self) -> Path:
-        return self.source_dir / "links.md"
+    def links_path(self, month: str) -> Path:
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            raise ValueError("month must match YYYY-MM")
+        target = (self.source_dir / month / "links.md").resolve()
+        if not target.is_relative_to(self.source_dir):
+            raise ValueError("links path escapes source archive")
+        return target
 
     def _load_index(self) -> dict[str, Any]:
         if not self.index_path.exists():
-            return {"schema_version": 1, "files": {}, "urls": {}}
+            return {"schema_version": 1, "files": {}}
         data = json.loads(self.index_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("schema_version") != 1:
             raise ValueError("invalid source archive index")
-        if not isinstance(data.get("files"), dict) or not isinstance(data.get("urls"), dict):
-            raise ValueError("invalid source archive index collections")
+        if not isinstance(data.get("files"), dict):
+            raise ValueError("invalid source archive files index")
         return data
 
     def stage(self, raw_sources: Any, *, timestamp: str, resolved_path: str,
               session: SourceStageSession | None = None) -> tuple[list[SourceRef], SourceStageSession]:
         timestamp = format_timestamp_minute(timestamp, timestamp[:10])
+        month = timestamp[:7]
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            raise ValueError("timestamp must start with YYYY-MM")
         if session is None:
             session = SourceStageSession(self._load_index())
         refs: list[SourceRef] = []
-        event_url_keys: list[str] = []
+        event_url_keys: list[tuple[str, str]] = []
         for item in normalize_source_inputs(raw_sources):
             kind = SourceKind(item["kind"])
             label = item["label"]
             raw_ref = item["ref"]
             if kind == SourceKind.URL:
                 ref = SourceRef(kind, label, raw_ref)
-                session.index_dirty = True
-                if raw_ref not in session.urls:
-                    existing_url = session.index["urls"].get(raw_ref)
-                    session.urls[raw_ref] = ({**existing_url, "paths": list(existing_url.get("paths", []))}
-                                             if existing_url else {
-                        "url": raw_ref, "label": label, "first_seen_at": timestamp,
-                        "last_seen_at": timestamp, "paths": [],
-                    })
-                info = session.urls[raw_ref]
-                info["last_seen_at"] = timestamp
+                if month not in session.loaded_months:
+                    session.loaded_months[month] = _parse_links_md(self.links_path(month))
+                key = (month, raw_ref)
+                if key not in session.monthly_urls:
+                    existing_url = session.loaded_months[month].get(raw_ref)
+                    session.monthly_urls[key] = (
+                        {**existing_url, "paths": list(existing_url.get("paths", []))}
+                        if existing_url
+                        else {"url": raw_ref, "label": label, "last_seen_at": timestamp, "paths": []}
+                    )
+                info = session.monthly_urls[key]
+                info["label"] = label
+                info["last_seen_at"] = max(info["last_seen_at"], timestamp)
                 if resolved_path and resolved_path not in info["paths"]:
                     info["paths"].append(resolved_path)
-                event_url_keys.append(raw_ref)
+                event_url_keys.append(key)
                 refs.append(ref)
                 continue
 
@@ -169,9 +218,6 @@ class SourceArchive:
             elif source_path.is_relative_to(self.source_dir):
                 rel_path = source_path.relative_to(self.source_dir).as_posix()
             else:
-                month = timestamp[:7]
-                if not re.fullmatch(r"\d{4}-\d{2}", month):
-                    raise ValueError("timestamp must start with YYYY-MM")
                 filename = original_name
                 rel_path = f"{month}/{filename}"
                 target = (self.source_dir / PurePosixPath(rel_path)).resolve()
@@ -200,15 +246,25 @@ class SourceArchive:
 
     @staticmethod
     def bind_event_path(session: SourceStageSession, event_index: int, resolved_path: str) -> None:
-        for url in session.url_keys_by_event[event_index]:
-            paths = session.urls[url]["paths"]
-            if resolved_path not in paths:
+        for key in session.url_keys_by_event[event_index]:
+            paths = session.monthly_urls[key]["paths"]
+            if resolved_path and resolved_path not in paths:
                 paths.append(resolved_path)
 
     def commit(self, session: SourceStageSession) -> None:
+        write_index = bool(session.staged_files or session.index_dirty)
+        monthly_updates: dict[str, dict[str, dict[str, Any]]] = {}
+        for (month, url), info in session.monthly_urls.items():
+            monthly_updates.setdefault(month, {})[url] = info
+        if not write_index and not monthly_updates:
+            return
+
         self.source_dir.mkdir(parents=True, exist_ok=True)
-        previous_index = self.index_path.read_bytes() if self.index_path.exists() else None
-        previous_links = self.links_path.read_bytes() if self.links_path.exists() else None
+        previous_index = (self.index_path.read_bytes() if self.index_path.exists() else None) if write_index else None
+        previous_links: dict[Path, bytes | None] = {}
+        for month in monthly_updates:
+            lp = self.links_path(month)
+            previous_links[lp] = lp.read_bytes() if lp.exists() else None
         created: list[Path] = []
         try:
             for source, rel_path in session.staged_files.values():
@@ -225,28 +281,25 @@ class SourceArchive:
                 finally:
                     if os.path.exists(tmp_name):
                         os.unlink(tmp_name)
-            session.index["urls"].update(session.urls)
-            _atomic_json(self.index_path, session.index)
-            lines = ["# KnowTree 对话网址归档", ""]
-            urls = sorted(session.index["urls"].values(), key=lambda item: item["last_seen_at"], reverse=True)
-            for item in urls:
-                label = item["label"].replace("\r", " ").replace("\n", " ")
-                label = re.sub(r"([\\\[\]])", r"\\\1", label)
-                url = item["url"].replace("(", "%28").replace(")", "%29").replace(">", "%3E")
-                paths = "、".join("`" + path.replace("`", "\\`") + "`" for path in item["paths"])
-                lines.append(f"- [{item['last_seen_at']}] [{label}](<{url}>) — {paths}")
-            _atomic_write(self.links_path, "\n".join(lines) + "\n")
+            if write_index:
+                _atomic_json(self.index_path, session.index)
+            for month, updated_entries in monthly_updates.items():
+                merged = dict(session.loaded_months.get(month, {}))
+                merged.update(updated_entries)
+                _atomic_write(self.links_path(month), _render_links_md(month, merged))
         except Exception:
             for target in created:
                 target.unlink(missing_ok=True)
-            if previous_index is None:
-                self.index_path.unlink(missing_ok=True)
-            else:
-                _atomic_write(self.index_path, previous_index.decode("utf-8"))
-            if previous_links is None:
-                self.links_path.unlink(missing_ok=True)
-            else:
-                _atomic_write(self.links_path, previous_links.decode("utf-8"))
+            if write_index:
+                if previous_index is None:
+                    self.index_path.unlink(missing_ok=True)
+                else:
+                    _atomic_write(self.index_path, previous_index.decode("utf-8"))
+            for lp, prev in previous_links.items():
+                if prev is None:
+                    lp.unlink(missing_ok=True)
+                else:
+                    _atomic_write(lp, prev.decode("utf-8"))
             raise
 
     def resolve_for_dashboard(self, ref: SourceRef, *, output_dir: Path | None = None) -> dict[str, Any]:
