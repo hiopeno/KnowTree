@@ -1391,3 +1391,233 @@ def test_curriculum_model_env_override_and_unified_client_mapping(monkeypatch: A
         "claude",
     )
     assert integrations.resolve_clients_for_targets(None, ["/tmp/custom"]) == ()
+
+
+def _load_named_script(name: str, filename: str) -> ModuleType:
+    path = Path(__file__).resolve().parent.parent / "scripts" / filename
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_start_rsshub_port_node_probe_status_daemon_and_stop(tmp_path: Path, monkeypatch: Any) -> None:
+    import subprocess
+    start_mod = _load_named_script("rsshub_start", "rsshub_start.py")
+    rsshub_dir = tmp_path / "RSSHub"
+    rsshub_dir.mkdir()
+    (rsshub_dir / ".env").write_text("# comment\nPORT=1300 # custom\n", encoding="utf-8")
+    assert start_mod.read_rsshub_port(rsshub_dir) == 1300
+    assert start_mod.read_rsshub_port(rsshub_dir, 1450) == 1450
+    import pytest
+    with pytest.raises(ValueError):
+        start_mod.read_rsshub_port(rsshub_dir, 70000)
+
+    # Node probe skips Node 24 and accepts Node 26
+    old_node = tmp_path / "node24"
+    new_node = tmp_path / "node26"
+    old_node.write_text("", encoding="utf-8")
+    new_node.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        start_mod.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(
+            cmd, 0, stdout="v24.22.1\n" if cmd[0] == str(old_node) else "v26.15.0\n", stderr=""
+        ),
+    )
+    with pytest.raises(RuntimeError):
+        start_mod.find_node26_bin(str(old_node))
+    assert start_mod.find_node26_bin(str(new_node)) == new_node
+
+    # Already healthy short-circuits idempotently
+    out: list[str] = []
+    monkeypatch.setattr(start_mod, "is_rsshub_healthy", lambda port, **kw: True)
+    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--status"], output_fn=out.append) == 0
+    assert "1300" in out[-1]
+    out.clear()
+    assert start_mod.ensure_rsshub_running(rsshub_dir, output_fn=out.append) == 0
+    assert "运行中" in out[-1]
+
+    # Missing tsx returns failure
+    monkeypatch.setattr(start_mod, "is_rsshub_healthy", lambda port, **kw: False)
+    out.clear()
+    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--status"], output_fn=out.append) == 1
+    assert start_mod.ensure_rsshub_running(rsshub_dir, output_fn=out.append) == 1
+    assert "pnpm install" in out[-1]
+
+    # Daemon mode launches subprocess with Node 26 PATH, writes PID, and stops cleanly
+    tsx = rsshub_dir / "node_modules" / ".bin" / "tsx"
+    tsx.parent.mkdir(parents=True)
+    tsx.write_text("#!/bin/sh\n", encoding="utf-8")
+    (rsshub_dir / "lib").mkdir()
+    (rsshub_dir / "lib" / "index.ts").write_text("", encoding="utf-8")
+
+    health_checks = iter([False, False, True])
+    monkeypatch.setattr(start_mod, "is_rsshub_healthy", lambda port, **kw: next(health_checks, True))
+    monkeypatch.setattr(start_mod, "find_node26_bin", lambda *_a: new_node)
+    monkeypatch.setattr(start_mod.time, "sleep", lambda _s: None)
+
+    class _FakeProc:
+        pid = 43210
+        returncode = None
+        def poll(self):
+            return None
+
+    captured_env: dict[str, str] = {}
+    def _fake_popen(cmd, **kwargs):
+        captured_env.update(kwargs["env"])
+        return _FakeProc()
+
+    monkeypatch.setattr(start_mod.subprocess, "Popen", _fake_popen)
+    out.clear()
+    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--daemon"], output_fn=out.append) == 0
+    assert captured_env["PATH"].startswith(str(new_node.parent))
+    assert captured_env["NODE_ENV"] == "dev"
+    assert (rsshub_dir / ".rsshub.pid").read_text(encoding="utf-8").strip() == "43210"
+
+    killed: list[tuple[int, int]] = []
+    alive = [True, False]
+    def _fake_kill(pid: int, sig: int) -> None:
+        if sig == 0:
+            if alive and alive.pop(0):
+                return
+            raise ProcessLookupError
+        killed.append((pid, sig))
+
+    monkeypatch.setattr(start_mod.os, "kill", _fake_kill)
+    out.clear()
+    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--stop"], output_fn=out.append) == 0
+    assert killed and killed[0][0] == 43210
+    assert not (rsshub_dir / ".rsshub.pid").exists()
+
+
+def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
+    cfg_mod = _load_named_script("configure_briefing", "configure_briefing.py")
+    from knowtree.briefings import load_feeds
+
+    data_dir = tmp_path / "data"
+    rsshub_dir = tmp_path / "RSSHub"
+    rsshub_dir.mkdir()
+    (rsshub_dir / ".env").write_text("# TWITTER_AUTH_TOKEN=\n", encoding="utf-8")
+    assert not cfg_mod.has_twitter_auth_token(rsshub_dir)
+
+    url = cfg_mod.build_arxiv_url(
+        ["context compression", "KV cache"],
+        must_match=["agent", "LLM"],
+        categories=["cs.AI", "cs.CL"],
+        limit=15,
+    )
+    assert "all:(%22context+compression%22+OR+%22KV+cache%22)+AND+all:(agent+OR+LLM)" in url
+    assert "(cat:cs.AI+OR+cat:cs.CL)" in url and "max_results=15" in url
+    assert " " not in url
+    assert cfg_mod.normalize_x_handle("https://x.com/karpathy/status/123") == "karpathy"
+    assert cfg_mod.normalize_x_handle("@OpenAI") == "OpenAI"
+    import pytest
+    with pytest.raises(ValueError):
+        cfg_mod.normalize_x_handle("bad handle!")
+
+    out: list[str] = []
+    # CLI mode: add arXiv + X + disable + enable + remove + list
+    assert cfg_mod.main([
+        "--data-dir", str(data_dir), "--rsshub-dir", str(rsshub_dir),
+        "--add-arxiv-name", "arXiv · Speculative Decoding",
+        "--arxiv-keywords", "speculative decoding, drafting",
+        "--arxiv-and", "LLM", "--arxiv-cats", "cs.CL", "--limit", "8",
+        "--add-x", "@karpathy,https://x.com/OpenAI",
+        "--disable", "x-elonmusk", "--list",
+    ], output_fn=out.append) == 0
+    assert "TWITTER_AUTH_TOKEN" in "\n".join(out)
+    feeds = {f.id: f for f in load_feeds(data_dir / "briefings")}
+    assert "arxiv_speculative_decoding" in feeds
+    assert feeds["x-karpathy"].url == "http://localhost:1200/twitter/user/karpathy"
+    assert feeds["x-openai"].url == "http://localhost:1200/twitter/user/OpenAI"
+    assert feeds["x-elonmusk"].enabled is False
+    assert cfg_mod.main([
+        "--data-dir", str(data_dir), "--rsshub-dir", str(rsshub_dir),
+        "--enable", "x-elonmusk", "--remove", "x-openai",
+    ], output_fn=out.append) == 0
+    feeds_after = {f.id: f for f in load_feeds(data_dir / "briefings")}
+    assert feeds_after["x-elonmusk"].enabled is True
+    assert "x-openai" not in feeds_after
+
+    # Interactive mode: add one X feed, toggle first feed, reset, exit
+    (rsshub_dir / ".env").write_text("TWITTER_AUTH_TOKEN=secret\n", encoding="utf-8")
+    assert cfg_mod.has_twitter_auth_token(rsshub_dir)
+    answers = iter(["2", "@ylecun", "5", "5", "0"])
+    out.clear()
+    assert cfg_mod.main(
+        ["--data-dir", str(data_dir), "--rsshub-dir", str(rsshub_dir)],
+        input_fn=lambda _: next(answers),
+        output_fn=out.append,
+    ) == 0
+    reset_feeds = load_feeds(data_dir / "briefings")
+    assert [f.id for f in reset_feeds] == ["arxiv-agent-context-compression", "x-elonmusk"]
+
+
+def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -> None:
+    run_mod = _load_named_script("run_briefing", "run_briefing.py")
+    from knowtree.briefings import init_feeds, load_seen
+
+    data_dir = tmp_path / "data"
+    out_html = tmp_path / "dashboard.html"
+    rss_xml = b'<rss version="2.0"><channel><item><title>Agent Memory</title><guid>g1</guid><link>https://example.org/p1</link><description>Summary</description></item></channel></rss>'
+
+    started_ports: list[int] = []
+    opened_paths: list[Path] = []
+    out: list[str] = []
+
+    def _fake_ensure(_rsshub_dir: Path, *, port: int | None = None, **_kw: Any) -> int:
+        assert port is not None
+        started_ports.append(port)
+        return 0
+
+    # 1. Dry-run saves nothing and exports nothing, still auto-starts local RSSHub
+    code = run_mod.main(
+        ["--data-dir", str(data_dir), "--dry-run", "--output", str(out_html), "--date", "2026-12-17", "--json"],
+        output_fn=out.append,
+        fetch_fn=lambda url, **kw: rss_xml,
+        ensure_rsshub_fn=_fake_ensure,
+        open_fn=lambda p: opened_paths.append(p) or True,
+    )
+    assert code == 0
+    assert started_ports == [1200]
+    dry_payload = json.loads(out[0])
+    assert dry_payload["ok"] is True and dry_payload["dry_run"] is True and len(dry_payload["items"]) == 1
+    assert not (data_dir / "briefings" / "2026-12-17.json").exists()
+    assert not out_html.exists()
+
+    # 2. Normal run with partial failure (X fails, arXiv succeeds) -> exit 0, saves, exports & opens
+    def _partial_fetch(url: str, **kw: Any) -> bytes:
+        if "twitter" in url:
+            raise ValueError("X 路由未登录被拒或受限")
+        return rss_xml
+
+    out.clear()
+    started_ports.clear()
+    code = run_mod.main(
+        ["--data-dir", str(data_dir), "--output", str(out_html), "--open", "--no-auto-start", "--date", "2026-12-17", "--json"],
+        output_fn=out.append,
+        fetch_fn=_partial_fetch,
+        ensure_rsshub_fn=_fake_ensure,
+        open_fn=lambda p: opened_paths.append(p) or True,
+    )
+    assert code == 0
+    assert started_ports == []
+    payload = json.loads(out[0])
+    assert payload["ok"] is True and payload["opened"] is True
+    assert out_html.is_file() and opened_paths == [out_html.resolve()]
+    assert len(load_seen(data_dir / "briefings")["items"]) == 1
+
+    # 3. All feeds failing -> exit code 1 and ok=False
+    init_feeds(data_dir / "briefings")
+    out.clear()
+    code = run_mod.main(
+        ["--data-dir", str(data_dir), "--no-export", "--no-auto-start", "--date", "2026-12-18", "--json"],
+        output_fn=out.append,
+        fetch_fn=lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("network down")),
+        ensure_rsshub_fn=_fake_ensure,
+    )
+    assert code == 1
+    assert json.loads(out[0])["ok"] is False
