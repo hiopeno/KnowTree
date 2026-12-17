@@ -166,7 +166,7 @@ class TestSkillDocumentContract:
             "grounding-api-redirect",
             "ERR_CONFIG_NOT_FOUND",
             "正在/准备新学的课",
-            "data/curriculum/<course_id>.json",
+            "data/specs/<course_id>.json",
             "MECE",
             "Week 1",
             "Lecture 3",

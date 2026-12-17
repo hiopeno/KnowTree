@@ -443,7 +443,7 @@ class TestDataDirAndAtomicWrites:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        target = tmp_path / "courses" / "cs_os.json"
+        target = tmp_path / "trees" / "cs_os.json"
         atomic_write_json(target, {"version": 1, "name": "操作系统"})
         assert json.loads(target.read_text(encoding="utf-8")) == {
             "version": 1,
@@ -1206,7 +1206,7 @@ class TestChangelogSearchAndEdgeCases:
         tmp_path: Path,
     ) -> None:
         store = KnowTreeStore(tmp_path / "data")
-        spec_dir = tmp_path / "curriculum"
+        spec_dir = tmp_path / "specs"
         spec_dir.mkdir()
 
         # Course 1: imported from archived curriculum spec (ebbinghaus, rating=0)
@@ -1368,7 +1368,7 @@ class TestChangelogSearchAndEdgeCases:
 
     def test_reset_interactions_ignores_mismatched_archived_spec(self, tmp_path: Path) -> None:
         store = KnowTreeStore(tmp_path / "data")
-        spec_dir = tmp_path / "curriculum"
+        spec_dir = tmp_path / "specs"
         spec_dir.mkdir()
         # Write a different spec sharing the same course_id
         (spec_dir / "cs_demo.json").write_text(

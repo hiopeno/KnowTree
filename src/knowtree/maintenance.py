@@ -42,7 +42,7 @@ def _try_rebuild_course_from_spec(
     store: KnowTreeStore, course: Course, spec_dirs: Sequence[Path | str]
 ) -> Course | None:
     candidates: list[Path] = []
-    for raw in (store.data_dir / "curriculum", *(Path(path).expanduser() for path in spec_dirs)):
+    for raw in (store.data_dir / "specs", *(Path(path).expanduser() for path in spec_dirs)):
         path = raw.resolve()
         if path not in candidates:
             candidates.append(path)
@@ -176,8 +176,8 @@ def reset_interactions(
         reset_other_courses: list[dict[str, Any]] = []
         reset_courses: list[dict[str, Any]] = []
         unchanged: list[str] = []
-        if store.courses_dir.is_dir():
-            for path in sorted(store.courses_dir.glob("*.json")):
+        if store.trees_dir.is_dir():
+            for path in sorted(store.trees_dir.glob("*.json")):
                 try:
                     course = Course.from_dict(json.loads(path.read_text(encoding="utf-8")))
                 except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):

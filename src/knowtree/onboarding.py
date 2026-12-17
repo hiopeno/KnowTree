@@ -71,7 +71,7 @@ from knowtree.templates import (
 from knowtree.utils import normalize_key, resolve_date_and_timestamp, slugify_id, split_csv_tokens
 from knowtree.viz import export_dashboard
 
-DEFAULT_CURRICULUM_DIR = DEFAULT_REPO_ROOT / "data" / "curriculum"
+DEFAULT_SPECS_DIR = DEFAULT_REPO_ROOT / "data" / "specs"
 DEFAULT_SOURCE_DIR = DEFAULT_REPO_ROOT / "data" / "chat_file_source"
 
 # ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ def _make_course_plan_entry(
     origin: CourseOrigin,
     ceiling_mode: CeilingMode,
     source_kind: str,
-    curriculum_dir: Path,
+    specs_dir: Path,
     course_id: str | None = None,
     spec_path: Path | None = None,
     template_id: str | None = None,
@@ -153,7 +153,7 @@ def _make_course_plan_entry(
         str(spec_path.expanduser().resolve())
         if spec_path is not None
         else (
-            str((curriculum_dir / f"{resolved_cid}.json").resolve())
+            str((specs_dir / f"{resolved_cid}.json").resolve())
             if source_kind == "agent"
             else None
         )
@@ -170,7 +170,7 @@ def _make_course_plan_entry(
     }
 
 
-def _other_knowledge_entries(curriculum_dir: Path) -> list[dict[str, Any]]:
+def _other_knowledge_entries(specs_dir: Path) -> list[dict[str, Any]]:
     return [
         _make_course_plan_entry(
             name=tpl.name,
@@ -179,7 +179,7 @@ def _other_knowledge_entries(curriculum_dir: Path) -> list[dict[str, Any]]:
             origin=tpl.default_origin,
             ceiling_mode=default_ceiling_mode(tpl.default_origin),
             source_kind="builtin",
-            curriculum_dir=curriculum_dir,
+            specs_dir=specs_dir,
             template_id=tpl.course_id,
         )
         for tpl in OTHER_KNOWLEDGE_TEMPLATES
@@ -189,7 +189,7 @@ def _other_knowledge_entries(curriculum_dir: Path) -> list[dict[str, Any]]:
 def _collect_extra_spec_entries(
     spec_paths: Sequence[str],
     *,
-    curriculum_dir: Path,
+    specs_dir: Path,
 ) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for raw_path in spec_paths:
@@ -205,7 +205,7 @@ def _collect_extra_spec_entries(
                 origin=course.origin,
                 ceiling_mode=course.ceiling_mode,
                 source_kind="extra_spec",
-                curriculum_dir=curriculum_dir,
+                specs_dir=specs_dir,
                 spec_path=spec_p,
             )
         entry["course"] = course
@@ -227,18 +227,18 @@ def _append_extra_specs_and_inbox(
     seen_ids: set[str],
     *,
     spec_paths: Sequence[str],
-    curriculum_dir: Path,
+    specs_dir: Path,
 ) -> None:
-    for entry in _collect_extra_spec_entries(spec_paths, curriculum_dir=curriculum_dir):
+    for entry in _collect_extra_spec_entries(spec_paths, specs_dir=specs_dir):
         _append_unique_entry(entries, seen_ids, entry)
-    for entry in _other_knowledge_entries(curriculum_dir):
+    for entry in _other_knowledge_entries(specs_dir):
         _append_unique_entry(entries, seen_ids, entry)
 
 
 def _build_plan_from_config_file(
     cfg_path: Path,
     *,
-    curriculum_dir: Path,
+    specs_dir: Path,
     use_builtin: bool,
 ) -> tuple[UserProfile, list[dict[str, Any]]]:
     if not cfg_path.is_file():
@@ -264,7 +264,7 @@ def _build_plan_from_config_file(
                 origin=course.origin,
                 ceiling_mode=course.ceiling_mode,
                 source_kind="config_spec",
-                curriculum_dir=curriculum_dir,
+                specs_dir=specs_dir,
             )
             entry["course"] = course
         else:
@@ -295,7 +295,7 @@ def _build_plan_from_config_file(
                 origin=origin,
                 ceiling_mode=ceiling_mode,
                 source_kind=source_kind,
-                curriculum_dir=curriculum_dir,
+                specs_dir=specs_dir,
                 template_id=tpl.course_id if tpl else None,
             )
 
@@ -305,7 +305,7 @@ def _build_plan_from_config_file(
 
     _append_extra_specs_and_inbox(
         entries, seen_ids, spec_paths=raw.get("extra_specs", []),
-        curriculum_dir=curriculum_dir,
+        specs_dir=specs_dir,
     )
 
     return user, entries
@@ -331,7 +331,7 @@ def _is_template_skipped(tpl: CourseTemplate, skipped_keys: set[str]) -> bool:
 def collect_init_plan(
     args: argparse.Namespace,
     *,
-    curriculum_dir: Path,
+    specs_dir: Path,
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
     existing_user: UserProfile | None = None,
@@ -344,22 +344,22 @@ def collect_init_plan(
         key=lambda template: template.default_origin != CourseOrigin.COLD_START,
     )
     if args.config:
-        return _collect_config_plan(args, curriculum_dir, use_builtin, skipped_keys)
+        return _collect_config_plan(args, specs_dir, use_builtin, skipped_keys)
     if args.non_interactive:
         return _collect_noninteractive_plan(
-            args, curriculum_dir, use_builtin, skipped_keys, default_templates,
+            args, specs_dir, use_builtin, skipped_keys, default_templates,
         )
     return _collect_interactive_plan(
-        args, curriculum_dir, use_builtin, skipped_keys, default_templates,
+        args, specs_dir, use_builtin, skipped_keys, default_templates,
         input_fn, output_fn, existing_user,
     )
 
 
-def _collect_config_plan(args: argparse.Namespace, curriculum_dir: Path,
+def _collect_config_plan(args: argparse.Namespace, specs_dir: Path,
                          use_builtin: bool, skipped_keys: set[str]) -> tuple[UserProfile, list[dict[str, Any]]]:
     user, entries = _build_plan_from_config_file(
         Path(args.config).expanduser(),
-        curriculum_dir=curriculum_dir,
+        specs_dir=specs_dir,
         use_builtin=use_builtin,
     )
     seen_ids = {e["course_id"] for e in entries}
@@ -373,19 +373,19 @@ def _collect_config_plan(args: argparse.Namespace, curriculum_dir: Path,
             origin=c_origin,
             ceiling_mode=c_mode,
             source_kind="builtin" if (use_builtin and tpl is not None) else "agent",
-            curriculum_dir=curriculum_dir,
+            specs_dir=specs_dir,
         )
         if entry["course_id"] not in seen_ids:
             entries.append(entry)
             seen_ids.add(entry["course_id"])
     _append_extra_specs_and_inbox(
         entries, seen_ids, spec_paths=args.extra_specs or [],
-        curriculum_dir=curriculum_dir,
+        specs_dir=specs_dir,
     )
     return user, entries
 
 
-def _collect_noninteractive_plan(args: argparse.Namespace, curriculum_dir: Path,
+def _collect_noninteractive_plan(args: argparse.Namespace, specs_dir: Path,
                                  use_builtin: bool, skipped_keys: set[str],
                                  default_templates: Sequence[CourseTemplate]) -> tuple[UserProfile, list[dict[str, Any]]]:
     # Parse `--course` entries: matching a default template overrides its rating/mode
@@ -422,7 +422,7 @@ def _collect_noninteractive_plan(args: argparse.Namespace, curriculum_dir: Path,
             origin=origin,
             ceiling_mode=cmode,
             source_kind="builtin" if use_builtin else "agent",
-            curriculum_dir=curriculum_dir,
+            specs_dir=specs_dir,
             template_id=tpl.course_id,
         )
         entries.append(entry)
@@ -438,7 +438,7 @@ def _collect_noninteractive_plan(args: argparse.Namespace, curriculum_dir: Path,
             origin=c_origin,
             ceiling_mode=c_mode,
             source_kind="builtin" if (use_builtin and tpl is not None) else "agent",
-            curriculum_dir=curriculum_dir,
+            specs_dir=specs_dir,
         )
         if entry["course_id"] not in seen_ids:
             entries.append(entry)
@@ -446,7 +446,7 @@ def _collect_noninteractive_plan(args: argparse.Namespace, curriculum_dir: Path,
 
     _append_extra_specs_and_inbox(
         entries, seen_ids, spec_paths=args.extra_specs or [],
-        curriculum_dir=curriculum_dir,
+        specs_dir=specs_dir,
     )
 
     if args.focus_topics:
@@ -462,7 +462,7 @@ def _collect_noninteractive_plan(args: argparse.Namespace, curriculum_dir: Path,
     return user, entries
 
 
-def _collect_interactive_plan(args: argparse.Namespace, curriculum_dir: Path,
+def _collect_interactive_plan(args: argparse.Namespace, specs_dir: Path,
                               use_builtin: bool, skipped_keys: set[str],
                               default_templates: Sequence[CourseTemplate],
                               input_fn: Callable[[str], str], output_fn: Callable[[str], None],
@@ -584,7 +584,7 @@ def _collect_interactive_plan(args: argparse.Namespace, curriculum_dir: Path,
             origin=origin,
             ceiling_mode=cmode,
             source_kind=src_kind,
-            curriculum_dir=curriculum_dir,
+            specs_dir=specs_dir,
         )
         if entry["course_id"] not in seen_ids:
             entries.append(entry)
@@ -592,7 +592,7 @@ def _collect_interactive_plan(args: argparse.Namespace, curriculum_dir: Path,
 
     _append_extra_specs_and_inbox(
         entries, seen_ids, spec_paths=args.extra_specs or [],
-        curriculum_dir=curriculum_dir,
+        specs_dir=specs_dir,
     )
 
     user = UserProfile(education=education, major=major, focus_topics=focus_topics)
@@ -757,7 +757,7 @@ def _render_status(
     home_dir: Path | None,
     skills_root: Path,
     data_dir: Path,
-    curriculum_dir: Path,
+    specs_dir: Path,
     output_fn: Callable[[str], None],
     which_fn: Callable[[str], str | None],
 ) -> int:
@@ -798,10 +798,10 @@ def _render_status(
         else "Antigravity CLI (agy): 未检测到（可使用 --agy-bin / --agent-cmd 或 --use-builtin）"
     )
     archived_curricula = (
-        sorted(curriculum_dir.glob("*.json")) if curriculum_dir.is_dir() else []
+        sorted(specs_dir.glob("*.json")) if specs_dir.is_dir() else []
     )
     output_fn(
-        f"结构化课程大纲归档目录：{curriculum_dir}（共 {len(archived_curricula)} 份 JSON）"
+        f"结构化课程大纲归档目录：{specs_dir}（共 {len(archived_curricula)} 份 JSON）"
     )
 
     output_fn(f"\n=== KnowTree 知识树状态（{data_dir}） ===")
@@ -906,9 +906,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="KnowTree 数据目录（默认 $KNOWTREE_HOME 或仓库 data/）",
     )
     parser.add_argument(
-        "--curriculum-dir",
+        "--specs-dir",
         default=None,
-        help=f"联网检索生成的结构化课程大纲归档目录（默认：{DEFAULT_CURRICULUM_DIR}）",
+        help=f"联网检索生成的结构化课程大纲归档目录（默认：{DEFAULT_SPECS_DIR}）",
     )
     parser.add_argument(
         "--source-dir",
@@ -1065,7 +1065,7 @@ def _execute_imports(entries: list[dict[str, Any]], *, store: KnowTreeStore,
 
 def run_onboarding(argv: Sequence[str] | None = None, *,
                    skills_root: Path = DEFAULT_SKILLS_SOURCE_DIR,
-                   home_dir: Path | None = None, curriculum_dir: Path | None = None,
+                   home_dir: Path | None = None, specs_dir: Path | None = None,
                    input_fn: Callable[[str], str] = input,
                    output_fn: Callable[[str], None] = default_output,
                    which_fn: Callable[[str], str | None] = shutil.which,
@@ -1074,13 +1074,13 @@ def run_onboarding(argv: Sequence[str] | None = None, *,
     args = parser.parse_args(list(argv) if argv is not None else None)
     data_dir = Path(args.data_dir).expanduser() if args.data_dir else (
         home_dir / ".knowtree" if home_dir else resolve_data_dir(None))
-    curr_dir = Path(args.curriculum_dir).expanduser().resolve() if args.curriculum_dir else (
-        curriculum_dir.resolve() if curriculum_dir else
-        ((data_dir / "curriculum").resolve() if home_dir else DEFAULT_CURRICULUM_DIR.resolve()))
+    curr_dir = Path(args.specs_dir).expanduser().resolve() if args.specs_dir else (
+        specs_dir.resolve() if specs_dir else
+        ((data_dir / "specs").resolve() if home_dir else DEFAULT_SPECS_DIR.resolve()))
     skills = discover_skills(skills_root)
     if args.status:
         return _render_status(skills, home_dir=home_dir, skills_root=skills_root,
-                              data_dir=data_dir, curriculum_dir=curr_dir,
+                              data_dir=data_dir, specs_dir=curr_dir,
                               output_fn=output_fn, which_fn=which_fn)
     if not skills and not args.skip_skills:
         output_fn(f"未发现 Skill 文件：{skills_root}")
@@ -1109,12 +1109,12 @@ def run_onboarding(argv: Sequence[str] | None = None, *,
             if args.config or args.non_interactive:
                 output_fn(f"复用已有用户画像：{user.education} · {user.major}")
             _, entries = collect_init_plan(
-                args, curriculum_dir=curr_dir, input_fn=input_fn,
+                args, specs_dir=curr_dir, input_fn=input_fn,
                 output_fn=output_fn, existing_user=user,
             )
         else:
             user, entries = collect_init_plan(
-                args, curriculum_dir=curr_dir, input_fn=input_fn, output_fn=output_fn,
+                args, specs_dir=curr_dir, input_fn=input_fn, output_fn=output_fn,
             )
     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         output_fn(f"初始化参数错误：{exc}")

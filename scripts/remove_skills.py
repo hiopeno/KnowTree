@@ -180,7 +180,7 @@ def main(
 
     output_fn(f"\n卸载完成，共移除 {len(removable)} 项 KnowTree Skill 与集成配置。")
     output_fn(
-        "提示：用户学习数据（~/.knowtree 与 data/）未受影响；"
+        "提示：用户学习数据（data/）未受影响；"
         "如需清理数据请运行 `python3 scripts/clean_local_data.py`。"
     )
     return 1 if skipped else 0

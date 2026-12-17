@@ -12,7 +12,7 @@ description: >-
 
 # KnowTree Course Curriculum Builder (Anti-Drift Sub-Skill)
 
-> **Core Principle (LLM Researches & Structures, Python Validates & Persists)**: Use web search to ground every course in authoritative sources, preserve the official course directory and its unit boundaries whenever available, ask **only one course-level 5-tier rating**, and persist strictly via `knowtree import-course` (never hand-edit `~/.knowtree/courses/*.json`). When no explicit directory exists, organize concepts by coherent knowledge domain rather than week or lecture.
+> **Core Principle (LLM Researches & Structures, Python Validates & Persists)**: Use web search to ground every course in authoritative sources, preserve the official course directory and its unit boundaries whenever available, ask **only one course-level 5-tier rating**, and persist strictly via `knowtree import-course` (never hand-edit `data/trees/*.json`). When no explicit directory exists, organize concepts by coherent knowledge domain rather than week or lecture.
 
 ## Step 1: Check Existing Courses & Disciplines First
 
@@ -54,10 +54,10 @@ Before importing, present a **concise Markdown tree preview** (L3 modules + L4 c
 
 ## Step 5: Deterministic Validation, Archive & Atomic Import
 
-Once the user confirms, save the structured curriculum Spec JSON to **`data/curriculum/<course_id>.json`** (inside the KnowTree project workspace, or `~/.knowtree/curriculum/<course_id>.json` when running outside the workspace; ensure the parent directory exists) and run:
+Once the user confirms, save the structured curriculum Spec JSON to **`data/specs/<course_id>.json`** (inside the KnowTree data directory; ensure the parent directory exists) and run:
 
 ```bash
-knowtree import-course --spec data/curriculum/<course_id>.json --json
+knowtree import-course --spec data/specs/<course_id>.json --json
 ```
 
 **Required Spec JSON Schema**:

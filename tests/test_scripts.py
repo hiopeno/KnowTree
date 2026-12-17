@@ -29,8 +29,8 @@ def _load_clean_script() -> ModuleType:
 
 
 def _populate_knowtree_dir(base: Path) -> None:
-    (base / "courses").mkdir(parents=True, exist_ok=True)
-    (base / "curriculum").mkdir(parents=True, exist_ok=True)
+    (base / "trees").mkdir(parents=True, exist_ok=True)
+    (base / "specs").mkdir(parents=True, exist_ok=True)
     (base / "chat_file_source" / "2026-12").mkdir(parents=True, exist_ok=True)
     (base / "chat_file_source" / ".index.json").write_text('{"schema_version":1,"files":{}}\n', encoding="utf-8")
     (base / "chat_file_source" / "2026-12" / "links.md").write_text("# links\n", encoding="utf-8")
@@ -38,8 +38,8 @@ def _populate_knowtree_dir(base: Path) -> None:
     (base / "config.json").write_text('{"schema_version":"1.0"}\n', encoding="utf-8")
     (base / "changelog.jsonl").write_text("{}\n", encoding="utf-8")
     (base / ".init_state.json").write_text('{"status":"in_progress"}\n', encoding="utf-8")
-    (base / "courses" / "cs336.json").write_text("{}\n", encoding="utf-8")
-    (base / "curriculum" / "cs336_llm_scratch.json").write_text("{}\n", encoding="utf-8")
+    (base / "trees" / "cs336.json").write_text("{}\n", encoding="utf-8")
+    (base / "specs" / "cs336_llm_scratch.json").write_text("{}\n", encoding="utf-8")
     (base / "dashboard.html").write_text("<html></html>", encoding="utf-8")
     (base / ".knowtree.lock").write_text("", encoding="utf-8")
     # Unrelated user file must NEVER be deleted
@@ -98,7 +98,7 @@ def test_clean_local_data_dry_run_keep_config_and_full_clean(tmp_path: Path) -> 
     )
     assert code == 0
     assert "dry-run" in "\n".join(out)
-    assert (fake_home_data / "courses" / "cs336.json").exists()
+    assert (fake_home_data / "trees" / "cs336.json").exists()
     assert (fake_home_data / ".init_state.json").exists()
     assert (fake_workspace / "dashboard.html").exists()
 
@@ -126,11 +126,11 @@ def test_clean_local_data_dry_run_keep_config_and_full_clean(tmp_path: Path) -> 
     assert (fake_home_data / "config.json").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
     assert not (fake_home_data / ".init_state.json").exists()
-    assert not (fake_home_data / "courses").exists()
-    assert not (fake_home_data / "curriculum").exists()
+    assert not (fake_home_data / "trees").exists()
+    assert not (fake_home_data / "specs").exists()
     assert not (fake_home_data / "changelog.jsonl").exists()
     assert not (fake_home_data / "dashboard.html").exists()
-    assert (fake_workspace / "data" / "courses" / "cs336.json").exists()
+    assert (fake_workspace / "data" / "trees" / "cs336.json").exists()
 
     # 4. --workspace-only --yes cleans workspace data/ and dashboard.html only
     out.clear()
@@ -140,7 +140,7 @@ def test_clean_local_data_dry_run_keep_config_and_full_clean(tmp_path: Path) -> 
         output_fn=out.append,
     )
     assert code == 0
-    assert not (fake_workspace / "data" / "courses").exists()
+    assert not (fake_workspace / "data" / "trees").exists()
     assert not (fake_workspace / "data" / "config.json").exists()
     assert not (fake_workspace / "data" / ".init_state.json").exists()
     assert not (fake_workspace / "dashboard.html").exists()
@@ -408,7 +408,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         assert "不超过 200 个" in prompt
         assert "knowtree import-course --spec" not in prompt
         assert "2026" in prompt
-        assert spec_path.parent == (tmp_path / "custom_curriculum").resolve()
+        assert spec_path.parent == (tmp_path / "custom_specs").resolve()
 
         cid = str(course_entry["course_id"])
         if cid == "math_linear_algebra":
@@ -455,15 +455,15 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
         return 0, "ok", ""
 
-    curriculum_dir = tmp_path / "custom_curriculum"
+    specs_dir = tmp_path / "custom_specs"
     out: list[str] = []
     code = mod.run_onboarding(
         [
             "--non-interactive",
             "--data-dir",
             str(data_dir),
-            "--curriculum-dir",
-            str(curriculum_dir),
+            "--specs-dir",
+            str(specs_dir),
             "--course",
             "线性代数:60",
             "--course",
@@ -486,8 +486,8 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
     assert la_attempts["count"] == 2
     assert "自动修复" in "\n".join(out)
     assert not (data_dir / ".init_state.json").exists()
-    # All 3 web-researched structured curricula archived canonically under curriculum_dir
-    archived_files = sorted(p.name for p in curriculum_dir.glob("*.json"))
+    # All 3 web-researched structured specs archived canonically under specs_dir
+    archived_files = sorted(p.name for p in specs_dir.glob("*.json"))
     assert archived_files == [
         "cs336_llm_scratch.json",
         "math_linear_algebra.json",
@@ -573,9 +573,9 @@ def test_init_skills_rerun_skips_imported_courses_and_reuses_archive(tmp_path: P
     home = tmp_path / "home"
     home.mkdir()
     data_dir = tmp_path / "data"
-    curriculum_dir = tmp_path / "curriculum"
-    curriculum_dir.mkdir()
-    archived = curriculum_dir / "cs336_llm_scratch.json"
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    archived = specs_dir / "cs336_llm_scratch.json"
     archived.write_text(json.dumps(_sample_spec(
         course_id="cs336_llm_scratch", discipline="大模型与系统前沿", name="CS336",
         origin="added", ceiling_mode="ebbinghaus", initial_rating=30,
@@ -589,7 +589,7 @@ def test_init_skills_rerun_skips_imported_courses_and_reuses_archive(tmp_path: P
 
     out: list[str] = []
     code = onboarding.run_onboarding([
-        "--non-interactive", "--data-dir", str(data_dir), "--curriculum-dir", str(curriculum_dir),
+        "--non-interactive", "--data-dir", str(data_dir), "--specs-dir", str(specs_dir),
         "--course", "CS336:30", "--skip-course", "线性代数,Learn Claude Code,CMU 11-768",
     ], home_dir=home, output_fn=out.append, agent_runner=runner)
     assert code == 0, "\n".join(out)
@@ -600,7 +600,7 @@ def test_init_skills_rerun_skips_imported_courses_and_reuses_archive(tmp_path: P
     # A second run sees the course file and skips it without any checkpoint flags.
     out.clear()
     code = onboarding.run_onboarding([
-        "--non-interactive", "--data-dir", str(data_dir), "--curriculum-dir", str(curriculum_dir),
+        "--non-interactive", "--data-dir", str(data_dir), "--specs-dir", str(specs_dir),
         "--course", "CS336:30", "--skip-course", "线性代数,Learn Claude Code,CMU 11-768",
     ], home_dir=home, output_fn=out.append, agent_runner=runner)
     assert code == 0, "\n".join(out)
@@ -659,7 +659,7 @@ def test_agent_zero_exit_without_spec_retries(tmp_path: Path) -> None:
     out: list[str] = []
     code = onboarding.run_onboarding([
         "--non-interactive", "--skip-skills", "--skip-mcp", "--data-dir", str(data_dir),
-        "--curriculum-dir", str(tmp_path / "curricula"), "--course", "样例课程",
+        "--specs-dir", str(tmp_path / "specs"), "--course", "样例课程",
         "--skip-course", "线性代数,CS336,Learn Claude Code,CMU 11-768",
     ], home_dir=home, output_fn=out.append, agent_runner=runner)
     assert code == 0, "\n".join(out)
@@ -1190,8 +1190,8 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     mod = _load_clean_script()
     fake_home_data = tmp_path / "home_knowtree"
     fake_workspace = tmp_path / "workspace"
-    ws_curriculum = fake_workspace / "data" / "curriculum"
-    ws_curriculum.mkdir(parents=True)
+    ws_specs = fake_workspace / "data" / "specs"
+    ws_specs.mkdir(parents=True)
 
     spec_data = _sample_spec(
         course_id="cs_sample",
@@ -1201,7 +1201,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
         ceiling_mode="ebbinghaus",
         initial_rating=0,
     )
-    (ws_curriculum / "cs_sample.json").write_text(
+    (ws_specs / "cs_sample.json").write_text(
         json.dumps(spec_data, ensure_ascii=False), encoding="utf-8"
     )
     (fake_home_data / "unrelated_note.txt").parent.mkdir(parents=True, exist_ok=True)
@@ -1280,7 +1280,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert not store.source_dir.exists()
     assert (fake_home_data / "config.json").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
-    assert (ws_curriculum / "cs_sample.json").exists()
+    assert (ws_specs / "cs_sample.json").exists()
     reloaded = store.load_course("cs_sample")
     assert [c.name for c in reloaded.modules[0].children] == ["核心概念甲", "核心概念乙"]
     assert all(isinstance(c, LeafNode) and c.evidence_count == 0 and not c.misconceptions for c in reloaded.modules[0].children)
@@ -1326,8 +1326,8 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     )
     assert code == 0
     assert not (fake_home_data / "config.json").exists()
-    assert not (fake_home_data / "courses").exists()
-    assert not ws_curriculum.exists()
+    assert not (fake_home_data / "trees").exists()
+    assert not ws_specs.exists()
     assert not (fake_workspace / "data" / "chat_file_source").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
 

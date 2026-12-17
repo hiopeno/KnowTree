@@ -12,7 +12,7 @@ AI 时代个人动态知识树与伴随式学习工具（Python 3.11+，纯文�
 - **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 summary/get/search/update/set/review/history 七个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
 - **零依赖静态可视化看板与运维脚本（`viz.py` / `scripts/`）**：一键导出并打开本地单页交互看板，提供节点历史误区、新学内容、学习背景和分钟级变更时间轴；配套一体化初始化（支持幂等续跑）、清理与 Skill 卸载脚本。
 
-> **内置精简默认课程**：冷启动默认包含 **`线性代数`**（10 模块 / 60 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，17 模块 / 109 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 98 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 23 模块 / 138 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/curriculum/` 并经 `knowtree import-course` 导入。
+> **内置精简默认课程**：冷启动默认包含 **`线性代数`**（10 模块 / 60 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，17 模块 / 109 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 98 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 23 模块 / 138 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/specs/` 并经 `knowtree import-course` 导入。
 
 课程 JSON 的叶节点使用 `misconceptions` 保存历史误区，并用 `learned_entries` 保存带分钟时间、学习内容、背景与 `SourceRef` 来源的记录。对话附件集中归档在 `data/chat_file_source/`，按月保存并以 `.index.json` 做文件 SHA-256 跨月去重，`YYYY-MM/links.md` 按月幂等记录关联网址。变更日志也保存本次更新的 `learned`、`context` 与 `sources`。所有归档均本地离线完成，不抓取 URL 内容。
 
@@ -29,17 +29,17 @@ uv sync --python 3.12
 pip install -e .
 ```
 
-> 默认数据存储于 `~/.knowtree/`（包含 `config.json`、`courses/*.json` 与 `changelog.jsonl`），可通过环境变量 `KNOWTREE_HOME` 或 `--data-dir <path>` 覆盖，建议将 `~/.knowtree/` 作为独立 Git 仓库追踪。
+> 默认数据存储于仓库 `data/` 目录（包含 `config.json`、`trees/*.json`、`specs/*.json`、`chat_file_source/` 与 `changelog.jsonl`），可通过环境变量 `KNOWTREE_HOME` 或 `--data-dir <path>` 覆盖。
 
 ## 2. 一体化初始化（挂载 Skill + 用户画像 + Neon High 实时建树 + 幂等续跑）
 
-Skill 文件位于仓库内的 `skill/knowtree-learning/SKILL.md` 与 `skill/knowtree-curriculum/SKILL.md`。推荐使用内置一体化初始化脚本一次性完成 **Skill 软链接挂载、用户信息记录、调用 Gemini 4 Neon (High) 配合本地 `knowtree-curriculum` 优先联网检索最新一期官方目录、将结构化大纲归档至 `data/curriculum/<course_id>.json` 并初始化知识树**（实时展示检索进度；意外中断后重跑会跳过已导入课程并复用有效归档大纲）：
+Skill 文件位于仓库内的 `skill/knowtree-learning/SKILL.md` 与 `skill/knowtree-curriculum/SKILL.md`。推荐使用内置一体化初始化脚本一次性完成 **Skill 软链接挂载、用户信息记录、调用 Gemini 4 Neon (High) 配合本地 `knowtree-curriculum` 优先联网检索最新一期官方目录、将结构化大纲归档至 `data/specs/<course_id>.json` 并初始化知识树**（实时展示检索进度；意外中断后重跑会跳过已导入课程并复用有效归档大纲）：
 
 ```bash
 # 交互式完整初始化（默认调用 Gemini 4 Neon High + knowtree-curriculum 实时检索最新课程建树）
 python3 scripts/init_skills.py
 
-# 非交互式：动态检索默认 4 门课与自定义课程，归档到 data/curriculum/ 并导出看板
+# 非交互式：动态检索默认 4 门课与自定义课程，归档到 data/specs/ 并导出看板
 python3 scripts/init_skills.py --non-interactive --target all \
   --education "研究生一年级" --major "计算机科学与技术" \
   --course "线性代数:60" --course "CS336:0" \
@@ -104,7 +104,7 @@ knowtree search "上下文压缩" "compaction" "context compact" --json     # �
 knowtree update --path "..." --signal applied --learned "..." --context "..." --source paper.pdf --source https://example.org/paper --json # 可选归档来源
 knowtree set --path "..." --value 60 --json                            # 人工纠偏
 knowtree import-course --builtin cs336_llm_scratch --rating 0        # 离线导入内置课程
-knowtree import-course --spec data/curriculum/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲
+knowtree import-course --spec data/specs/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲
 knowtree review                                                        # 生成 Markdown 遗忘曲线到期解锁清单
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板

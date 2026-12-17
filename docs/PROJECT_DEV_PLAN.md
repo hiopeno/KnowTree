@@ -16,7 +16,7 @@
 2. **全链路纯整数百分制（`0 ~ 100`）**：零浮点数、零贝叶斯平滑；所有展示、存储、计算与回显均为 `0 ~ 100` 整数。
 3. **初始化建骨架，对话中长血肉（L4 → L5）**：课程初始化按**忠于官方目录优先**构建 L3 模块 + 预设 L4 粗粒度叶子（`evidence_count = 0`，不污染复习清单）；真实对话中按需将细粒度机制插入为 L5 子知识点。
 4. **基础概念节点专职服务于历史掌握度**：当 L4 节点升格为分组节点（`GroupNode`）时，仅当原 L4 已有真实实测记录（`evidence_count > 0` / 有笔记 / 有时间戳）才无损迁入 `<L4>/基础概念`；未实测的初始化预设 L4 直接干净升格，不制造幽灵子节点。
-5. **纯文本 Git 友好与语义路由按需加载**：用户数据存储为本地 JSON + JSONL（默认 `~/.knowtree/`），Skill 层采用两步语义路由（会话首轮一次拉取全局 L2+L3 目录，每轮由 Agent 路由后批量 `get` 目标 L4，`search` 保留为辅助兜底）。
+5. **纯文本 Git 友好与语义路由按需加载**：用户数据存储为本地 JSON + JSONL（默认仓库 `data/`），Skill 层采用两步语义路由（会话首轮一次拉取全局 L2+L3 目录，每轮由 Agent 路由后批量 `get` 目标 L4，`search` 保留为辅助兜底）。
 
 ---
 
@@ -37,8 +37,13 @@ KnowTree/
 │   ├── remove_skills.py                 # 独立安全卸载各客户端 KnowTree Skills
 │   ├── clean_local_data.py              # 本地课程、curriculum、知识树、锁文件与看板清理脚本
 │   └── open_dashboard.py                # 一键生成并打开可视化知识树看板
-├── data/                                # 本地运行产物（已 gitignore）
-│   └── curriculum/<course_id>.json      # 联网检索归档的结构化课程大纲 Spec
+├── data/                                # 默认本地学习数据目录（支持 $KNOWTREE_HOME / --data-dir 覆盖，已 gitignore）
+│   ├── config.json                      # 用户画像与基础元数据
+│   ├── .knowtree.lock                   # 跨进程并发写入文件锁（fcntl.flock）
+│   ├── trees/<course_id>.json           # 每门课程独立知识树文件
+│   ├── specs/<course_id>.json           # 联网检索归档的结构化课程大纲 Spec
+│   ├── chat_file_source/                # 对话附件按月归档（YYYY-MM/）与 links.md
+│   └── changelog.jsonl                  # 追加式变更日志
 ├── src/knowtree/
 │   ├── models.py                        # 数据模型、枚举、校验器与 JSON 序列化
 │   ├── utils.py                         # 单一事实来源：日期解析、标点容错归一化、薄弱判定与变更汇总
@@ -63,12 +68,6 @@ KnowTree/
     ├── test_skill.py
     ├── test_viz.py
     └── test_scripts.py
-
-~/.knowtree/                             # 默认本地学习数据目录（支持 $KNOWTREE_HOME / --data-dir 覆盖）
-├── config.json                          # 用户画像与基础元数据
-├── .knowtree.lock                       # 跨进程并发写入文件锁（fcntl.flock）
-├── courses/<course_id>.json             # 每门课程独立知识树文件
-└── changelog.jsonl                      # 追加式变更日志
 ```
 
 ### 2.5 伴随工作流接入层
@@ -92,7 +91,7 @@ KnowTree/
 }
 ```
 
-### 2.3 课程知识树 Schema（`courses/<course_id>.json`）
+### 2.3 课程知识树 Schema（`trees/<course_id>.json`）
 ```json
 {
   "course_id": "cs336_llm_scratch",
@@ -216,4 +215,4 @@ KnowTree/
   - 优先联网检索最新一期/最新年份官方课程主页、GitHub 仓库或经典教材目录；
   - 有明确官方分节/章目录时 1:1 忠实保留官方分层与顺序（上限 `30` 个 L3 模块、`12` 个 L4 概念/模块、`200` 个总概念/课程），仅剔除纯行政日程噪声；
   - 仅在实在找不到明确官方目录时才由 Agent 自行归纳 5~10 个概念模块；
-  - 所有联网检索生成的结构化大纲统一归档至 `data/curriculum/<course_id>.json`。
+  - 所有联网检索生成的结构化大纲统一归档至 `data/specs/<course_id>.json`。

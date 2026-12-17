@@ -37,8 +37,8 @@ KNOWN_DATA_FILES: tuple[str, ...] = (
     ".knowtree.lock",
 )
 KNOWN_DATA_DIRS: tuple[str, ...] = (
-    "courses",
-    "curriculum",
+    "trees",
+    "specs",
     "chat_file_source",
 )
 
@@ -174,7 +174,7 @@ def _print_interaction_preview(
     output_fn: Callable[[str], None],
 ) -> None:
     output_fn(
-        "将保留用户配置（config.json）、课程大纲归档（curriculum/）与初始化知识图结构，"
+        "将保留用户配置（config.json）、课程大纲归档（specs/）与初始化知识图结构，"
         "仅清理以下交互痕迹："
     )
     restore_labels = {
@@ -238,7 +238,7 @@ def build_parser() -> argparse.ArgumentParser:
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--workspace-only", action="store_true")
     scope.add_argument("--home-only", action="store_true")
-    parser.add_argument("--data-dir", help="Override the global KnowTree data directory")
+    parser.add_argument("--data-dir", help="Override the KnowTree data directory")
     parser.add_argument("--source-dir", help="Override the conversation source archive directory")
     parser.add_argument("--keep-config", action="store_true", help="Keep config.json in all mode")
     parser.add_argument("--dry-run", action="store_true", help="Preview without changing files")
@@ -334,9 +334,9 @@ def _run_interactions_clean(
         workspace_root=ws_root,
     )
     spec_dirs: list[Path] = []
-    ref_curriculum = workspace_root / "data" / "curriculum"
-    if ref_curriculum.is_dir():
-        spec_dirs.append(ref_curriculum)
+    ref_specs = workspace_root / "data" / "specs"
+    if ref_specs.is_dir():
+        spec_dirs.append(ref_specs)
 
     previews = [
         reset_interactions(KnowTreeStore(d), spec_dirs=spec_dirs, dry_run=True)

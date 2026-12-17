@@ -441,8 +441,8 @@ class KnowTreeStore:
         return self.data_dir / "config.json"
 
     @property
-    def courses_dir(self) -> Path:
-        return self.data_dir / "courses"
+    def trees_dir(self) -> Path:
+        return self.data_dir / "trees"
 
     @property
     def changelog_path(self) -> Path:
@@ -490,9 +490,9 @@ class KnowTreeStore:
                 source_dir=(str(Path(source_dir).expanduser().resolve()) if source_dir is not None else str(self.source_dir)),
             )
 
-            self.courses_dir.mkdir(parents=True, exist_ok=True)
+            self.trees_dir.mkdir(parents=True, exist_ok=True)
             if force:
-                for existing in self.courses_dir.glob("*.json"):
+                for existing in self.trees_dir.glob("*.json"):
                     existing.unlink()
                 if self.changelog_path.exists():
                     self.changelog_path.unlink()
@@ -509,7 +509,7 @@ class KnowTreeStore:
     # -- Course CRUD --------------------------------------------------------
 
     def course_path(self, course_id: str) -> Path:
-        return self.courses_dir / f"{course_id}.json"
+        return self.trees_dir / f"{course_id}.json"
 
     def save_course(self, course: Course) -> Path:
         target = self.course_path(course.course_id)
@@ -525,10 +525,10 @@ class KnowTreeStore:
         return Course.from_dict(data)
 
     def list_courses(self) -> list[Course]:
-        if not self.courses_dir.exists():
+        if not self.trees_dir.exists():
             return []
         courses: list[Course] = []
-        for path in sorted(self.courses_dir.glob("*.json")):
+        for path in sorted(self.trees_dir.glob("*.json")):
             data = json.loads(path.read_text(encoding="utf-8"))
             courses.append(Course.from_dict(data))
         return courses
