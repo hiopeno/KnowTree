@@ -21,7 +21,11 @@ for extra_dir in (SRC_DIR, SCRIPTS_DIR):
     if str(extra_dir) not in sys.path:
         sys.path.insert(0, str(extra_dir))
 
-from knowtree.briefings import FeedConfig, fetch_briefings, init_feeds  # noqa: E402
+from knowtree.briefings import (FeedConfig, fetch_briefings, init_feeds, load_briefing_focus_topics,
+                               save_curated_briefing, save_raw_briefing)  # noqa: E402
+from knowtree.briefing_curator import curate_briefing  # noqa: E402
+from knowtree.curriculum_agent import DEFAULT_PRINT_TIMEOUT  # noqa: E402
+from knowtree.utils import split_csv_tokens  # noqa: E402
 from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 from knowtree.viz import export_dashboard, open_in_browser  # noqa: E402
 from rsshub_start import DEFAULT_RSSHUB_DIR, ensure_rsshub_running  # noqa: E402
@@ -49,6 +53,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--date", default=None, help="指定简报日期 YYYY-MM-DD（默认当天）")
     parser.add_argument("--timeout", type=int, default=15, help="单源请求超时秒数（默认 15）")
     parser.add_argument("--include-seen", action="store_true", help="包含历史已读条目（便于调试查看）")
+    parser.add_argument("--curate", action="store_true", help="抓取后进行 AI 精炼")
+    parser.add_argument("--max-items", type=int, default=8)
+    parser.add_argument("--focus", help="逗号分隔的关注主题")
+    parser.add_argument("--model")
+    parser.add_argument("--agent-cmd")
+    parser.add_argument("--agent-timeout", default=DEFAULT_PRINT_TIMEOUT)
+    parser.add_argument("--fallback-raw", action="store_true", help="精炼失败时保存本次原始抓取结果")
     parser.add_argument("--dry-run", action="store_true", help="仅抓取预览，不写快照/去重索引/看板")
     parser.add_argument("-o", "--output", default=str(DEFAULT_OUTPUT_PATH), help="导出的 dashboard.html 路径")
     parser.add_argument("--no-export", action="store_true", help="跳过导出 dashboard.html")
@@ -93,15 +104,47 @@ def main(
         report = fetch_briefings(
             store.briefings_dir,
             feed_id=args.feed,
-            save=not args.dry_run,
+            save=not args.dry_run and not args.curate,
             include_seen=args.include_seen,
             timeout=args.timeout,
             date=args.date,
             fetch_fn=fetch_fn,
+            max_summary_chars=1600 if args.curate else 280,
         )
     except (ValueError, TypeError) as exc:
         output_fn(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False) if args.json else f"拉取失败：{exc}")
         return 1
+
+    curation_error = ""
+    all_failed = bool(report.sources_status) and all(not status.ok for status in report.sources_status)
+    if args.curate:
+        if all_failed:
+            message = "全部目标信源抓取失败，未执行精炼"
+            output_fn(json.dumps({"ok": False, "error": message, **report.to_dict()}, ensure_ascii=False)
+                      if args.json else message)
+            return 1
+        raw_report = report
+        try:
+            topics = split_csv_tokens(args.focus) if args.focus is not None else load_briefing_focus_topics(store.briefings_dir)
+            report = curate_briefing(
+                store, raw_report, focus_topics=topics, max_items=args.max_items,
+                model=args.model, agent_cmd=args.agent_cmd, agent_timeout=args.agent_timeout,
+                output_fn=(lambda _line: None) if args.json else output_fn,
+            )
+        except (ValueError, TypeError, OSError, TimeoutError) as exc:
+            curation_error = str(exc)
+            if not args.fallback_raw:
+                output_fn(json.dumps({"ok": False, "error": curation_error}, ensure_ascii=False)
+                          if args.json else f"精炼失败：{curation_error}")
+                return 1
+            report = raw_report
+        if not args.dry_run:
+            if curation_error:
+                report = save_raw_briefing(store.briefings_dir, report)
+            else:
+                report = save_curated_briefing(
+                    store.briefings_dir, report.to_dict(), date=args.date, extra_seen_items=raw_report.items,
+                )
 
     exported_path: Path | None = None
     opened: bool | None = None
@@ -111,12 +154,13 @@ def main(
         if args.open:
             opened = bool(open_fn(exported_path))
 
-    all_failed = bool(report.sources_status) and all(not status.ok for status in report.sources_status)
     payload: dict[str, Any] = {
         "ok": not all_failed,
         "dry_run": bool(args.dry_run),
         **report.to_dict(),
     }
+    if curation_error:
+        payload["curation_error"] = curation_error
     if exported_path is not None:
         payload["output"] = str(exported_path.resolve())
     if opened is not None:
@@ -125,6 +169,8 @@ def main(
     if args.json:
         output_fn(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
     else:
+        if curation_error:
+            output_fn(f"精炼失败，已回退原始结果：{curation_error}")
         prefix = "[演练未落盘] " if args.dry_run else ""
         output_fn(f"{prefix}前沿简报 {report.date} · {len(report.items)} 条")
         for status in report.sources_status:

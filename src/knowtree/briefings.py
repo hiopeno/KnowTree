@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
@@ -205,11 +205,23 @@ def _date(value: str) -> str:
     return value
 
 
+DEFAULT_FOCUS_TOPICS = ("Harness", "RSI")
+GITHUB_RATE_LIMIT_MESSAGE = "GitHub API 匿名请求限流（可在 RSSHub/.env 配置可选的 GITHUB_ACCESS_TOKEN 将限额从 60 次/小时提升至 5000 次/小时）"
+
 DEFAULT_FEEDS = (
     FeedConfig("arxiv-agent-context-compression", "arXiv · Agent 上下文压缩", "arxiv",
                'http://localhost:1200/arxiv/search_query=all:(%22context+compression%22+OR+%22context+management%22+OR+%22memory+compression%22)+AND+all:(agent+OR+LLM)&sortBy=submittedDate&sortOrder=descending&max_results=10',
                tags=["Agent", "上下文压缩"]),
     FeedConfig("x-elonmusk", "X · @elonmusk", "x", "http://localhost:1200/twitter/user/elonmusk", tags=["X", "elonmusk"]),
+    FeedConfig("github-openhands-sdk-releases", "GitHub · OpenHands SDK Releases", "github",
+               "https://github.com/OpenHands/software-agent-sdk/releases.atom", tags=["Harness", "OpenHands"]),
+    FeedConfig("github-openhands-sdk-pulls", "GitHub · OpenHands SDK Closed PRs", "github",
+               "http://localhost:1200/github/pull/OpenHands/software-agent-sdk/closed", tags=["Harness", "OpenHands"]),
+    FeedConfig("github-openhands-benchmarks-issues", "GitHub · OpenHands Benchmarks Issues", "github",
+               "http://localhost:1200/github/issue/OpenHands/benchmarks/open", tags=["Harness", "评测"]),
+    FeedConfig("arxiv-rsi", "arXiv · 递归自我改进 (RSI)", "arxiv",
+               'http://localhost:1200/arxiv/search_query=all:(%22recursive+self-improvement%22+OR+%22self-improving+agent%22+OR+%22self-evolving+agent%22+OR+%22self-play+agent%22)&sortBy=submittedDate&sortOrder=descending&max_results=10',
+               tags=["RSI", "Agent"]),
 )
 
 
@@ -284,6 +296,8 @@ def _child_text(node: ET.Element, *names: str) -> str:
 
 def _diagnose_error(text: str, feed: FeedConfig | None = None) -> str:
     lowered = text.lower()
+    if feed is not None and feed.channel == "github" and "rate limit" in lowered:
+        return GITHUB_RATE_LIMIT_MESSAGE
     if "logged-out visitors no posts" in lowered or (
         feed is not None and feed.channel == "x"
         and any(token in lowered for token in ("x.com", "twitter"))
@@ -295,7 +309,8 @@ def _diagnose_error(text: str, feed: FeedConfig | None = None) -> str:
     return "信源返回无效 RSS/Atom 内容：" + message[:180]
 
 
-def parse_feed(data: bytes, feed: FeedConfig) -> list[BriefingItem]:
+def parse_feed(data: bytes, feed: FeedConfig, *, max_summary_chars: int = 280) -> list[BriefingItem]:
+    _integer(max_summary_chars, "max_summary_chars", minimum=1)
     try:
         root = ET.fromstring(data)
     except ET.ParseError as exc:
@@ -318,8 +333,9 @@ def parse_feed(data: bytes, feed: FeedConfig) -> list[BriefingItem]:
         guid = _child_text(entry, "guid", "id")
         stable_id = hashlib.sha256((guid or url or f"{feed.id}:{title}").encode()).hexdigest()[:16]
         summary = clean_html(_child_text(entry, "description", "summary", "encoded", "content"))
-        if len(summary) > 280:
-            summary = summary[:277] + "..."
+        if len(summary) > max_summary_chars:
+            summary = (summary[:max_summary_chars - 3] + "..."
+                       if max_summary_chars > 3 else summary[:max_summary_chars])
         authors = [clean_html("".join(node.itertext())) for node in entry if _local(node.tag) in {"creator", "author"}]
         tags = list(feed.tags)
         for child in entry:
@@ -339,7 +355,7 @@ def parse_feed(data: bytes, feed: FeedConfig) -> list[BriefingItem]:
 def init_feeds(briefings_dir: Path, *, force: bool = False) -> list[FeedConfig]:
     path = Path(briefings_dir) / "feeds.json"
     if force or not path.exists():
-        atomic_write_json(path, {"schema_version": 1, "feeds": [feed.to_dict() for feed in DEFAULT_FEEDS]})
+        save_feeds_config(briefings_dir, DEFAULT_FEEDS, focus_topics=DEFAULT_FOCUS_TOPICS)
     return load_feeds(briefings_dir)
 
 
@@ -351,6 +367,30 @@ def load_feeds(briefings_dir: Path) -> list[FeedConfig]:
     if len({feed.id for feed in feeds}) != len(feeds):
         raise ValueError("duplicate feed IDs")
     return feeds
+
+
+def load_briefing_focus_topics(briefings_dir: Path) -> list[str]:
+    path = Path(briefings_dir) / "feeds.json"
+    if not path.exists():
+        return list(DEFAULT_FOCUS_TOPICS)
+    data = _object(json.loads(path.read_text(encoding="utf-8")))
+    topics = list(dict.fromkeys(topic for topic in _strings(
+        data.get("focus_topics", list(DEFAULT_FOCUS_TOPICS)), "focus_topics") if topic))
+    return topics or list(DEFAULT_FOCUS_TOPICS)
+
+
+def save_feeds_config(briefings_dir: Path, feeds: Sequence[FeedConfig], *,
+                      focus_topics: Sequence[str] | None = None) -> list[FeedConfig]:
+    validated = [FeedConfig.from_dict(feed.to_dict()) for feed in feeds]
+    if len({feed.id for feed in validated}) != len(validated):
+        raise ValueError("duplicate feed IDs")
+    topics = (load_briefing_focus_topics(briefings_dir) if focus_topics is None
+              else _strings(list(focus_topics), "focus_topics"))
+    atomic_write_json(Path(briefings_dir) / "feeds.json", {
+        "schema_version": 1, "focus_topics": list(dict.fromkeys(t for t in topics if t)),
+        "feeds": [feed.to_dict() for feed in validated],
+    })
+    return validated
 
 
 def load_seen(briefings_dir: Path) -> dict[str, Any]:
@@ -370,17 +410,19 @@ def save_seen(briefings_dir: Path, seen: dict[str, Any]) -> None:
     atomic_write_json(Path(briefings_dir) / "seen.json", seen)
 
 
-def _register_items(seen: dict[str, Any], report: BriefingReport) -> None:
-    for item in report.items:
+def _register_items(seen: dict[str, Any], items: Sequence[BriefingItem], day: str) -> None:
+    for item in items:
         seen["items"].setdefault(item.id, {
-            "feed_id": item.feed_id, "title": item.title, "url": item.url, "first_seen_date": report.date,
+            "feed_id": item.feed_id, "title": item.title, "url": item.url, "first_seen_date": day,
         })
 
 
 def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bool = False,
                     include_seen: bool = False, timeout: int = 15, date: str | None = None,
-                    fetch_fn: Callable[..., bytes] | None = None) -> BriefingReport:
+                    fetch_fn: Callable[..., bytes] | None = None,
+                    max_summary_chars: int = 280) -> BriefingReport:
     _integer(timeout, "timeout", minimum=1)
+    _integer(max_summary_chars, "max_summary_chars", minimum=1)
     day = _date(date or datetime.now().astimezone().strftime("%Y-%m-%d"))
     feeds = init_feeds(briefings_dir)
     if feed_id is not None and feed_id not in {feed.id for feed in feeds}:
@@ -393,7 +435,7 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
         if not feed.enabled or (feed_id is not None and feed.id != feed_id):
             continue
         try:
-            parsed = parse_feed(fetch(feed.url, timeout=timeout), feed)
+            parsed = parse_feed(fetch(feed.url, timeout=timeout), feed, max_summary_chars=max_summary_chars)
             fresh = [item for item in parsed if item.id not in seen["items"]]
             statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, True, len(parsed), len(fresh)))
             for item in parsed if include_seen else fresh:
@@ -406,40 +448,50 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
                     body = ""
                 finally:
                     exc.close()
-                error = _diagnose_error(body, feed) if body else f"HTTP {exc.code}：{exc.reason}"
+                if feed.channel == "github" and exc.code in {403, 429}:
+                    error = GITHUB_RATE_LIMIT_MESSAGE
+                else:
+                    error = _diagnose_error(body, feed) if body else f"HTTP {exc.code}：{exc.reason}"
             elif isinstance(exc, (URLError, OSError)):
                 error = f"抓取失败：{exc}；请确认本地 RSSHub 是否已启动 http://localhost:1200"
             else:
                 error = str(exc)
             statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, False, error=error))
     report = BriefingReport(day, datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"), sources_status=statuses, items=list(items.values()))
-    if save:
-        target = Path(briefings_dir) / f"{day}.json"
-        if target.exists():
-            old = BriefingReport.from_dict(json.loads(target.read_text(encoding="utf-8")))
-            statuses_by_feed = {status.feed_id: status for status in old.sources_status}
-            statuses_by_feed.update({status.feed_id: status for status in report.sources_status})
-            report.sources_status = list(statuses_by_feed.values())
-            old_ids = {item.id for item in old.items}
-            new_only = [item for item in report.items if item.id not in old_ids]
-            report.items = [*new_only, *old.items]
-            if old.mode == "curated":
-                report.mode = old.mode
-                report.overview = old.overview
-        atomic_write_json(target, report.to_dict())
-        _register_items(seen, report)
-        save_seen(briefings_dir, seen)
+    return save_raw_briefing(briefings_dir, report) if save else report
+
+
+def save_raw_briefing(briefings_dir: Path, report: BriefingReport) -> BriefingReport:
+    """Merge an already fetched report without fetching again or replacing curated items."""
+    report = BriefingReport.from_dict(report.to_dict())
+    target = Path(briefings_dir) / f"{report.date}.json"
+    if target.exists():
+        old = BriefingReport.from_dict(json.loads(target.read_text(encoding="utf-8")))
+        statuses_by_feed = {status.feed_id: status for status in old.sources_status}
+        statuses_by_feed.update({status.feed_id: status for status in report.sources_status})
+        report.sources_status = list(statuses_by_feed.values())
+        old_ids = {item.id for item in old.items}
+        new_only = [item for item in report.items if item.id not in old_ids]
+        report.items = [*new_only, *old.items]
+        if old.mode == "curated":
+            report.mode = old.mode
+            report.overview = old.overview
+    seen = load_seen(briefings_dir)
+    _register_items(seen, report.items, report.date)
+    atomic_write_json(target, report.to_dict())
+    save_seen(briefings_dir, seen)
     return report
 
 
-def save_curated_briefing(briefings_dir: Path, payload: dict[str, Any], *, date: str | None = None) -> BriefingReport:
+def save_curated_briefing(briefings_dir: Path, payload: dict[str, Any], *, date: str | None = None,
+                           extra_seen_items: Sequence[BriefingItem] = ()) -> BriefingReport:
     data = dict(_object(payload))
     data["date"] = _date(date or data.get("date") or datetime.now().astimezone().strftime("%Y-%m-%d"))
     data["mode"] = "curated"
     data.setdefault("generated_at", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"))
     report = BriefingReport.from_dict(data)
     seen = load_seen(briefings_dir)
-    _register_items(seen, report)
+    _register_items(seen, [*report.items, *extra_seen_items], report.date)
     atomic_write_json(Path(briefings_dir) / f"{report.date}.json", report.to_dict())
     save_seen(briefings_dir, seen)
     return report

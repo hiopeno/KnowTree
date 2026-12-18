@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""前沿简报订阅源配置脚本（支持交互式菜单与命令行管理 arXiv 关键词和 X 关注用户）。"""
+"""前沿简报订阅源配置脚本（支持交互式菜单与命令行管理 GitHub、arXiv、X 与精炼焦点）。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Callable, Sequence
-from urllib.parse import quote_plus, urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
@@ -19,8 +19,9 @@ if sys.version_info < (3, 11) and VENV_PYTHON.exists():
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from knowtree.briefings import FeedConfig, init_feeds, load_feeds, sanitize_http_url  # noqa: E402
-from knowtree.storage import KnowTreeStore, atomic_write_json, resolve_data_dir  # noqa: E402
+from knowtree.briefings import (FeedConfig, init_feeds, load_briefing_focus_topics,
+                               sanitize_http_url, save_feeds_config)  # noqa: E402
+from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 from knowtree.utils import make_unique_id, slugify_id  # noqa: E402
 
 DEFAULT_RSSHUB_URL = "http://localhost:1200"
@@ -196,15 +197,57 @@ def has_twitter_auth_token(rsshub_dir: Path = DEFAULT_RSSHUB_DIR) -> bool:
     return False
 
 
-def save_feeds_list(briefings_dir: Path, feeds: Sequence[FeedConfig]) -> list[FeedConfig]:
-    """校验并原子保存订阅配置到 `feeds.json`。"""
-    if len({feed.id for feed in feeds}) != len(feeds):
-        raise ValueError("存在重复的订阅源 ID")
-    atomic_write_json(
-        Path(briefings_dir) / "feeds.json",
-        {"schema_version": 1, "feeds": [feed.to_dict() for feed in feeds]},
-    )
-    return load_feeds(briefings_dir)
+def normalize_github_repo(raw: str) -> tuple[str, str]:
+    text = raw.strip()
+    if "://" in text:
+        parsed = urlsplit(text)
+        if (parsed.scheme != "https" or parsed.netloc.lower() != "github.com"
+                or parsed.query or parsed.fragment):
+            raise ValueError(f"无效的 GitHub 仓库：{raw!r}")
+        text = parsed.path.removeprefix("/").removesuffix("/")
+    text = text.removesuffix(".git")
+    parts = text.split("/")
+    if len(parts) != 2:
+        raise ValueError("GitHub 仓库格式必须为 owner/repo")
+    owner, repo = parts
+    if (not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", owner)
+            or "--" in owner or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", repo)
+            or repo in {".", ".."}):
+        raise ValueError(f"无效的 GitHub 仓库：{raw!r}")
+    return owner, repo
+
+
+def build_github_feed(repo: str, kind: str = "releases", *, state: str = "",
+                      labels: Sequence[str] = (), limit: int = 10,
+                      base_url: str = DEFAULT_RSSHUB_URL) -> FeedConfig:
+    owner, name = normalize_github_repo(repo)
+    if kind not in {"releases", "issues", "pulls"}:
+        raise ValueError("GitHub kind 必须为 releases/issues/pulls")
+    if state not in {"", "open", "closed", "all"}:
+        raise ValueError("GitHub state 必须为 open/closed/all")
+    if kind == "releases":
+        url = f"https://github.com/{owner}/{name}/releases.atom"
+    else:
+        base = sanitize_http_url(base_url).rstrip("/")
+        if not base:
+            raise ValueError("无效的 RSSHub 基地址")
+        route = "issue" if kind == "issues" else "pull"
+        state = state or ("open" if kind == "issues" else "closed")
+        url = f"{base}/github/{route}/{owner}/{name}/{state}"
+        if labels:
+            if any(not isinstance(label, str) or not label.strip() for label in labels):
+                raise ValueError("GitHub labels 必须为非空字符串")
+            url += "/" + ",".join(quote(label.strip(), safe="") for label in labels)
+    return FeedConfig(f"github-{owner.lower()}-{name.lower()}-{kind}",
+                      f"GitHub · {owner}/{name} {kind}", "github", url, limit=limit,
+                      tags=["GitHub", owner, name])
+
+
+def _github_spec(raw: str, **kwargs: object) -> FeedConfig:
+    repo, separator, kind = raw.rpartition(":")
+    if not separator or ("://" in raw and kind not in {"releases", "issues", "pulls"}):
+        repo, kind = raw, "releases"
+    return build_github_feed(repo, kind, **kwargs)
 
 
 def _upsert_feed(feeds: list[FeedConfig], new_feed: FeedConfig) -> tuple[list[FeedConfig], str]:
@@ -279,16 +322,18 @@ def _run_interactive(
             "\n  3. 启用 / 停用订阅"
             "\n  4. 删除订阅"
             "\n  5. 恢复默认订阅"
+            "\n  6. 新增 GitHub 仓库订阅"
+            "\n  7. 设置精炼关注主题"
             "\n  0. 退出"
         )
-        choice = input_fn("输入选项编号 [0-5]：").strip()
+        choice = input_fn("输入选项编号 [0-7]：").strip()
         try:
             if choice == "0":
                 output_fn(f"配置已保存在：{briefings_dir / 'feeds.json'}")
                 return 0
             if choice == "1":
                 feeds = _prompt_arxiv_feed(feeds, base_url=base_url, input_fn=input_fn, output_fn=output_fn)
-                feeds = save_feeds_list(briefings_dir, feeds)
+                feeds = save_feeds_config(briefings_dir, feeds)
             elif choice == "2":
                 handles = split_terms(input_fn("输入 X 用户 ID（支持 `@id` 或 URL，多个用逗号分隔）："))
                 raw_limit = input_fn("每次最多拉取条数（默认 10）：").strip()
@@ -299,7 +344,7 @@ def _run_interactive(
                     feed = build_x_feed(raw_handle, limit=limit, base_url=base_url)
                     feeds, verb = _upsert_feed(feeds, feed)
                     output_fn(f"已{verb}订阅 [{feed.id}]：{feed.url}")
-                feeds = save_feeds_list(briefings_dir, feeds)
+                feeds = save_feeds_config(briefings_dir, feeds)
                 if not has_twitter_auth_token(rsshub_dir):
                     output_fn("提示：RSSHub/.env 尚未配置 TWITTER_AUTH_TOKEN，X 未登录抓取可能间歇受限。")
             elif choice == "3":
@@ -307,18 +352,32 @@ def _run_interactive(
                     output_fn(line)
                 target = input_fn("输入要切换启用/停用的订阅编号或 ID：").strip()
                 feeds = _toggle_or_set_feed(feeds, target, enabled=None, output_fn=output_fn)
-                feeds = save_feeds_list(briefings_dir, feeds)
+                feeds = save_feeds_config(briefings_dir, feeds)
             elif choice == "4":
                 for line in _format_feeds_lines(feeds):
                     output_fn(line)
                 target = input_fn("输入要删除的订阅编号或 ID：").strip()
                 feeds = _delete_feed(feeds, target, output_fn=output_fn)
-                feeds = save_feeds_list(briefings_dir, feeds)
+                feeds = save_feeds_config(briefings_dir, feeds)
             elif choice == "5":
                 feeds = init_feeds(briefings_dir, force=True)
-                output_fn("已恢复默认订阅（arXiv · Agent 上下文压缩 + X · @elonmusk）。")
+                output_fn("已恢复默认六路订阅（OpenHands / Harness / RSI / X）。")
+            elif choice == "6":
+                spec = input_fn("GitHub owner/repo[:releases|issues|pulls]：").strip()
+                state = input_fn("状态 open/closed/all（回车使用默认）：").strip()
+                labels = split_terms(input_fn("标签（逗号分隔，可空）："))
+                feed = _github_spec(spec, state=state, labels=labels, base_url=base_url)
+                feeds, verb = _upsert_feed(feeds, feed)
+                feeds = save_feeds_config(briefings_dir, feeds)
+                output_fn(f"已{verb} GitHub 订阅 [{feed.id}]")
+            elif choice == "7":
+                topics = split_terms(input_fn("精炼关注主题（逗号分隔）："))
+                if not topics:
+                    raise ValueError("关注主题不能为空")
+                feeds = save_feeds_config(briefings_dir, feeds, focus_topics=topics)
+                output_fn("关注主题：" + " / ".join(topics))
             else:
-                output_fn("无效选项，请输入 0~5。")
+                output_fn("无效选项，请输入 0~7。")
         except (ValueError, TypeError) as exc:
             output_fn(f"操作未执行：{exc}")
 
@@ -372,7 +431,7 @@ def _delete_feed(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="configure_briefing.py", description="配置前沿简报 arXiv 关键词与 X 关注用户")
+    parser = argparse.ArgumentParser(prog="configure_briefing.py", description="配置前沿简报 GitHub、arXiv、X 与精炼焦点")
     parser.add_argument("--data-dir", default=None, help="覆盖 KnowTree 数据目录")
     parser.add_argument("--rsshub-dir", default=str(DEFAULT_RSSHUB_DIR), help="RSSHub 目录（用于检查 X Cookie 状态）")
     parser.add_argument("--rsshub-url", default=DEFAULT_RSSHUB_URL, help="RSSHub 服务地址（默认 http://localhost:1200）")
@@ -384,11 +443,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--arxiv-raw-query", default="", help="直接传入完整 arXiv search_query 表达式")
     parser.add_argument("--feed-id", default=None, help="显式指定或覆盖更新的订阅 ID")
     parser.add_argument("--limit", type=int, default=10, help="每次抓取最大条目数（默认 10）")
+    parser.add_argument("--add-github", action="append", default=[], help="owner/repo[:releases|issues|pulls]，可重复")
+    parser.add_argument("--github-state", default="")
+    parser.add_argument("--github-labels", default="")
+    parser.add_argument("--set-focus", help="逗号分隔的精炼关注主题")
     parser.add_argument("--add-x", action="append", default=[], help="新增 X 关注用户 ID（可重复或逗号分隔）")
     parser.add_argument("--enable", action="append", default=[], help="启用指定订阅 ID")
     parser.add_argument("--disable", action="append", default=[], help="停用指定订阅 ID")
     parser.add_argument("--remove", action="append", default=[], help="删除指定订阅 ID")
-    parser.add_argument("--reset-default", action="store_true", help="恢复默认两路订阅配置")
+    parser.add_argument("--reset-default", action="store_true", help="恢复默认六路订阅配置")
     return parser
 
 
@@ -407,7 +470,8 @@ def main(
         (args.add_arxiv_name is not None, args.arxiv_keywords is not None, bool(args.arxiv_raw_query.strip()))
     )
     has_cli_action = any(
-        (args.list, has_arxiv_action, args.add_x, args.enable, args.disable, args.remove, args.reset_default)
+        (args.list, has_arxiv_action, args.add_x, args.add_github, args.set_focus is not None,
+         args.enable, args.disable, args.remove, args.reset_default)
     )
 
     if not has_cli_action:
@@ -420,13 +484,24 @@ def main(
         )
 
     try:
+        focus_topics = split_terms(args.set_focus) if args.set_focus is not None else None
+        if focus_topics == []:
+            raise ValueError("关注主题不能为空")
         if args.reset_default:
             feeds = init_feeds(briefings_dir, force=True)
             output_fn("已恢复默认订阅配置。")
         else:
             feeds = init_feeds(briefings_dir)
 
-        changed = False
+        if focus_topics is None:
+            focus_topics = load_briefing_focus_topics(briefings_dir)
+        changed = args.set_focus is not None
+        for spec in args.add_github:
+            feed = _github_spec(spec, state=args.github_state, labels=split_terms(args.github_labels),
+                                limit=args.limit, base_url=args.rsshub_url)
+            feeds, verb = _upsert_feed(feeds, feed)
+            output_fn(f"已{verb} GitHub 订阅 [{feed.id}]：{feed.url}")
+            changed = True
         if has_arxiv_action:
             if not args.add_arxiv_name:
                 raise ValueError("添加 arXiv 订阅时必须指定 `--add-arxiv-name`")
@@ -479,8 +554,9 @@ def main(
             changed = True
 
         if changed:
-            feeds = save_feeds_list(briefings_dir, feeds)
+            feeds = save_feeds_config(briefings_dir, feeds, focus_topics=focus_topics)
         if args.list:
+            output_fn("精炼关注主题：" + " / ".join(focus_topics))
             for line in _format_feeds_lines(feeds):
                 output_fn(line)
         return 0

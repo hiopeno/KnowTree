@@ -790,8 +790,39 @@ def test_init_skills_stream_json_realtime_progress_rendering(tmp_path: Path) -> 
     assert "Agent 进度：init" in joined
     assert "Agent 工具：read_file" in joined
     assert "Agent 工具：search_web" in joined
-    assert "Agent 工具：write_file" in joined
+    assert joined.count("Agent 工具：write_file") == 1
+    assert "Agent 进度：step_update" not in joined
     assert "Agent 已完成一轮输出" in joined
+
+
+def test_stream_json_suppresses_noisy_step_updates_and_duplicate_summaries(tmp_path: Path) -> None:
+    noisy_script = tmp_path / "noisy_stream.py"
+    noisy_script.write_text(
+        "\n".join(
+            [
+                "import json",
+                "events = [{'event': 'step_update'} for _ in range(25)]",
+                "events.extend([{'type': 'delta'}, {'type': 'thinking'}, {'type': 'thinking'}])",
+                "events.append({'type': 'result', 'response': 'CLEAN_OK'})",
+                "for ev in events:",
+                "    print(json.dumps(ev), flush=True)",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    progress: list[str] = []
+    rc, stdout, _ = curriculum_agent._run_subprocess_streaming(
+        [sys.executable, str(noisy_script)],
+        cwd=tmp_path,
+        timeout_sec=10.0,
+        task_name="前沿简报",
+        parse_stream_json=True,
+        output_fn=progress.append,
+    )
+    assert rc == 0 and stdout == "CLEAN_OK"
+    assert not any("step_update" in line or "delta" in line for line in progress)
+    assert sum("Agent 进度：thinking" in line for line in progress) == 1
+    assert sum("Agent 已完成一轮输出" in line for line in progress) == 1
 
 
 def _load_remove_skills_script() -> ModuleType:
@@ -1553,7 +1584,8 @@ def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
         output_fn=out.append,
     ) == 0
     reset_feeds = load_feeds(data_dir / "briefings")
-    assert [f.id for f in reset_feeds] == ["arxiv-agent-context-compression", "x-elonmusk"]
+    from knowtree.briefings import DEFAULT_FEEDS
+    assert [f.id for f in reset_feeds] == [feed.id for feed in DEFAULT_FEEDS]
 
 
 def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -> None:
@@ -1621,3 +1653,145 @@ def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -
     )
     assert code == 1
     assert json.loads(out[0])["ok"] is False
+
+
+def test_configure_github_routes_validation_and_focus_preservation(tmp_path: Path) -> None:
+    import pytest
+    from knowtree.briefings import load_feeds, load_briefing_focus_topics
+
+    cfg = _load_named_script("configure_briefing_github", "configure_briefing.py")
+    for raw in ("OpenHands/software-agent-sdk", "https://github.com/OpenHands/software-agent-sdk.git",
+                "https://github.com/OpenHands/software-agent-sdk/"):
+        assert cfg.normalize_github_repo(raw) == ("OpenHands", "software-agent-sdk")
+    for raw in ("OpenHands", "OpenHands/sdk/issues", "a/..", "-a/repo", "a--b/repo", "a/b c",
+                "https://evil.org/OpenHands/sdk", "https://github.com.evil.org/a/b",
+                "https://github.com/a/b?x=1", "http://github.com/a/b", "https://user@github.com/a/b"):
+        with pytest.raises(ValueError):
+            cfg.normalize_github_repo(raw)
+    release = cfg.build_github_feed("OpenHands/software-agent-sdk")
+    assert release.id == "github-openhands-software-agent-sdk-releases"
+    assert release.url == "https://github.com/OpenHands/software-agent-sdk/releases.atom"
+    assert cfg.build_github_feed("OpenHands/benchmarks", "issues").url.endswith("/github/issue/OpenHands/benchmarks/open")
+    assert cfg.build_github_feed("OpenHands/software-agent-sdk", "pulls").url.endswith("/github/pull/OpenHands/software-agent-sdk/closed")
+    assert cfg.build_github_feed("OpenHands/benchmarks", "issues", state="closed", labels=["bug", "help wanted"],
+                                 limit=2, base_url="http://127.0.0.1:1201").url == "http://127.0.0.1:1201/github/issue/OpenHands/benchmarks/closed/bug,help%20wanted"
+    for kwargs in ({"kind": "commits"}, {"state": "bad"}, {"limit": True}, {"limit": 0},
+                   {"kind": "issues", "labels": [""]}, {"kind": "pulls", "base_url": "file:///tmp"}):
+        with pytest.raises((ValueError, TypeError)):
+            cfg.build_github_feed("OpenHands/sdk", **kwargs)
+    data = tmp_path / "data"
+    output = []
+    assert cfg.main(["--data-dir", str(data), "--add-github", "OpenHands/OpenHands:releases",
+                     "--add-github", "OpenHands/benchmarks:issues", "--github-state", "closed",
+                     "--github-labels", "bug,help wanted", "--set-focus", "Sandbox,Condenser", "--list"],
+                    output_fn=output.append) == 0
+    assert "Sandbox / Condenser" in "\n".join(output)
+    feeds = {f.id: f for f in load_feeds(data / "briefings")}
+    assert feeds["github-openhands-benchmarks-issues"].url.endswith("/closed/bug,help%20wanted")
+    assert cfg.main(["--data-dir", str(data), "--disable", "x-elonmusk"], output_fn=output.append) == 0
+    assert load_briefing_focus_topics(data / "briefings") == ["Sandbox", "Condenser"]
+    answers = iter(["7", "Harness,RSI", "6", "https://github.com/OpenHands/Other.git:pulls", "", "bug", "0"])
+    assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=output.append) == 0
+    assert load_briefing_focus_topics(data / "briefings") == ["Harness", "RSI"]
+    assert any(f.id == "github-openhands-other-pulls" for f in load_feeds(data / "briefings"))
+    assert cfg.main(["--data-dir", str(data), "--add-github", "not-a-repo"], output_fn=output.append) == 1
+
+
+def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    from knowtree import curriculum_agent as agent
+    from knowtree.briefings import DEFAULT_FEEDS, load_seen, save_feeds_config
+    run = _load_named_script("run_briefing_curate", "run_briefing.py")
+    data = tmp_path / "data"
+    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1], focus_topics=["Condenser"])
+    rss = ('<rss><channel><item><guid>one</guid><title>Keep</title><description>' + 'x' * 2000 +
+           '</description></item><item><guid>two</guid><title>Noise</title></item></channel></rss>').encode()
+    fetched, prompts = [], []
+    def fetch(url, **kwargs):
+        fetched.append(url)
+        return rss
+    def fake_agent(prompt, **kwargs):
+        prompts.append(prompt)
+        assert "Condenser" in prompt and "x" * 1597 + "..." in prompt
+        import hashlib
+        return 0, json.dumps({"overview": "Harness 精炼概览。", "items": [{
+            "id": hashlib.sha256(b"one").hexdigest()[:16], "title": "中文标题", "summary": "高价值信息",
+            "takeaway": "【草稿纸·设计取舍】机制", "tags": ["Harness", "上下文"],
+        }]}), ""
+    monkeypatch.setattr(agent, "run_agent_prompt", fake_agent)
+    monkeypatch.setattr(agent.subprocess, "Popen", lambda *a, **k: pytest.fail("no real agent"))
+    base = ["--data-dir", str(data), "--curate", "--json", "--no-auto-start", "--date", "2026-12-17"]
+    output = []
+    html = tmp_path / "dashboard.html"
+    assert run.main([*base, "--dry-run", "--output", str(html)], fetch_fn=fetch, output_fn=output.append) == 0
+    assert json.loads(output[-1])["mode"] == "curated"
+    assert not (data / "briefings" / "seen.json").exists() and not html.exists()
+    assert run.main([*base, "--output", str(html)], fetch_fn=fetch, output_fn=output.append) == 0
+    result = json.loads(output[-1])
+    assert result["ok"] and len(result["items"]) == 1 and result["mode"] == "curated"
+    assert len(load_seen(data / "briefings")["items"]) == 2
+    assert len(fetched) == len(prompts) == 2
+    assert html.exists() and '"as_of_date":"2026-12-17"' in html.read_text()
+    assert [p.name for p in data.iterdir()] == ["briefings"]
+
+
+def test_run_briefing_curation_failure_fallback_no_double_fetch_and_all_failed(tmp_path: Path, monkeypatch) -> None:
+    from knowtree import curriculum_agent as agent
+    from knowtree.briefings import DEFAULT_FEEDS, load_seen, save_feeds_config
+    run = _load_named_script("run_briefing_fallback", "run_briefing.py")
+    data = tmp_path / "data"
+    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
+    fetched, agent_calls, output = [], [], []
+    def fetch(url, **kwargs):
+        fetched.append(url)
+        return b'<rss><channel><item><guid>keep</guid><title>Raw retained</title></item></channel></rss>'
+    def failing_agent(*args, **kwargs):
+        agent_calls.append(True)
+        return 1, "", "unavailable"
+    monkeypatch.setattr(agent, "run_agent_prompt", failing_agent)
+    base = ["--data-dir", str(data), "--curate", "--json", "--no-auto-start", "--no-export", "--date", "2026-12-17"]
+    assert run.main(base, fetch_fn=fetch, output_fn=output.append) == 1
+    assert len(agent_calls) == 2 and not json.loads(output[-1])["ok"]
+    assert not (data / "briefings" / "seen.json").exists()
+    fetched.clear()
+    agent_calls.clear()
+    assert run.main([*base, "--fallback-raw"], fetch_fn=fetch, output_fn=output.append) == 0
+    result = json.loads(output[-1])
+    assert result["mode"] == "raw" and result["items"][0]["title"] == "Raw retained"
+    assert result["curation_error"] and len(fetched) == 1 and len(agent_calls) == 2
+    assert len(load_seen(data / "briefings")["items"]) == 1
+    before = {p: p.read_bytes() for p in (data / "briefings").iterdir() if p.is_file()}
+    assert run.main([*base, "--fallback-raw", "--dry-run", "--include-seen"], fetch_fn=fetch, output_fn=output.append) == 0
+    assert {p: p.read_bytes() for p in before} == before
+    agent_calls.clear()
+    def failed_fetch(*args, **kwargs):
+        raise ValueError("all down")
+    assert run.main([*base, "--fallback-raw"], fetch_fn=failed_fetch, output_fn=output.append) == 1
+    assert not agent_calls and not json.loads(output[-1])["ok"]
+
+
+def test_configure_briefing_rejects_empty_focus_cli_and_interactive_without_clearing(tmp_path: Path) -> None:
+    from knowtree.briefings import DEFAULT_FEEDS, load_briefing_focus_topics, save_feeds_config
+    cfg = _load_named_script("configure_briefing_empty_focus", "configure_briefing.py")
+    data = tmp_path / "data"
+    directory = data / "briefings"
+    save_feeds_config(directory, DEFAULT_FEEDS, focus_topics=["Sandbox"])
+    path = directory / "feeds.json"
+    before = path.read_bytes()
+    for raw in ("", "  ", ",，;；, \t"):
+        out = []
+        assert cfg.main(["--data-dir", str(data), "--set-focus", raw], output_fn=out.append) == 1
+        assert out[-1] == "配置失败：关注主题不能为空"
+        assert path.read_bytes() == before
+        answers = iter(["7", raw, "0"])
+        out.clear()
+        assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=out.append) == 0
+        assert "操作未执行：关注主题不能为空" in out
+        assert path.read_bytes() == before
+    assert load_briefing_focus_topics(directory) == ["Sandbox"]
+    assert cfg.main(["--data-dir", str(data), "--reset-default", "--set-focus", ""],
+                    output_fn=lambda _: None) == 1
+    assert path.read_bytes() == before
+    fresh = tmp_path / "uninitialized"
+    assert cfg.main(["--data-dir", str(fresh), "--set-focus", "  "], output_fn=lambda _: None) == 1
+    assert not fresh.exists()

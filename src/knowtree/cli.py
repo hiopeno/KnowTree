@@ -23,8 +23,11 @@ from knowtree.models import (
 )
 from knowtree.sources import normalize_source_inputs
 from knowtree.briefings import (
-    fetch_briefings, init_feeds, load_recent_briefings, save_curated_briefing,
+    BriefingReport, fetch_briefings, init_feeds, load_briefing_focus_topics,
+    load_recent_briefings, save_curated_briefing,
 )
+from knowtree.briefing_curator import build_briefing_curation_prompt, curate_briefing
+from knowtree.curriculum_agent import DEFAULT_PRINT_TIMEOUT
 from knowtree.review import build_store_review_report
 from knowtree.scoring import (
     collect_leaves,
@@ -36,7 +39,7 @@ from knowtree.storage import (
 )
 from knowtree.templates import build_course_from_template, find_template
 from knowtree.viz import export_dashboard, open_in_browser
-from knowtree.utils import format_timestamp_minute
+from knowtree.utils import format_timestamp_minute, split_csv_tokens
 from knowtree.queries import (
     build_get_payload,
     build_history_payload,
@@ -546,6 +549,41 @@ def _cmd_export_viz(
 # ---------------------------------------------------------------------------
 
 
+def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> dict[str, Any]:
+    if args.export_viz and (args.prompt_only or args.dry_run):
+        raise ValueError("--export-viz requires a saved curation (no --prompt-only/--dry-run)")
+    if args.input:
+        try:
+            text = sys.stdin.read() if args.input == "-" else Path(args.input).expanduser().read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ValueError(f"无法读取简报输入：{exc}") from exc
+        data = json.loads(text)
+        if isinstance(data, dict):
+            data.pop("ok", None)  # CLI fetch envelope, not part of BriefingReport.
+            if args.date:
+                data["date"] = args.date
+        raw_report = BriefingReport.from_dict(data)
+    else:
+        raw_report = fetch_briefings(
+            store.briefings_dir, feed_id=args.feed, include_seen=args.include_seen,
+            timeout=args.timeout, date=args.date, max_summary_chars=1600,
+        )
+        if raw_report.sources_status and all(not s.ok for s in raw_report.sources_status):
+            raise ValueError("全部目标信源抓取失败，未执行精炼")
+    topics = split_csv_tokens(args.focus) if args.focus is not None else load_briefing_focus_topics(store.briefings_dir)
+    if args.prompt_only:
+        return {"ok": True, "prompt": build_briefing_curation_prompt(
+            raw_report, store, focus_topics=topics, max_items=args.max_items)}
+    report = curate_briefing(
+        store, raw_report, focus_topics=topics, max_items=args.max_items, model=args.model,
+        agent_cmd=args.agent_cmd, agent_timeout=args.agent_timeout,
+    )
+    if not args.dry_run:
+        report = save_curated_briefing(store.briefings_dir, report.to_dict(), date=args.date,
+                                       extra_seen_items=raw_report.items)
+    return {"ok": True, **report.to_dict()}
+
+
 def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
                   output_fn: Callable[[str], None]) -> int:
     directory = store.briefings_dir
@@ -558,7 +596,12 @@ def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
              "sources_status": report["sources_status"]} for report in reports
         ]}
     else:
-        if args.briefing_action == "fetch":
+        if args.briefing_action == "curate":
+            payload = _curate_briefing_command(args, store)
+            if args.prompt_only:
+                output_fn(_dump_json(payload) if args.json else payload["prompt"])
+                return 0
+        elif args.briefing_action == "fetch":
             if args.export_viz and not args.save:
                 raise ValueError("--export-viz requires --save when fetching")
             report = fetch_briefings(directory, feed_id=args.feed, save=args.save,
@@ -569,7 +612,8 @@ def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
             except OSError as exc:
                 raise ValueError(f"无法读取简报输入：{exc}") from exc
             report = save_curated_briefing(directory, json.loads(raw), date=args.date)
-        payload = {"ok": True, **report.to_dict()}
+        if args.briefing_action != "curate":
+            payload = {"ok": True, **report.to_dict()}
         if args.export_viz:
             path, _ = export_dashboard(store, args.export_viz, today=args.date)
             payload["output"] = str(path.resolve())
@@ -680,7 +724,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     briefing = add("briefing", "Manage the independent frontier briefing inbox", _cmd_briefing)
     actions = briefing.add_subparsers(dest="briefing_action", required=True)
-    for action in ("init", "fetch", "save", "list"):
+    for action in ("init", "fetch", "save", "list", "curate"):
         sub = actions.add_parser(action)
         sub.add_argument("--data-dir", default=argparse.SUPPRESS)
         sub.add_argument("--json", action="store_true")
@@ -691,11 +735,21 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             sub.add_argument("--date")
             sub.add_argument("--export-viz")
-            if action == "fetch":
+            if action in {"fetch", "curate"}:
                 sub.add_argument("--feed")
-                sub.add_argument("--save", action="store_true")
+                if action == "fetch":
+                    sub.add_argument("--save", action="store_true")
                 sub.add_argument("--include-seen", action="store_true")
                 sub.add_argument("--timeout", type=_parse_int_strict, default=15)
+                if action == "curate":
+                    sub.add_argument("--input")
+                    sub.add_argument("--max-items", type=_parse_int_strict, default=8)
+                    sub.add_argument("--focus", help="逗号分隔的关注主题")
+                    sub.add_argument("--model")
+                    sub.add_argument("--agent-cmd")
+                    sub.add_argument("--agent-timeout", default=DEFAULT_PRINT_TIMEOUT)
+                    sub.add_argument("--prompt-only", action="store_true")
+                    sub.add_argument("--dry-run", action="store_true")
             else:
                 sub.add_argument("--input", required=True)
     return parser

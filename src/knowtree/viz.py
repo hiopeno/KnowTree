@@ -1475,7 +1475,7 @@ aside.drawer.open { transform: translateX(0); }
       ...(report.sources_status || []).map(item => item.channel)
     ]));
     if (briefingState.channel !== "ALL" && !channels.includes(briefingState.channel)) briefingState.channel = "ALL";
-    const channelLabel = channel => channel === "arxiv" ? "arXiv" : (channel === "x" ? "X" : channel);
+    const channelLabel = channel => channel === "arxiv" ? "arXiv" : (channel === "x" ? "X" : (channel === "github" ? "GitHub" : channel));
     channelsEl.innerHTML = ["ALL", ...channels].map(channel => '<button class="btn' +
       (briefingState.channel === channel ? " active" : "") + '" data-briefing-channel="' + esc(channel) + '">' +
       esc(channel === "ALL" ? "全部" : channelLabel(channel)) + "</button>").join("");

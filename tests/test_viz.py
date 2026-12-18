@@ -737,6 +737,9 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
              "takeaway": "方法改进 " + dangerous, "tags": ["Memory", dangerous], "related_modules": ["CMU/Context " + dangerous]},
             {"id": "post", "feed_id": "x", "feed_name": "X", "channel": "x", "title": "Post from X",
              "url": "javascript:alert(1)", "summary": "tweet"},
+            {"id": "release", "feed_id": "github", "feed_name": "OpenHands", "channel": "github",
+             "title": "SDK release", "url": "https://github.com/OpenHands/software-agent-sdk/releases/tag/v1",
+             "summary": "Condenser runtime update"},
         ],
     }
     save_curated_briefing(store.briefings_dir, payload)
@@ -788,6 +791,9 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       }
       const health = document.getElementById("briefing-source-status").innerHTML;
       if (!health.includes("登录受限") || !health.includes("failed") || !health.includes("新增 2 / 抓取 5")) throw Error("health status missing");
+      if (!elements["briefing-channel-chips"].innerHTML.includes('data-briefing-channel="github">GitHub</button>')) throw Error("GitHub label missing");
+      click("briefing-channel-chips",{briefingChannel:"github"});
+      if (!root.innerHTML.includes("GitHub · OpenHands") || root.innerHTML.includes("Context paper")) throw Error("GitHub filter failed");
       click("briefing-channel-chips",{briefingChannel:"arxiv"});
       if (root.innerHTML.includes("Post from X") || !root.innerHTML.includes("Context paper")) throw Error("channel filter failed");
       for (const query of ["Alice", "Memory", "CMU/Context", "中文摘要", "方法改进"]) {

@@ -132,6 +132,7 @@ def test_public_feed_uses_default_opener(monkeypatch):
 
 def test_fetch_source_isolation_dedup_append_and_seen(tmp_path):
     directory = tmp_path / "briefings"
+    b.save_feeds_config(directory, b.DEFAULT_FEEDS[:2])
     def fetch(url, **kwargs):
         if "twitter" in url:
             raise HTTPError(url, 503, "Unavailable", {}, BytesIO(b"<html>Error Message: x.com shows logged-out visitors no posts</html>"))
@@ -263,13 +264,13 @@ def test_curated_overwrite_corrupt_snapshots_and_no_floats(tmp_path):
 
 def test_config_init_force_disabled_feeds_and_validation(tmp_path):
     feeds = b.init_feeds(tmp_path)
-    assert len(feeds) == 2
+    assert len(feeds) == 6
     modified = replace(feeds[0], enabled=False)
     atomic_write_json(tmp_path / "feeds.json", {"schema_version": 1, "feeds": [modified.to_dict()]})
     assert b.init_feeds(tmp_path)[0].enabled is False
     report = b.fetch_briefings(tmp_path, fetch_fn=lambda *a, **k: pytest.fail("disabled feed was fetched"))
     assert not report.items and not report.sources_status
-    assert len(b.init_feeds(tmp_path, force=True)) == 2
+    assert len(b.init_feeds(tmp_path, force=True)) == 6
     with pytest.raises(ValueError):
         b.load_recent_briefings(tmp_path, limit=True)
     with pytest.raises(ValueError):
@@ -334,3 +335,84 @@ def test_cli_save_file_export_and_invalid_json_leave_tree_untouched(tmp_path, mo
                 output_fn=out.append, error_fn=err.append) == 0
     assert_no_floats(json.loads(out[-1]))
     assert [p.name for p in data.iterdir()] == ["briefings"]
+
+
+def test_openhands_defaults_focus_roundtrip_and_old_config(tmp_path):
+    feeds = b.init_feeds(tmp_path)
+    by_id = {f.id: f for f in feeds}
+    assert len(feeds) == 6
+    assert by_id["github-openhands-sdk-releases"].url == "https://github.com/OpenHands/software-agent-sdk/releases.atom"
+    assert by_id["github-openhands-sdk-pulls"].url.endswith("/github/pull/OpenHands/software-agent-sdk/closed")
+    assert by_id["github-openhands-benchmarks-issues"].url.endswith("/github/issue/OpenHands/benchmarks/open")
+    assert "recursive+self-improvement" in by_id["arxiv-rsi"].url
+    assert "self-play+agent" in by_id["arxiv-rsi"].url
+    assert {f.channel for f in feeds} == {"github", "arxiv", "x"}
+    assert b.load_briefing_focus_topics(tmp_path) == ["Harness", "RSI"]
+    b.save_feeds_config(tmp_path, feeds, focus_topics=["Sandbox", "RSI", "Sandbox"])
+    b.save_feeds_config(tmp_path, feeds[:1])
+    assert b.load_briefing_focus_topics(tmp_path) == ["Sandbox", "RSI"]
+    atomic_write_json(tmp_path / "feeds.json", {"schema_version": 1, "feeds": [feeds[0].to_dict()]})
+    assert b.load_briefing_focus_topics(tmp_path) == list(b.DEFAULT_FOCUS_TOPICS)
+    assert len(b.init_feeds(tmp_path)) == 1  # Never overwrite an existing user's subscriptions.
+    before = (tmp_path / "feeds.json").read_bytes()
+    with pytest.raises(ValueError, match="duplicate"):
+        b.save_feeds_config(tmp_path, [feeds[0], feeds[0]])
+    with pytest.raises(TypeError):
+        b.save_feeds_config(tmp_path, feeds, focus_topics=[5])
+    assert (tmp_path / "feeds.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("limit", [1, 3, 280, 1600])
+def test_parameterized_summary_length_and_fetch(tmp_path, limit):
+    rss = RSS.replace(b"Useful &amp; clear<br>summary", b"a" * 2000)
+    assert len(b.parse_feed(rss, b.DEFAULT_FEEDS[0], max_summary_chars=limit)[0].summary) == limit
+    report = b.fetch_briefings(tmp_path, feed_id=b.DEFAULT_FEEDS[0].id, max_summary_chars=limit,
+                               fetch_fn=lambda *a, **kw: rss)
+    assert len(report.items[0].summary) == limit
+    assert_no_floats(report.to_dict())
+
+
+@pytest.mark.parametrize("limit", [True, 0, -1, 1.5, "280"])
+def test_invalid_summary_lengths_rejected_before_network(tmp_path, limit):
+    with pytest.raises(ValueError):
+        b.parse_feed(RSS, b.DEFAULT_FEEDS[0], max_summary_chars=limit)
+    with pytest.raises(ValueError):
+        b.fetch_briefings(tmp_path, max_summary_chars=limit, fetch_fn=lambda *a, **k: pytest.fail("network"))
+    assert not (tmp_path / "feeds.json").exists()
+
+
+@pytest.mark.parametrize("code", [403, 429, 503, None])
+def test_github_rate_limit_diagnosis_is_channel_specific(tmp_path, code):
+    feed = next(f for f in b.DEFAULT_FEEDS if f.channel == "github")
+    b.save_feeds_config(tmp_path, [feed])
+    body = b"<html>Error Message: rate limit exceeded</html>"
+    def fetch(url, **kwargs):
+        if code is not None:
+            raise HTTPError(url, code, "Unavailable", {}, BytesIO(body if code == 503 else b""))
+        return body
+    report = b.fetch_briefings(tmp_path, fetch_fn=fetch)
+    assert not report.sources_status[0].ok
+    assert "GITHUB_ACCESS_TOKEN" in report.sources_status[0].error
+    assert "60 次/小时" in report.sources_status[0].error
+    assert "GITHUB_ACCESS_TOKEN" not in b._diagnose_error(body.decode(), b.DEFAULT_FEEDS[0])
+
+
+def test_curated_extra_candidates_mark_noise_seen_without_learning_writes(tmp_path):
+    directory = tmp_path / "briefings"
+    raw = b.parse_feed(RSS, b.DEFAULT_FEEDS[0])
+    report = b.save_curated_briefing(directory, dict(report_payload(), items=[raw[0].to_dict()]),
+                                    extra_seen_items=raw)
+    assert len(report.items) == 1
+    assert set(b.load_seen(directory)["items"]) == {item.id for item in raw}
+    assert not b.fetch_briefings(directory, feed_id=b.DEFAULT_FEEDS[0].id,
+                                 fetch_fn=lambda *a, **kw: RSS).items
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["briefings"]
+
+
+@pytest.mark.parametrize("topics", [[], ["", "  ", "\t"]])
+def test_empty_focus_topics_fall_back_to_defaults_without_rewriting(tmp_path, topics):
+    path = tmp_path / "feeds.json"
+    atomic_write_json(path, {"schema_version": 1, "feeds": [], "focus_topics": topics})
+    before = path.read_bytes()
+    assert b.load_briefing_focus_topics(tmp_path) == list(b.DEFAULT_FOCUS_TOPICS)
+    assert path.read_bytes() == before
