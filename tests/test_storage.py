@@ -118,11 +118,11 @@ class TestTemplatesAndCurriculumImport:
             "learn_claude_code",
             "cmu_11768_ai_agents",
         ]
-        assert len((*list_builtin_templates(), *OTHER_KNOWLEDGE_TEMPLATES)) == 16
-        assert len(OTHER_KNOWLEDGE_TEMPLATES) == 12
+        assert len((*list_builtin_templates(), *OTHER_KNOWLEDGE_TEMPLATES)) == 17
+        assert len(OTHER_KNOWLEDGE_TEMPLATES) == 13
         assert OTHER_KNOWLEDGE_COURSE_NAMES == (
             "数学", "英语", "语文", "化学", "物理", "地理",
-            "生物", "历史", "政治", "计算机", "电子", "经济",
+            "生物", "历史", "政治", "计算机", "电子", "经济", "哲学",
         )
         assert len(list_builtin_templates()) == 4
         assert sorted(len(item.modules) for item in list_builtin_templates()) == [10, 17, 17, 23]

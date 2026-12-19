@@ -110,6 +110,7 @@ class TestSkillDocumentContract:
             "计算机",
             "电子",
             "经济",
+            "哲学",
             "待同步至知识树",
             "<L4>/基础概念",
             "0 <= x < 30",

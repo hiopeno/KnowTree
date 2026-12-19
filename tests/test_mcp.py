@@ -39,7 +39,7 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     assert "independent Side Chats" in initialized["result"]["instructions"]
     assert "knowtree_get(paths=[...])" in initialized["result"]["instructions"]
     assert "standalone concept itself" in initialized["result"]["instructions"]
-    for cat in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济"):
+    for cat in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济", "哲学"):
         assert cat in initialized["result"]["instructions"]
     assert dispatch(store, {"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}) is None
     assert dispatch(store, {"jsonrpc": "2.0", "id": 2, "method": "ping"})["result"] == {}
@@ -47,7 +47,7 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     assert len(tools) == 7
     assert all(tool["annotations"]["openWorldHint"] is False for tool in tools)
     update_tool = next(tool for tool in tools if tool["name"] == "knowtree_update")
-    for category in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济"):
+    for category in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济", "哲学"):
         assert category in update_tool["description"]
     from knowtree.models import SourceKind
     source_schema = update_tool["inputSchema"]["properties"]["events"]["items"]["properties"]["sources"]

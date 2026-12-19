@@ -652,7 +652,7 @@ def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_
 
     summary = build_summary_payload(store, today="2026-12-13")
     other_courses = [c for c in summary["courses"] if c["discipline"] == "其他知识"]
-    assert len(other_courses) == 12
+    assert len(other_courses) == 13
     assert all(c["modules"] == [] and c["measured"] == 0 and c["total"] == 0 for c in other_courses)
     assert summary["disciplines"] == {"领域学科": 60, "其他知识": 0}
     assert not summary["weak_nodes"]
@@ -667,7 +667,7 @@ def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_
         store, tmp_path / "dashboard.html", today="2026-12-13"
     )
     html = html_path.read_text(encoding="utf-8")
-    assert dashboard_data["stats"]["course_count"] == 13
+    assert dashboard_data["stats"]["course_count"] == 14
     assert dashboard_data["stats"]["average_mastery"] == 35  # (60 + 10) / 2 populated courses
     assert "其他知识" in html
     assert "计算机" in html

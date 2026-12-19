@@ -664,7 +664,7 @@ def test_config_dry_run_is_read_only_and_adds_general_inbox(tmp_path: Path) -> N
         "--data-dir", str(data_dir),
     ], home_dir=home, output_fn=out.append)
     assert code == 0
-    assert "13 门课程" in "\n".join(out)
+    assert "14 门课程" in "\n".join(out)
     assert not data_dir.exists()
 
 
@@ -987,7 +987,7 @@ def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
     assert out_html.is_file()
     assert opened == [out_html.resolve()]
     joined = "\n".join(out)
-    assert "16 门课程" in joined
+    assert "17 门课程" in joined
     assert "已在默认浏览器中打开看板" in joined
 
     # 3. --no-open refreshes HTML without invoking browser

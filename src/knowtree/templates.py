@@ -72,6 +72,7 @@ _OTHER_KNOWLEDGE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("other_cs", "计算机", ("Computer Science", "CS")),
     ("other_electronics", "电子", ("Electronics",)),
     ("other_economics", "经济", ("Economics", "Econ")),
+    ("other_philosophy", "哲学", ("Philosophy", "Phil")),
 )
 
 OTHER_KNOWLEDGE_TEMPLATES: tuple[CourseTemplate, ...] = tuple(
