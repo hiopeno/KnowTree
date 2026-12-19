@@ -313,6 +313,22 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "已挂载（跳过）" in joined
     assert "保留现有知识树" in joined
 
+    # Re-running interactively without --force-data skips already-initialized default courses before prompting
+    out.clear()
+    asked: list[str] = []
+    code = mod.run_onboarding(
+        ["--use-builtin", "--skip-skills", "--skip-mcp"],
+        home_dir=fake_home,
+        input_fn=lambda prompt: (asked.append(prompt) or "n"),
+        output_fn=out.append,
+        which_fn=lambda _: "/Users/me/.local/bin/knowtree",
+    )
+    assert code == 0
+    assert asked == []
+    interactive_joined = "\n".join(out)
+    assert "已存在，跳过默认课《线性代数》" in interactive_joined
+    assert "已存在，跳过默认课《CS336》" in interactive_joined
+
     # 3. --status reports both Skill mount status and initialized knowledge tree
     out.clear()
     code = mod.run_onboarding(

@@ -335,6 +335,7 @@ def collect_init_plan(
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
     existing_user: UserProfile | None = None,
+    existing_course_ids: set[str] | None = None,
 ) -> tuple[UserProfile, list[dict[str, Any]]]:
     """收集用户画像与待构建课程计划列表（支持配置文件、非交互参数或交互向导）。"""
     use_builtin = bool(args.use_builtin)
@@ -351,7 +352,7 @@ def collect_init_plan(
         )
     return _collect_interactive_plan(
         args, specs_dir, use_builtin, skipped_keys, default_templates,
-        input_fn, output_fn, existing_user,
+        input_fn, output_fn, existing_user, existing_course_ids,
     )
 
 
@@ -466,7 +467,8 @@ def _collect_interactive_plan(args: argparse.Namespace, specs_dir: Path,
                               use_builtin: bool, skipped_keys: set[str],
                               default_templates: Sequence[CourseTemplate],
                               input_fn: Callable[[str], str], output_fn: Callable[[str], None],
-                              existing_user: UserProfile | None) -> tuple[UserProfile, list[dict[str, Any]]]:
+                              existing_user: UserProfile | None,
+                              existing_course_ids: set[str] | None = None) -> tuple[UserProfile, list[dict[str, Any]]]:
     mode_desc = (
         "离线内置预设模板模式"
         if use_builtin
@@ -482,6 +484,7 @@ def _collect_interactive_plan(args: argparse.Namespace, specs_dir: Path,
         or (args.major or "计算机科学与技术")
     )
 
+    existing_ids = existing_course_ids or set()
     pending_selections: list[
         tuple[str, str | None, CourseOrigin, CeilingMode, int, str]
     ] = []
@@ -489,6 +492,9 @@ def _collect_interactive_plan(args: argparse.Namespace, specs_dir: Path,
     step_no = 3
     for tpl in default_templates:
         if _is_template_skipped(tpl, skipped_keys):
+            continue
+        if tpl.course_id in existing_ids:
+            output_fn(f"    已存在，跳过默认课《{tpl.name}》")
             continue
         if tpl.default_origin == CourseOrigin.COLD_START:
             prompt_txt = f"{step_no}. 是否加载冷启动基础课《{tpl.name}》（已学基础课 / full 模式）？[Y/n]: "
@@ -1111,6 +1117,7 @@ def run_onboarding(argv: Sequence[str] | None = None, *,
             _, entries = collect_init_plan(
                 args, specs_dir=curr_dir, input_fn=input_fn,
                 output_fn=output_fn, existing_user=user,
+                existing_course_ids={c.course_id for c in store.list_courses()},
             )
         else:
             user, entries = collect_init_plan(
