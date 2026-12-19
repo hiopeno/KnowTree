@@ -117,6 +117,7 @@ def main(
         return 1
 
     curation_error = ""
+    retained_existing = False
     all_failed = bool(report.sources_status) and all(not status.ok for status in report.sources_status)
     if use_curation:
         if all_failed:
@@ -144,8 +145,10 @@ def main(
                 report = save_raw_briefing(store.briefings_dir, report)
             else:
                 report = save_curated_briefing(
-                    store.briefings_dir, report.to_dict(), date=args.date, extra_seen_items=raw_report.items,
+                    store.briefings_dir, report.to_dict(), date=args.date,
+                    extra_seen_items=raw_report.items, merge_existing=not args.include_seen,
                 )
+            retained_existing = not raw_report.items and bool(report.items)
 
     exported_path: Path | None = None
     opened: bool | None = None
@@ -172,6 +175,8 @@ def main(
     else:
         if curation_error:
             output_fn(f"精炼失败，已回退原始结果：{curation_error}")
+        if retained_existing:
+            output_fn(f"本期无新增未读条目，已保留当日既有简报（共 {len(report.items)} 条；如需对已抓内容重新精炼请加 --include-seen）")
         prefix = "[演练未落盘] " if args.dry_run else ""
         output_fn(f"{prefix}前沿简报 {report.date} · {len(report.items)} 条")
         for status in report.sources_status:

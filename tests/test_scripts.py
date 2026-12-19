@@ -1738,6 +1738,19 @@ def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_pa
     assert html.exists() and '"as_of_date":"2026-12-17"' in html.read_text()
     assert [p.name for p in data.iterdir()] == ["briefings"]
 
+    # Rerun with 0 new unread items preserves existing curated report and prints retention hint in text mode
+    text_out: list[str] = []
+    assert run.main(["--data-dir", str(data), "--no-auto-start", "--no-export", "--date", "2026-12-17"],
+                    fetch_fn=fetch, output_fn=text_out.append) == 0
+    assert len(prompts) == 2
+    assert any("已保留当日既有简报" in line for line in text_out)
+    from knowtree.briefings import load_recent_briefings
+    latest = load_recent_briefings(data / "briefings", limit=1)[0]
+    assert len(latest["items"]) == 1 and latest["items"][0]["title"] == "中文标题"
+    # Explicit --include-seen re-curates and refreshes
+    assert run.main([*base, "--include-seen", "--no-export"], fetch_fn=fetch, output_fn=output.append) == 0
+    assert len(prompts) == 3
+
 
 def test_run_briefing_curation_failure_fallback_no_double_fetch_and_all_failed(tmp_path: Path, monkeypatch) -> None:
     from knowtree import curriculum_agent as agent

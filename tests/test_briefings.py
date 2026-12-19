@@ -418,6 +418,62 @@ def test_empty_focus_topics_fall_back_to_defaults_without_rewriting(tmp_path, to
     assert path.read_bytes() == before
 
 
+def test_save_curated_merge_existing_preserves_and_merges_without_wiping(tmp_path):
+    directory = tmp_path / "briefings"
+    # 1. Seed a curated report with 1 item and 2 sources
+    first = b.save_curated_briefing(directory, report_payload("2026-12-19"))
+    assert first.mode == "curated" and len(first.items) == 1
+
+    # 2. Empty rerun (0 new unread) with merge_existing=True preserves items/overview/generated_at and merges sources_status
+    empty_rerun = {
+        "date": "2026-12-19",
+        "generated_at": "2026-12-19 18:00",
+        "mode": "curated",
+        "overview": "本期未抓取到新的未读前沿条目。",
+        "sources_status": [
+            {"feed_id": "arxiv", "feed_name": "arXiv", "channel": "arxiv", "ok": True, "fetched_count": 3, "new_count": 0},
+            {"feed_id": "x-elonmusk", "feed_name": "X", "channel": "x", "ok": False, "error": "auth"},
+        ],
+        "items": [],
+    }
+    kept = b.save_curated_briefing(directory, empty_rerun, merge_existing=True)
+    assert [i.id for i in kept.items] == ["curated-id"]
+    assert kept.overview == first.overview and kept.generated_at == first.generated_at
+    assert {s.feed_id: (s.ok, s.new_count) for s in kept.sources_status} == {"arxiv": (True, 0), "x-elonmusk": (False, 0)}
+
+    # 3. Incremental all-noise batch keeps existing items while registering filtered noise in seen.json
+    noise = b.BriefingItem("noise-1", "arxiv", "arXiv", "arxiv", "Noise")
+    kept_after_noise = b.save_curated_briefing(
+        directory, dict(empty_rerun, overview="增量全是噪音"),
+        extra_seen_items=[noise], merge_existing=True,
+    )
+    assert [i.id for i in kept_after_noise.items] == ["curated-id"]
+    assert "noise-1" in b.load_seen(directory)["items"]
+
+    # 4. Incremental new curated item prepends and merges overview cleanly
+    second_payload = {
+        "date": "2026-12-19",
+        "generated_at": "2026-12-19 19:00",
+        "overview": "晚间新增一条",
+        "sources_status": [{"feed_id": "arxiv", "feed_name": "arXiv", "channel": "arxiv", "ok": True, "fetched_count": 4, "new_count": 1}],
+        "items": [{"id": "new-id", "feed_id": "arxiv", "feed_name": "arXiv", "channel": "arxiv", "title": "新条目", "summary": "摘要"}],
+    }
+    merged = b.save_curated_briefing(directory, second_payload, merge_existing=True)
+    assert [i.id for i in merged.items] == ["new-id", "curated-id"]
+    assert "晚间新增一条" in merged.overview and first.overview in merged.overview
+
+    # 5. Default merge_existing=False still overwrites completely
+    replaced = b.save_curated_briefing(directory, empty_rerun)
+    assert replaced.items == [] and replaced.overview == "本期未抓取到新的未读前沿条目。"
+
+    # 6. Preserves existing raw snapshot when merge_existing=True and rerun has 0 new items
+    raw_dir = tmp_path / "raw_briefings"
+    raw_item = b.BriefingItem("raw-1", "arxiv", "arXiv", "arxiv", "Raw Title")
+    b.save_raw_briefing(raw_dir, b.BriefingReport("2026-12-19", "2026-12-19 10:00", items=[raw_item]))
+    kept_raw = b.save_curated_briefing(raw_dir, empty_rerun, merge_existing=True)
+    assert kept_raw.mode == "raw" and [i.id for i in kept_raw.items] == ["raw-1"]
+
+
 def test_ten_default_sources_ids_urls_tags_and_safe_roundtrip():
     expected = {
         "arxiv-agent-context-compression": (b.DEFAULT_FEEDS[0].url, ["Agent", "上下文压缩"]),

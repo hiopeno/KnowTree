@@ -331,3 +331,35 @@ def test_all_noise_cli_saves_empty_curated_report_and_marks_all_candidates_seen(
     assert set(b.load_seen(store.briefings_dir)["items"]) == {item.id for item in raw.items}
     assert b.load_recent_briefings(store.briefings_dir)[0] == validated.to_dict()
     assert snapshot_learning(store) == before
+
+
+def test_cli_curate_zero_new_preserves_existing_and_include_seen_overwrites(store, monkeypatch):
+    b.save_feeds_config(store.briefings_dir, b.DEFAULT_FEEDS[:1])
+    rss = b'<rss><channel><item><guid>p1</guid><title>Paper One</title><description>Abstract</description></item></channel></rss>'
+    monkeypatch.setattr(b, "fetch_feed_bytes", lambda *a, **k: rss)
+    import hashlib
+    item_id = hashlib.sha256(b"p1").hexdigest()[:16]
+    calls = []
+    def fake_runner(prompt, **kwargs):
+        calls.append(prompt)
+        return 0, json.dumps({
+            "overview": f"精炼第 {len(calls)} 次",
+            "items": [{
+                "id": item_id, "title": f"标题 {len(calls)}", "summary": "摘要",
+                "takeaway": "【草稿纸·设计取舍】边界", "tags": ["Harness", "上下文"],
+            }],
+        }), ""
+    monkeypatch.setattr(agent, "run_agent_prompt", fake_runner)
+    base = ["briefing", "curate", "--data-dir", str(store.data_dir), "--date", "2026-12-19", "--json"]
+    out, err = [], []
+    assert main(base, output_fn=out.append, error_fn=err.append) == 0, err
+    assert json.loads(out[-1])["items"][0]["title"] == "标题 1"
+    # Second run finds 0 new unread items -> skips LLM and keeps existing curated item
+    assert main(base, output_fn=out.append, error_fn=err.append) == 0, err
+    second = json.loads(out[-1])
+    assert len(calls) == 1 and [i["title"] for i in second["items"]] == ["标题 1"]
+    assert second["overview"] == "精炼第 1 次"
+    # Explicit --include-seen re-curates and overwrites
+    assert main([*base, "--include-seen"], output_fn=out.append, error_fn=err.append) == 0, err
+    third = json.loads(out[-1])
+    assert len(calls) == 2 and [i["title"] for i in third["items"]] == ["标题 2"]

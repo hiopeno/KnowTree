@@ -469,15 +469,22 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
     return save_raw_briefing(briefings_dir, report) if save else report
 
 
+def _merge_sources_status(
+    old_statuses: Sequence[FeedFetchStatus],
+    new_statuses: Sequence[FeedFetchStatus],
+) -> list[FeedFetchStatus]:
+    merged = {status.feed_id: status for status in old_statuses}
+    merged.update({status.feed_id: status for status in new_statuses})
+    return list(merged.values())
+
+
 def save_raw_briefing(briefings_dir: Path, report: BriefingReport) -> BriefingReport:
     """Merge an already fetched report without fetching again or replacing curated items."""
     report = BriefingReport.from_dict(report.to_dict())
     target = Path(briefings_dir) / f"{report.date}.json"
     if target.exists():
         old = BriefingReport.from_dict(json.loads(target.read_text(encoding="utf-8")))
-        statuses_by_feed = {status.feed_id: status for status in old.sources_status}
-        statuses_by_feed.update({status.feed_id: status for status in report.sources_status})
-        report.sources_status = list(statuses_by_feed.values())
+        report.sources_status = _merge_sources_status(old.sources_status, report.sources_status)
         old_ids = {item.id for item in old.items}
         new_only = [item for item in report.items if item.id not in old_ids]
         report.items = [*new_only, *old.items]
@@ -491,16 +498,38 @@ def save_raw_briefing(briefings_dir: Path, report: BriefingReport) -> BriefingRe
     return report
 
 
+_EMPTY_CURATED_OVERVIEW = "本期未抓取到新的未读前沿条目。"
+
+
 def save_curated_briefing(briefings_dir: Path, payload: dict[str, Any], *, date: str | None = None,
-                           extra_seen_items: Sequence[BriefingItem] = ()) -> BriefingReport:
+                           extra_seen_items: Sequence[BriefingItem] = (),
+                           merge_existing: bool = False) -> BriefingReport:
     data = dict(_object(payload))
     data["date"] = _date(date or data.get("date") or datetime.now().astimezone().strftime("%Y-%m-%d"))
     data["mode"] = "curated"
     data.setdefault("generated_at", datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"))
     report = BriefingReport.from_dict(data)
+    target = Path(briefings_dir) / f"{report.date}.json"
+    if merge_existing and target.exists():
+        try:
+            old = BriefingReport.from_dict(json.loads(target.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, KeyError):
+            old = None
+        if old is not None:
+            report.sources_status = _merge_sources_status(old.sources_status, report.sources_status)
+            if not report.items and old.items:
+                report.items = list(old.items)
+                report.overview = old.overview
+                report.mode = old.mode
+                report.generated_at = old.generated_at
+            elif report.items and old.mode == "curated" and old.items:
+                new_ids = {item.id for item in report.items}
+                report.items = [*report.items, *(item for item in old.items if item.id not in new_ids)]
+                if old.overview and old.overview != _EMPTY_CURATED_OVERVIEW and old.overview != report.overview:
+                    report.overview = f"{report.overview}\n{old.overview}" if report.overview else old.overview
     seen = load_seen(briefings_dir)
     _register_items(seen, [*report.items, *extra_seen_items], report.date)
-    atomic_write_json(Path(briefings_dir) / f"{report.date}.json", report.to_dict())
+    atomic_write_json(target, report.to_dict())
     save_seen(briefings_dir, seen)
     return report
 

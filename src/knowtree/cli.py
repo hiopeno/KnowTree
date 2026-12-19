@@ -580,7 +580,8 @@ def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> 
     )
     if not args.dry_run:
         report = save_curated_briefing(store.briefings_dir, report.to_dict(), date=args.date,
-                                       extra_seen_items=raw_report.items)
+                                       extra_seen_items=raw_report.items,
+                                       merge_existing=not args.input and not args.include_seen)
     return {"ok": True, **report.to_dict()}
 
 
