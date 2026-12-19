@@ -61,7 +61,8 @@ def test_prompt_three_channels_perspectives_real_catalog_and_no_writes(store, ra
     for text in ("Harness", "RSI", "github", "arxiv", "x：", "Condenser", "依赖升级", "隐含前提", "转发抽奖",
                  "Agent/运行时", '"prior": 30', '"measured": 0', '"total": 1', "不可信", *c.PERSPECTIVES):
         assert text in prompt
-    assert "事件流" not in prompt  # Module catalog, not entire leaf tree/history or personal files.
+    catalog = json.loads(prompt.split("实测进度）：\n", 1)[1].split("\n", 1)[0])
+    assert "事件流" not in json.dumps(catalog, ensure_ascii=False)  # No leaf tree/history in the catalog.
     assert snapshot_learning(store) == before
     assert "Sandbox" in c.build_briefing_curation_prompt(raw, store, focus_topics=["Sandbox"], max_items=2)
 

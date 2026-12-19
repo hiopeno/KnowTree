@@ -222,6 +222,14 @@ DEFAULT_FEEDS = (
     FeedConfig("arxiv-rsi", "arXiv · 递归自我改进 (RSI)", "arxiv",
                'http://localhost:1200/arxiv/search_query=all:(%22recursive+self-improvement%22+OR+%22self-improving+agent%22+OR+%22self-evolving+agent%22+OR+%22self-play+agent%22)&sortBy=submittedDate&sortOrder=descending&max_results=10',
                tags=["RSI", "Agent"]),
+    FeedConfig("github-openai-codex-releases", "GitHub · OpenAI Codex Releases", "github",
+               "https://github.com/openai/codex/releases.atom", tags=["Harness", "Codex"]),
+    FeedConfig("github-swe-bench-swe-bench-releases", "GitHub · SWE-bench Releases", "github",
+               "https://github.com/SWE-bench/SWE-bench/releases.atom", tags=["Harness", "评测", "SWE-bench"]),
+    FeedConfig("github-swe-bench-swe-bench-issues", "GitHub · SWE-bench Issues", "github",
+               "http://localhost:1200/github/issue/SWE-bench/SWE-bench/open", tags=["Harness", "评测", "SWE-bench"]),
+    FeedConfig("github-modelcontextprotocol-releases", "GitHub · MCP Spec Releases", "github",
+               "https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom", tags=["Harness", "MCP", "协议"]),
 )
 
 

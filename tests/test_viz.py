@@ -721,6 +721,8 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
     if not JSC_PATH.is_file():
         import pytest
         pytest.skip("JavaScriptCore jsc is unavailable")
+    from knowtree.briefings import BriefingReport, save_raw_briefing
+
     store = KnowTreeStore(tmp_path / "data")
     dangerous = '<script>alert("xss")</script>'
     payload = {
@@ -729,35 +731,47 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
             {"feed_id": "arxiv", "feed_name": "arXiv " + dangerous, "channel": "arxiv", "ok": True,
              "fetched_count": 5, "new_count": 2},
             {"feed_id": "x", "feed_name": "X", "channel": "x", "ok": False, "error": "登录受限 " + dangerous},
+            {"feed_id": "github", "feed_name": "GitHub", "channel": "github", "ok": True,
+             "fetched_count": 3, "new_count": 2},
+            {"feed_id": "github-failed", "feed_name": "API", "channel": "github", "ok": False,
+             "error": "GITHUB_ACCESS_TOKEN 限流 " + dangerous},
+            *[{"feed_id": f"source-{i}", "feed_name": f"Source {i}", "channel": "github", "ok": True,
+               "fetched_count": 2, "new_count": 1} for i in range(6)],
         ],
         "items": [
-            {"id": "paper", "feed_id": "arxiv", "feed_name": "arXiv " + dangerous, "channel": "arxiv",
+            {"id": "paper", "feed_id": "arxiv", "feed_name": "arXiv · " + dangerous, "channel": "arxiv",
              "title": "Context paper " + dangerous, "url": "https://example.org/paper?a=1&b=2",
              "author": "Alice " + dangerous, "published_at": "2026-12-17 11:55", "summary": "中文摘要 " + dangerous,
-             "takeaway": "方法改进 " + dangerous, "tags": ["Memory", dangerous], "related_modules": ["CMU/Context " + dangerous]},
+             "takeaway": "【草稿纸·设计取舍】方法改进 " + dangerous, "tags": ["Memory", dangerous],
+             "related_modules": ["CMU/Context " + dangerous]},
             {"id": "post", "feed_id": "x", "feed_name": "X", "channel": "x", "title": "Post from X",
              "url": "javascript:alert(1)", "summary": "tweet"},
-            {"id": "release", "feed_id": "github", "feed_name": "OpenHands", "channel": "github",
-             "title": "SDK release", "url": "https://github.com/OpenHands/software-agent-sdk/releases/tag/v1",
-             "summary": "Condenser runtime update"},
+            {"id": "release", "feed_id": "github", "feed_name": "GitHub · GitHub · OpenHands SDK Releases",
+             "channel": "github", "title": "SDK release", "url": "https://github.com/OpenHands/software-agent-sdk/releases/tag/v1",
+             "summary": "Condenser runtime update", "takeaway": "【伤疤区·工程约束】上下文边界"},
+            {"id": "eval", "feed_id": "github-swe-bench-issues", "feed_name": "GitHub · SWE-bench Issues",
+             "channel": "github", "title": "Benchmark fix", "summary": "Sandbox regression",
+             "takeaway": "【卸妆区·边界反例】评测边界", "tags": ["Harness", "评测"]},
+            {"id": "mcp", "feed_id": "mcp", "feed_name": "gItHuB · MCP Spec Releases", "channel": "github",
+             "title": "Protocol release", "summary": "Tool policy", "takeaway": "【草稿纸·设计取舍】协议权衡"},
         ],
     }
     save_curated_briefing(store.briefings_dir, payload)
-    save_curated_briefing(store.briefings_dir, {
-        "date": "2026-12-16", "generated_at": "2026-12-16 09:00", "overview": "昨日简报",
-        "items": [{"id": "old", "feed_id": "old", "feed_name": "Old", "channel": "arxiv", "title": "Old paper"}],
-    })
+    for offset in range(1, 30):
+        day = (date(2026, 12, 17) - timedelta(days=offset)).isoformat()
+        save_raw_briefing(store.briefings_dir, BriefingReport.from_dict({
+            "date": day, "generated_at": day + " 09:00", "mode": "raw", "overview": "往期简报",
+            "items": ([{"id": "old", "feed_id": "old", "feed_name": "Old", "channel": "arxiv", "title": "Old paper"}]
+                      if offset == 1 else []),
+        }))
     out, data = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-17")
     html = out.read_text(encoding="utf-8")
     embedded, blocks = _extract_and_validate_html(html)
     search_at = html.index('id="briefing-search"')
     search_wrap = html[html.rfind('<div class="search-wrap">', 0, search_at):html.index("</div>", search_at)]
     assert '<svg class="search-icon"' in search_wrap
-    assert ".briefing-overview .briefing-meta:only-child { margin-bottom: 0; }" in html
-    assert embedded == data
-    assert [report["date"] for report in embedded["briefings"]] == ["2026-12-17", "2026-12-16"]
+    assert embedded == data and len(embedded["briefings"]) == 30
     assert embedded["briefings"][0]["items"][1]["url"] == ""
-    # Frontend must also reject unsafe links in a tampered HTML payload.
     embedded["briefings"][0]["items"][1]["url"] = "file:///tmp/unsafe"
     js = blocks[0]
     functions = (
@@ -768,7 +782,7 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
     script.write_text("const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
       const elements = {};
       const document = { getElementById(id) { return elements[id] || (elements[id] = {
-        innerHTML:"", textContent:"", handlers:{}, addEventListener(name,fn){this.handlers[name]=fn}
+        innerHTML:"", textContent:"", hidden:false, handlers:{}, addEventListener(name,fn){this.handlers[name]=fn}
       }); }};
       let copied = "";
       const navigator = {clipboard:{async writeText(value){copied=value}}};
@@ -777,47 +791,142 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       function click(id,dataset) {
         return document.getElementById(id).handlers.click({target:{closest(){return {dataset,textContent:""}}}});
       }
+      const el = id => document.getElementById(id);
+      function assert(ok, message) { if (!ok) throw Error(message); }
     """ + functions + """
+      const before = JSON.stringify(DATA);
       renderBriefings();
-      const root = document.getElementById("briefing-root");
-      if (!root.innerHTML.includes("Context paper") || !root.innerHTML.includes("Post from X")) throw Error("latest issue not rendered");
-      if (!root.innerHTML.includes('target="_blank" rel="noopener noreferrer"')) throw Error("link attributes missing");
-      if (root.innerHTML.includes('href="file:') || root.innerHTML.includes('href="javascript:')) throw Error("unsafe link allowed");
-      if (!root.innerHTML.includes('<div class="briefing-meta">X · X</div>')) throw Error("missing date metadata must end at source name");
-      if (root.innerHTML.includes("X · X · </div>")) throw Error("missing publication date leaves a separator");
+      const root = el("briefing-root");
+      const contains = text => root.innerHTML.includes(text);
+      assert(briefingState.view === "grouped", "default must be grouped");
+      assert(el("briefing-date-chips").innerHTML.split('data-briefing-date=').length === 31, "30 date buttons missing");
+      assert(contains("Context paper") && contains("Post from X"), "latest issue missing");
+      const labels = ["Harness 底座与协议", "评测基准与勘误", "前沿研究与 RSI", "社区信号与其他"];
+      labels.forEach((label, i) => {
+        assert(contains("<h3>" + label + "</h3>"), "section missing " + label);
+        if (i) assert(root.innerHTML.indexOf(labels[i-1]) < root.innerHTML.indexOf(label), "section ordering");
+      });
+      assert(root.innerHTML.split('class="briefing-section"').length === 5, "four sections expected");
+      assert(contains('<span class="section-count">2</span>'), "harness section count");
+      assert(contains('target="_blank" rel="noopener noreferrer"'), "safe target missing");
+      assert(!contains('href="file:') && !contains('href="javascript:'), "unsafe links allowed");
+      assert(!contains("GitHub · GitHub") && !contains("X · X"), "duplicate channel prefix");
+      const postCard = renderBriefingCard(DATA.briefings[0].items[1], "");
+      assert(postCard.includes('<span class="briefing-channel-badge ch-x">X</span></div></div><h3>'), "X metadata must have only badge");
+      assert(!postCard.includes('briefing-published') && !postCard.includes(" · "), "missing time leaves node or separator");
+      assert(contains('<time class="briefing-published">2026-12-17 11:55</time>'), "right-aligned time missing");
+      assert(contains('class="briefing-tags"') && contains('class="briefing-related"'), "footer hierarchy missing");
       for (const id of ["briefing-root","briefing-overview","briefing-source-status"]) {
-        const html = document.getElementById(id).innerHTML;
-        if (html.includes("<script>") || !html.includes("&lt;script&gt;")) throw Error("unescaped field in " + id);
+        const html = el(id).innerHTML;
+        assert(!html.includes("<script>") && html.includes("&lt;script&gt;"), "unescaped field in " + id);
       }
-      const health = document.getElementById("briefing-source-status").innerHTML;
-      if (!health.includes("登录受限") || !health.includes("failed") || !health.includes("新增 2 / 抓取 5")) throw Error("health status missing");
-      if (!elements["briefing-channel-chips"].innerHTML.includes('data-briefing-channel="github">GitHub</button>')) throw Error("GitHub label missing");
+      const health = el("briefing-source-status").innerHTML;
+      assert(health.startsWith('<details class="briefing-health">') && !health.includes(" open"), "health must start collapsed");
+      assert(health.includes("信源状态：8/10 正常 · 2 路异常（新增 10 / 抓取 20） · 展开明细"), "health counts");
+      assert(health.includes("briefing-health-grid") && health.includes("has-failures"), "health grid or warm hint missing");
+      const alerts = health.split("</details>")[1];
+      assert(alerts.includes('class="briefing-failures"') && alerts.includes("登录受限") && alerts.includes("GITHUB_ACCESS_TOKEN"), "failures must remain visible outside details");
+      assert(!alerts.includes("Source 0") && !alerts.includes("<script>"), "alerts must contain only escaped failures");
+      const allGood = renderBriefingHealth(DATA.briefings[0].sources_status.map(s => Object.assign({},s,{ok:true})));
+      assert(allGood.includes("信源状态：10/10 正常（新增 10 / 抓取 20）") && !allGood.includes("briefing-failures"), "all healthy summary");
+      assert(renderBriefingHealth([]) === "", "empty health should be hidden");
+      assert(el("briefing-channel-chips").innerHTML.includes('data-briefing-channel="github">GitHub (3)</button>'), "GitHub count missing");
+      assert(el("briefing-channel-chips").innerHTML.includes('>全部 (5)</button>'), "all-channel count missing");
+      const perspectiveChips = el("briefing-perspective-chips");
+      assert(!perspectiveChips.hidden && perspectiveChips.innerHTML.includes('>草稿纸·设计取舍 (2)</button>'), "draft count");
+      assert(perspectiveChips.innerHTML.includes('>伤疤区·工程约束 (1)</button>') && perspectiveChips.innerHTML.includes('>卸妆区·边界反例 (1)</button>'), "other perspective counts");
+      ["draft","scar","unmask"].forEach(key => assert(contains('briefing-takeaway perspective-' + key), "perspective color " + key));
+      click("briefing-view-toggle",{briefingView:"flat"});
+      assert(!contains('class="briefing-section"') && root.innerHTML.startsWith('<div class="briefing-list">'), "flat view must have no group heads");
+      click("briefing-view-toggle",{briefingView:"grouped"});
       click("briefing-channel-chips",{briefingChannel:"github"});
-      if (!root.innerHTML.includes("GitHub · OpenHands") || root.innerHTML.includes("Context paper")) throw Error("GitHub filter failed");
+      assert(contains("OpenHands SDK Releases") && !contains("Context paper"), "channel filter failed");
+      assert(!contains("前沿研究与 RSI") && !contains("社区信号与其他"), "empty sections must hide");
+      click("briefing-perspective-chips",{briefingPerspective:"draft"});
+      assert(contains("Protocol release") && !contains("SDK release") && !contains("Benchmark fix"), "AND perspective/channel filter");
+      el("briefing-search").handlers.input({target:{value:"不存在"}});
+      assert(contains("empty-state") && !contains('class="briefing-section"'), "AND search empty state");
+      el("briefing-search").handlers.input({target:{value:"协议权衡"}});
+      assert(contains('perspective-draft">【草稿纸·设计取舍】<mark class="highlight-mark">协议权衡</mark>'), "perspective highlight");
+      el("briefing-search").handlers.input({target:{value:""}});
+      click("briefing-perspective-chips",{briefingPerspective:"scar"});
+      assert(contains("SDK release") && !contains("Protocol release"), "scar filter");
+      click("briefing-perspective-chips",{briefingPerspective:"unmask"});
+      assert(contains("Benchmark fix") && !contains("SDK release"), "unmask filter");
+      click("briefing-perspective-chips",{briefingPerspective:"ALL"});
       click("briefing-channel-chips",{briefingChannel:"arxiv"});
-      if (root.innerHTML.includes("Post from X") || !root.innerHTML.includes("Context paper")) throw Error("channel filter failed");
       for (const query of ["Alice", "Memory", "CMU/Context", "中文摘要", "方法改进"]) {
-        document.getElementById("briefing-search").handlers.input({target:{value:query}});
-        if (!root.innerHTML.includes("Context paper")) throw Error("search missed " + query);
-        if (query === "方法改进" && !root.innerHTML.includes('<div class="briefing-takeaway">看点：<mark class="highlight-mark">方法改进</mark>')) throw Error("takeaway was not highlighted");
+        el("briefing-search").handlers.input({target:{value:query}});
+        assert(contains("Context paper"), "search missed " + query);
+        if (query === "方法改进") assert(contains('<mark class="highlight-mark">方法改进</mark>'), "takeaway highlight");
       }
-      document.getElementById("briefing-search").handlers.input({target:{value:"absent"}});
-      if (!root.innerHTML.includes("empty-state")) throw Error("empty search state missing");
-      document.getElementById("briefing-search").handlers.input({target:{value:""}});
+      el("briefing-search").handlers.input({target:{value:""}});
+      click("briefing-channel-chips",{briefingChannel:"github"});
+      click("briefing-perspective-chips",{briefingPerspective:"scar"});
       click("briefing-date-chips",{briefingDate:"2026-12-16"});
-      if (!root.innerHTML.includes("Old paper") || root.innerHTML.includes("Context paper")) throw Error("date filter failed");
+      assert(briefingState.channel === "ALL" && briefingState.perspective === "ALL", "date must reset absent filters");
+      assert(perspectiveChips.hidden && !perspectiveChips.innerHTML, "raw issue hides perspective bar");
+      assert(contains("Old paper") && !contains("Context paper") && !contains("Harness 底座与协议"), "date/empty section filter");
+      click("briefing-channel-chips",{briefingChannel:"arxiv"});
       click("briefing-date-chips",{briefingDate:"2026-12-17"});
+      assert(briefingState.channel === "arxiv", "valid filter should survive date change");
+      assert(contains("Context paper") && !contains("SDK release"), "preserved filter not applied");
+      assert(before === JSON.stringify(DATA), "derived UI must not mutate data or schema");
       DATA.briefings[0].overview = ""; renderBriefings();
-      if (!elements["briefing-overview"].innerHTML.endsWith("AI 精炼</div></div>")) throw Error("empty overview must leave metadata as only child");
-      if (buildBriefingGuidePrompt(DATA.briefings[0].items[1]).includes("file:")) throw Error("unsafe URL in guide prompt");
+      assert(el("briefing-overview").innerHTML.endsWith("AI 精炼</div></div>"), "empty overview spacing");
+      assert(!buildBriefingGuidePrompt(DATA.briefings[0].items[1]).includes("file:"), "unsafe prompt link");
+      DATA.briefings[0].items[1].url = "javascript:alert(1)";
+      assert(!renderBriefingCard(DATA.briefings[0].items[1], "").includes('href="javascript:'), "frontend javascript guard");
+      assert(!buildBriefingGuidePrompt(DATA.briefings[0].items[1]).includes("javascript:"), "unsafe javascript prompt");
+      const classifyCases = [
+        [{channel:"github",feed_id:"BENCHMARKS"},"eval"], [{channel:"arxiv",feed_name:"EVAL corrections"},"eval"],
+        [{channel:"x",tags:["SWE-bench","Harness"]},"eval"], [{channel:"arxiv",tags:["Harness","RSI"]},"research"],
+        [{channel:"github"},"harness"], [{channel:"x",tags:["MCP"]},"harness"],
+        [{channel:"x",tags:["Codex"]},"harness"], [{channel:"x",tags:["RSI"]},"harness"],
+        [{channel:"x"},"community"], [{channel:"other"},"community"]
+      ];
+      classifyCases.forEach(([item,expected]) => assert(classifyBriefingSection(item) === expected, "classification priority"));
+      assert(parseBriefingPerspective("prefix 【伤疤区·工程约束】") === null, "perspective must be a prefix");
+      ["GitHub", "github ·", "GitHub · GitHub", "GitHub · GitHub ·"].forEach(name =>
+        assert(formatBriefingSourceName({feed_name:name,channel:"github"}) === "", "redundant source " + name));
+      assert(formatBriefingSourceName({feed_name:"arXiv · Research",channel:"arxiv"}) === "Research", "arxiv prefix");
+      assert(formatBriefingSourceName({feed_name:"X · @elonmusk",channel:"x"}) === "@elonmusk", "X prefix");
+      const evil = renderBriefingCard({id:'x" onclick="bad()',channel:'<script>bad()</script>',feed_name:'<img src=x onerror=bad()>',
+        author:'<script>bad()</script>',published_at:'<svg onload=bad()>',title:'<script>bad()</script>',
+        takeaway:'【伤疤区·工程约束】<script>bad()</script>',url:'javascript:bad()'}, "");
+      assert(!evil.includes("<script>") && !evil.includes("<img") && !evil.includes("<svg") && !evil.includes('onclick="bad'), "XSS through card metadata");
       (async function(){
         await click("briefing-root",{briefingCopy:"paper"});
-        if (!copied.includes("请结合我的 KnowTree") || !copied.includes("https://example.org/paper")) throw Error("copy guide failed");
+        assert(copied.includes("请结合我的 KnowTree") && copied.includes("https://example.org/paper"), "copy guide failed");
         DATA.briefings = []; renderBriefings();
-        if (!root.innerHTML.includes("knowtree briefing fetch --save")) throw Error("first issue instructions missing");
+        assert(contains("knowtree briefing fetch --save"), "first issue instructions missing");
+        assert(perspectiveChips.hidden && !el("briefing-view-toggle").innerHTML && !el("briefing-source-status").innerHTML, "empty dashboard controls stale");
         print("jsc briefing OK");
       })();
     """, encoding="utf-8")
     result = subprocess.run([str(JSC_PATH), str(script)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "jsc briefing OK" in result.stdout
+
+
+def test_briefing_compact_styles_and_controls() -> None:
+    css = _HTML_TEMPLATE.split("<style>", 1)[1].split("</style>", 1)[0]
+    date_rule = re.search(r"\.briefing-date-bar\s*\{([^}]*)\}", css).group(1)
+    for rule in ("display: flex", "flex-wrap: nowrap", "overflow-x: auto", "scrollbar-width: thin"):
+        assert rule in date_rule
+    button_rule = re.search(r"\.briefing-date-bar \.btn\s*\{([^}]*)\}", css).group(1)
+    assert "flex-shrink: 0" in button_rule and "white-space: nowrap" in button_rule
+    assert '<div class="briefing-date-bar" id="briefing-date-chips"' in _HTML_TEMPLATE
+    assert ".briefing-status-list" not in css
+    assert ".briefing-footer .briefing-meta" not in css
+    for key, foreground, background in (("draft", "#59a3c5", "#f4f9fc"), ("scar", "#dca64a", "#fffaf0"),
+                                        ("unmask", "#dd7670", "#fdf5f4")):
+        rule = re.search(r"\.briefing-takeaway\.perspective-" + key + r"\s*\{([^}]*)\}", css).group(1)
+        assert foreground in rule and background in rule
+    mobile = css.split("@media (max-width: 768px)")[1].split("@media")[0]
+    assert ".briefing-card-head { flex-direction: column;" in mobile
+    assert ".briefing-toolbar .search-wrap { flex-basis: 100%;" in mobile
+    assert ".briefing-view-toggle { max-width: 100%;" in mobile
+    assert ".briefing-perspectives[hidden] { display: none; }" in css
+    for element_id in ("briefing-channel-chips", "briefing-search", "briefing-view-toggle", "briefing-perspective-chips"):
+        assert _HTML_TEMPLATE.count(f'id="{element_id}"') == 1

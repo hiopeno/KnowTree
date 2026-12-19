@@ -575,25 +575,51 @@ aside.drawer.open { transform: translateX(0); }
 .source-link { color: inherit; font-size: inherit; text-decoration: underline; text-decoration-color: rgba(37, 99, 235, 0.45); text-underline-offset: 3px; overflow-wrap: anywhere; }
 .source-link:hover { color: var(--accent); text-decoration-color: currentColor; }
 .source-missing { color: var(--text-subtle); }
-.briefing-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
-.briefing-toolbar .search-wrap { max-width: 420px; }
-.briefing-toolbar .filter-chips { flex: 1; }
-.briefing-status-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.briefing-status { font-size: 12px; padding: 6px 10px; border-radius: var(--radius-sm); background: #edf7f1; color: #397553; overflow-wrap: anywhere; }
+.briefing-date-bar { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding-bottom: 6px; margin-bottom: 14px; scrollbar-width: thin; }
+.briefing-date-bar .btn { flex-shrink: 0; white-space: nowrap; }
+.briefing-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.briefing-toolbar .search-wrap { flex: 1 1 260px; min-width: 0; }
+.briefing-toolbar .filter-chips { margin: 0; }
+.briefing-view-toggle { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-alt); }
+.briefing-view-toggle .btn { height: 30px; padding: 4px 9px; border-color: transparent; background: transparent; }
+.briefing-view-toggle .btn.active { color: var(--text); background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-sm); }
+.briefing-perspectives { margin-bottom: 14px; }
+.briefing-perspectives[hidden] { display: none; }
+.briefing-health { margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-alt); }
+.briefing-health-summary { cursor: pointer; padding: 9px 12px; font-size: 12px; color: var(--text-muted); }
+.briefing-health-summary.has-failures { border-left: 3px solid #dca64a; border-radius: var(--radius-sm); background: #fffaf0; color: #9a631c; }
+.briefing-health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 6px; padding: 0 10px 10px; }
+.briefing-status { font-size: 12px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text-muted); overflow-wrap: anywhere; }
 .briefing-status.failed { background: #fff8eb; color: #9a631c; }
+.briefing-failures { display: grid; gap: 6px; margin-bottom: 14px; }
 .briefing-overview { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-alt); margin-bottom: 18px; overflow-wrap: anywhere; }
 .briefing-overview .briefing-meta:only-child { margin-bottom: 0; }
 .briefing-meta { color: var(--text-subtle); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.briefing-section + .briefing-section { margin-top: 26px; }
+.briefing-section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.briefing-section-head h3 { margin: 0; font-size: 14px; color: var(--text-muted); font-weight: 600; }
+.section-count { font-size: 11px; padding: 1px 7px; border-radius: 5px; color: var(--text-subtle); background: var(--surface-alt); }
 .briefing-list { display: flex; flex-direction: column; gap: 14px; }
 .briefing-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; background: var(--surface); overflow-wrap: anywhere; }
 .briefing-card:hover { border-color: var(--accent-border); }
+.briefing-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 16px; margin-bottom: 10px; color: var(--text-subtle); font-size: 12px; }
+.briefing-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; min-width: 0; }
+.briefing-channel-badge { display: inline-block; border-radius: 4px; padding: 1px 6px; background: var(--surface-alt); color: var(--text-muted); font-size: 10px; font-weight: 600; }
+.briefing-channel-badge.ch-github { background: #f0f3f8; color: #536582; }
+.briefing-channel-badge.ch-arxiv { background: #fdf5f4; color: #a34c45; }
+.briefing-channel-badge.ch-x { background: #f1f4f7; color: #526174; }
+.briefing-published { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .briefing-card h3 { margin: 0 0 10px; font-size: 17px; line-height: 1.5; }
 .briefing-title-link { color: var(--text); text-decoration: none; }
 .briefing-title-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .briefing-summary { font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; }
-.briefing-takeaway { font-size: 13px; color: var(--text-muted); margin-top: 10px; }
+.briefing-takeaway { font-size: 13px; color: var(--text-muted); margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--border-strong); border-radius: 0 6px 6px 0; background: var(--surface-alt); }
+.briefing-takeaway.perspective-draft { border-left-color: #59a3c5; background: #f4f9fc; }
+.briefing-takeaway.perspective-scar { border-left-color: #dca64a; background: #fffaf0; }
+.briefing-takeaway.perspective-unmask { border-left-color: #dd7670; background: #fdf5f4; }
 .briefing-footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; }
-.briefing-footer .briefing-meta { flex: 1 1 200px; margin: 0; }
+.briefing-footnotes { flex: 1 1 200px; min-width: 0; font-size: 12px; color: var(--text-subtle); }
+.briefing-related { margin-top: 4px; }
 @media (max-width: 1100px) and (min-width: 769px) {
   .kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .kpi-card { grid-column: span 2; }
@@ -621,7 +647,9 @@ aside.drawer.open { transform: translateX(0); }
   .drawer-meta:last-child { grid-column: 1 / -1; }
   .tabs { gap: 2px; }
   .briefing-card { padding: 14px; }
-  .briefing-toolbar .search-wrap { max-width: none; }
+  .briefing-toolbar .search-wrap { flex-basis: 100%; }
+  .briefing-view-toggle { max-width: 100%; }
+  .briefing-card-head { flex-direction: column; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
@@ -687,14 +715,16 @@ aside.drawer.open { transform: translateX(0); }
   <section class="panel" id="panel-briefing">
   <div class="card-section">
     <h2>前沿简报</h2>
-    <div class="filter-chips" id="briefing-date-chips"></div>
+    <div class="briefing-date-bar" id="briefing-date-chips" aria-label="简报期数"></div>
     <div class="briefing-toolbar">
       <div class="filter-chips" id="briefing-channel-chips"></div>
       <div class="search-wrap"><svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" class="search-input" id="briefing-search" aria-label="搜索前沿简报" placeholder="搜索标题、摘要、看点、作者、标签或关联模块"></div>
+      <div class="briefing-view-toggle" id="briefing-view-toggle" role="group" aria-label="简报视图"></div>
     </div>
-    <div class="briefing-status-list" id="briefing-source-status"></div>
+    <div class="filter-chips briefing-perspectives" id="briefing-perspective-chips" hidden></div>
+    <div id="briefing-source-status"></div>
     <div id="briefing-overview"></div>
-    <div class="briefing-list" id="briefing-root"></div>
+    <div id="briefing-root"></div>
   </div>
   </section>
 </div>
@@ -1447,11 +1477,88 @@ aside.drawer.open { transform: translateX(0); }
   });
 
   // ---- View 5: Frontier Briefings ----
-  const briefingState = { date: "", channel: "ALL", query: "" };
+  const briefingState = { date: "", channel: "ALL", perspective: "ALL", query: "", view: "grouped" };
+  const BRIEFING_SECTIONS = [
+    { key: "harness", label: "Harness 底座与协议" },
+    { key: "eval", label: "评测基准与勘误" },
+    { key: "research", label: "前沿研究与 RSI" },
+    { key: "community", label: "社区信号与其他" }
+  ];
+  const BRIEFING_PERSPECTIVES = [
+    { key: "draft", label: "草稿纸·设计取舍" },
+    { key: "scar", label: "伤疤区·工程约束" },
+    { key: "unmask", label: "卸妆区·边界反例" }
+  ];
+
+  function briefingChannelLabel(channel) {
+    if (channel === "github") return "GitHub";
+    if (channel === "arxiv") return "arXiv";
+    if (channel === "x") return "X";
+    return channel;
+  }
+
+  function classifyBriefingSection(item) {
+    const feed = String(item.feed_id || "") + " " + String(item.feed_name || "");
+    const tags = (item.tags || []).map(tag => String(tag).toLowerCase());
+    if (/benchmark|swe-bench|eval/i.test(feed) || tags.some(tag => ["评测", "swe-bench"].includes(tag))) return "eval";
+    if (item.channel === "arxiv") return "research";
+    if (item.channel === "github" || tags.some(tag => ["harness", "rsi", "mcp", "codex"].includes(tag))) return "harness";
+    return "community";
+  }
+
+  function parseBriefingPerspective(takeaway) {
+    const text = String(takeaway || "").trim();
+    return BRIEFING_PERSPECTIVES.find(p => text.startsWith("【" + p.label + "】")) || null;
+  }
+
+  function formatBriefingSourceName(item) {
+    const name = String(item.feed_name || "").replace(/^(?:(?:GitHub|arXiv|X)\\s*·\\s*)+/i, "").trim();
+    return name.toLowerCase() === String(briefingChannelLabel(item.channel)).toLowerCase() ? "" : name;
+  }
 
   function buildBriefingGuidePrompt(item) {
     const url = /^https?:\\/\\//i.test(String(item.url || "")) && safeSourceHref(item.url) ? item.url : "";
     return "请结合我的 KnowTree 帮我导读这篇前沿内容：" + item.title + (url ? " " + url : "");
+  }
+
+  function renderBriefingHealth(statuses) {
+    if (!statuses.length) return "";
+    const failed = statuses.filter(status => status.ok === false);
+    const fetched = statuses.reduce((total, status) => total + status.fetched_count, 0);
+    const added = statuses.reduce((total, status) => total + status.new_count, 0);
+    const statusHtml = status => '<div class="briefing-status' + (status.ok ? "" : " failed") + '">' +
+      esc(status.feed_name) + " · " + (status.ok
+        ? "新增 " + esc(status.new_count) + " / 抓取 " + esc(status.fetched_count)
+        : esc(status.error)) + "</div>";
+    return '<details class="briefing-health"><summary class="briefing-health-summary' +
+      (failed.length ? " has-failures" : "") + '">信源状态：' + (statuses.length - failed.length) + "/" + statuses.length +
+      " 正常" + (failed.length ? " · " + failed.length + " 路异常" : "") +
+      "（新增 " + added + " / 抓取 " + fetched + '） · 展开明细</summary><div class="briefing-health-grid">' +
+      statuses.map(statusHtml).join("") + "</div></details>" +
+      (failed.length ? '<div class="briefing-failures" role="status">' + failed.map(statusHtml).join("") + "</div>" : "");
+  }
+
+  function renderBriefingCard(item, query) {
+    const url = String(item.url || "");
+    const title = highlightText(item.title, query);
+    const titleHtml = /^https?:\\/\\//i.test(url) && safeSourceHref(url)
+      ? '<a class="briefing-title-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + title + "</a>"
+      : '<span class="briefing-title-link">' + title + "</span>";
+    const perspective = parseBriefingPerspective(item.takeaway);
+    const channelClass = ["github", "arxiv", "x"].includes(item.channel) ? item.channel : "other";
+    const sourceParts = [formatBriefingSourceName(item), item.author].filter(Boolean);
+    return '<article class="briefing-card"><div class="briefing-card-head"><div class="briefing-source">' +
+      '<span class="briefing-channel-badge ch-' + channelClass + '">' + esc(briefingChannelLabel(item.channel)) + "</span>" +
+      (sourceParts.length ? "<span>" + sourceParts.map(text => highlightText(text, query)).join(" · ") + "</span>" : "") +
+      "</div>" + (item.published_at ? '<time class="briefing-published">' + esc(item.published_at) + "</time>" : "") +
+      "</div><h3>" + titleHtml + '</h3><div class="briefing-summary">' + highlightText(item.summary, query) + "</div>" +
+      (item.takeaway ? '<div class="briefing-takeaway' + (perspective ? " perspective-" + perspective.key : "") + '">' +
+        highlightText(item.takeaway, query) + "</div>" : "") +
+      '<div class="briefing-footer"><div class="briefing-footnotes">' +
+      (item.tags && item.tags.length ? '<div class="briefing-tags">' + item.tags.map(tag => highlightText(tag, query)).join(" · ") + "</div>" : "") +
+      (item.related_modules && item.related_modules.length ? '<div class="briefing-related">关联模块：' +
+        item.related_modules.map(mod => highlightText(mod, query)).join(" · ") + "</div>" : "") +
+      '</div><button class="btn" data-briefing-copy="' + esc(item.id) + '">复制导读提示词</button></div></article>';
   }
 
   function renderBriefings() {
@@ -1459,68 +1566,93 @@ aside.drawer.open { transform: translateX(0); }
     const root = document.getElementById("briefing-root");
     const dates = document.getElementById("briefing-date-chips");
     const channelsEl = document.getElementById("briefing-channel-chips");
+    const perspectivesEl = document.getElementById("briefing-perspective-chips");
+    const viewsEl = document.getElementById("briefing-view-toggle");
     const health = document.getElementById("briefing-source-status");
     const overview = document.getElementById("briefing-overview");
     if (!reports.length) {
-      dates.innerHTML = channelsEl.innerHTML = health.innerHTML = overview.innerHTML = "";
+      dates.innerHTML = channelsEl.innerHTML = perspectivesEl.innerHTML = viewsEl.innerHTML = health.innerHTML = overview.innerHTML = "";
+      perspectivesEl.hidden = true;
       root.innerHTML = '<div class="empty-state">暂无前沿简报。运行 <code>knowtree briefing fetch --save --export-viz dashboard.html</code> 获取首期简报。</div>';
       return;
     }
     const report = reports.find(item => item.date === briefingState.date) || reports[0];
     briefingState.date = report.date;
+    const items = report.items || [];
     dates.innerHTML = reports.map(item => '<button class="btn' + (item.date === report.date ? " active" : "") +
       '" data-briefing-date="' + esc(item.date) + '">' + esc(item.date) + " (" + item.items.length + ")</button>").join("");
     const channels = Array.from(new Set([
-      ...(report.items || []).map(item => item.channel),
+      ...items.map(item => item.channel),
       ...(report.sources_status || []).map(item => item.channel)
     ]));
+    const perspectiveCounts = Object.fromEntries(BRIEFING_PERSPECTIVES.map(p => [p.key, 0]));
+    for (const item of items) {
+      const perspective = parseBriefingPerspective(item.takeaway);
+      if (perspective) perspectiveCounts[perspective.key]++;
+    }
     if (briefingState.channel !== "ALL" && !channels.includes(briefingState.channel)) briefingState.channel = "ALL";
-    const channelLabel = channel => channel === "arxiv" ? "arXiv" : (channel === "x" ? "X" : (channel === "github" ? "GitHub" : channel));
+    if (briefingState.perspective !== "ALL" && !perspectiveCounts[briefingState.perspective]) briefingState.perspective = "ALL";
     channelsEl.innerHTML = ["ALL", ...channels].map(channel => '<button class="btn' +
       (briefingState.channel === channel ? " active" : "") + '" data-briefing-channel="' + esc(channel) + '">' +
-      esc(channel === "ALL" ? "全部" : channelLabel(channel)) + "</button>").join("");
-    health.innerHTML = (report.sources_status || []).map(status => '<div class="briefing-status' +
-      (status.ok ? "" : " failed") + '">' + esc(status.feed_name) + " · " +
-      (status.ok ? "新增 " + esc(status.new_count) + " / 抓取 " + esc(status.fetched_count)
-        : "⚠ 未抓取 · " + esc(status.error)) + "</div>").join("");
+      esc(channel === "ALL" ? "全部" : briefingChannelLabel(channel)) + " (" +
+      (channel === "ALL" ? items.length : items.filter(item => item.channel === channel).length) + ")</button>").join("");
+    perspectivesEl.hidden = !Object.values(perspectiveCounts).some(count => count > 0);
+    perspectivesEl.innerHTML = perspectivesEl.hidden ? "" : [{key:"ALL", label:"全部视角"}, ...BRIEFING_PERSPECTIVES].map(p =>
+      '<button class="btn' + (briefingState.perspective === p.key ? " active" : "") + '" data-briefing-perspective="' + p.key + '">' +
+      esc(p.label) + " (" + (p.key === "ALL" ? items.length : perspectiveCounts[p.key]) + ")</button>"
+    ).join("");
+    viewsEl.innerHTML = [{key:"grouped", label:"按板块分组"}, {key:"flat", label:"平铺列表"}].map(view =>
+      '<button class="btn' + (briefingState.view === view.key ? " active" : "") + '" data-briefing-view="' + view.key +
+      '" aria-pressed="' + (briefingState.view === view.key) + '">' + view.label + "</button>"
+    ).join("");
+    health.innerHTML = renderBriefingHealth(report.sources_status || []);
     overview.innerHTML = '<div class="briefing-overview"><div class="briefing-meta">' + esc(report.generated_at) +
       " · " + (report.mode === "curated" ? "AI 精炼" : "原始抓取") + "</div>" +
       (report.overview ? "<div>" + esc(report.overview) + "</div>" : "") + "</div>";
     const query = briefingState.query.trim();
-    const filtered = (report.items || []).filter(item => {
+    const filtered = items.filter(item => {
       if (briefingState.channel !== "ALL" && item.channel !== briefingState.channel) return false;
+      const perspective = parseBriefingPerspective(item.takeaway);
+      if (briefingState.perspective !== "ALL" && (!perspective || perspective.key !== briefingState.perspective)) return false;
       return !query || [item.title, item.summary, item.takeaway, item.author, ...(item.tags || []), ...(item.related_modules || [])]
         .some(text => String(text || "").toLowerCase().includes(query.toLowerCase()));
     });
-    root.innerHTML = filtered.length ? filtered.map(item => {
-      const url = String(item.url || "");
-      const title = highlightText(item.title, query);
-      const titleHtml = /^https?:\\/\\//i.test(url) && safeSourceHref(url)
-        ? '<a class="briefing-title-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + title + "</a>"
-        : '<span class="briefing-title-link">' + title + "</span>";
-      return '<article class="briefing-card"><div class="briefing-meta">' + esc(channelLabel(item.channel)) + " · " +
-        esc(item.feed_name) + (item.author ? " · " + highlightText(item.author, query) : "") +
-        (item.published_at ? " · " + esc(item.published_at) : "") +
-        "</div><h3>" + titleHtml + '</h3><div class="briefing-summary">' + highlightText(item.summary, query) + "</div>" +
-        (item.takeaway ? '<div class="briefing-takeaway">看点：' + highlightText(item.takeaway, query) + "</div>" : "") +
-        '<div class="briefing-footer"><div class="briefing-meta">' +
-        (item.tags || []).map(tag => highlightText(tag, query)).join(" · ") +
-        (item.related_modules && item.related_modules.length ? "<br>关联模块：" + item.related_modules.map(mod => highlightText(mod, query)).join(" · ") : "") +
-        '</div><button class="btn" data-briefing-copy="' + esc(item.id) + '">复制导读提示词</button></div></article>';
-    }).join("") : '<div class="empty-state">当前日期与筛选条件下暂无简报条目。</div>';
+    if (!filtered.length) {
+      root.innerHTML = '<div class="empty-state">当前日期与筛选条件下暂无简报条目。</div>';
+    } else if (briefingState.view === "flat") {
+      root.innerHTML = '<div class="briefing-list">' + filtered.map(item => renderBriefingCard(item, query)).join("") + "</div>";
+    } else {
+      root.innerHTML = BRIEFING_SECTIONS.map(section => {
+        const members = filtered.filter(item => classifyBriefingSection(item) === section.key);
+        return members.length ? '<section class="briefing-section"><div class="briefing-section-head"><h3>' +
+          section.label + '</h3><span class="section-count">' + members.length + '</span></div><div class="briefing-list">' +
+          members.map(item => renderBriefingCard(item, query)).join("") + "</div></section>" : "";
+      }).join("");
+    }
   }
 
   document.getElementById("briefing-date-chips").addEventListener("click", event => {
     const button = event.target.closest("[data-briefing-date]");
     if (!button) return;
     briefingState.date = button.dataset.briefingDate;
-    briefingState.channel = "ALL";
     renderBriefings();
   });
   document.getElementById("briefing-channel-chips").addEventListener("click", event => {
     const button = event.target.closest("[data-briefing-channel]");
     if (!button) return;
     briefingState.channel = button.dataset.briefingChannel;
+    renderBriefings();
+  });
+  document.getElementById("briefing-perspective-chips").addEventListener("click", event => {
+    const button = event.target.closest("[data-briefing-perspective]");
+    if (!button) return;
+    briefingState.perspective = button.dataset.briefingPerspective;
+    renderBriefings();
+  });
+  document.getElementById("briefing-view-toggle").addEventListener("click", event => {
+    const button = event.target.closest("[data-briefing-view]");
+    if (!button || !["grouped", "flat"].includes(button.dataset.briefingView)) return;
+    briefingState.view = button.dataset.briefingView;
     renderBriefings();
   });
   document.getElementById("briefing-search").addEventListener("input", event => {

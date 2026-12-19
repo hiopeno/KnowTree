@@ -1607,7 +1607,7 @@ def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -
 
     # 1. Dry-run saves nothing and exports nothing, still auto-starts local RSSHub
     code = run_mod.main(
-        ["--data-dir", str(data_dir), "--dry-run", "--output", str(out_html), "--date", "2026-12-17", "--json"],
+        ["--data-dir", str(data_dir), "--raw", "--dry-run", "--output", str(out_html), "--date", "2026-12-17", "--json"],
         output_fn=out.append,
         fetch_fn=lambda url, **kw: rss_xml,
         ensure_rsshub_fn=_fake_ensure,
@@ -1629,7 +1629,7 @@ def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -
     out.clear()
     started_ports.clear()
     code = run_mod.main(
-        ["--data-dir", str(data_dir), "--output", str(out_html), "--open", "--no-auto-start", "--date", "2026-12-17", "--json"],
+        ["--data-dir", str(data_dir), "--raw", "--output", str(out_html), "--open", "--no-auto-start", "--date", "2026-12-17", "--json"],
         output_fn=out.append,
         fetch_fn=_partial_fetch,
         ensure_rsshub_fn=_fake_ensure,
@@ -1646,13 +1646,17 @@ def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -
     init_feeds(data_dir / "briefings")
     out.clear()
     code = run_mod.main(
-        ["--data-dir", str(data_dir), "--no-export", "--no-auto-start", "--date", "2026-12-18", "--json"],
+        ["--data-dir", str(data_dir), "--raw", "--no-export", "--no-auto-start", "--date", "2026-12-18", "--json"],
         output_fn=out.append,
         fetch_fn=lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("network down")),
         ensure_rsshub_fn=_fake_ensure,
     )
     assert code == 1
     assert json.loads(out[0])["ok"] is False
+
+    import pytest
+    with pytest.raises(SystemExit):
+        run_mod.main(["--data-dir", str(data_dir), "--curate"])
 
 
 def test_configure_github_routes_validation_and_focus_preservation(tmp_path: Path) -> None:
@@ -1720,7 +1724,7 @@ def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_pa
         }]}), ""
     monkeypatch.setattr(agent, "run_agent_prompt", fake_agent)
     monkeypatch.setattr(agent.subprocess, "Popen", lambda *a, **k: pytest.fail("no real agent"))
-    base = ["--data-dir", str(data), "--curate", "--json", "--no-auto-start", "--date", "2026-12-17"]
+    base = ["--data-dir", str(data), "--json", "--no-auto-start", "--date", "2026-12-17"]
     output = []
     html = tmp_path / "dashboard.html"
     assert run.main([*base, "--dry-run", "--output", str(html)], fetch_fn=fetch, output_fn=output.append) == 0
@@ -1749,7 +1753,7 @@ def test_run_briefing_curation_failure_fallback_no_double_fetch_and_all_failed(t
         agent_calls.append(True)
         return 1, "", "unavailable"
     monkeypatch.setattr(agent, "run_agent_prompt", failing_agent)
-    base = ["--data-dir", str(data), "--curate", "--json", "--no-auto-start", "--no-export", "--date", "2026-12-17"]
+    base = ["--data-dir", str(data), "--json", "--no-auto-start", "--no-export", "--date", "2026-12-17"]
     assert run.main(base, fetch_fn=fetch, output_fn=output.append) == 1
     assert len(agent_calls) == 2 and not json.loads(output[-1])["ok"]
     assert not (data / "briefings" / "seen.json").exists()
@@ -1795,3 +1799,46 @@ def test_configure_briefing_rejects_empty_focus_cli_and_interactive_without_clea
     fresh = tmp_path / "uninitialized"
     assert cfg.main(["--data-dir", str(fresh), "--set-focus", "  "], output_fn=lambda _: None) == 1
     assert not fresh.exists()
+
+
+def test_github_token_detection_and_api_only_hints_in_cli_and_menu(tmp_path: Path) -> None:
+    from knowtree.briefings import load_feeds
+    cfg = _load_named_script("configure_briefing_github_token", "configure_briefing.py")
+    rsshub = tmp_path / "RSSHub"
+    assert not cfg.has_github_access_token(rsshub)
+    rsshub.mkdir()
+    env = rsshub / ".env"
+    for text in ("# GITHUB_ACCESS_TOKEN=commented\n", "GITHUB_ACCESS_TOKEN=\n", "GITHUB_ACCESS_TOKEN= # comment\n",
+                 "GITHUB_ACCESS_TOKEN='  '\n", 'GITHUB_ACCESS_TOKEN=""\n', "OTHER_GITHUB_ACCESS_TOKEN=wrong\n"):
+        env.write_text(text)
+        assert not cfg.has_github_access_token(rsshub)
+        assert env.read_text() == text
+    for text in ("GITHUB_ACCESS_TOKEN=local-test-token\n", " GITHUB_ACCESS_TOKEN = 'local-test-token' # note\n"):
+        env.write_text(text)
+        assert cfg.has_github_access_token(rsshub)
+        assert env.read_text() == text
+    data = tmp_path / "data"
+    for has_token in (False, True):
+        env.write_text("GITHUB_ACCESS_TOKEN=local-test-token\n" if has_token else "# GITHUB_ACCESS_TOKEN=\n")
+        before = env.read_bytes()
+        for kind in ("releases", "issues", "pulls"):
+            out = []
+            assert cfg.main(["--data-dir", str(data), "--rsshub-dir", str(rsshub),
+                             "--add-github", "openai/codex:" + kind], output_fn=out.append) == 0
+            warnings = [line for line in out if "GITHUB_ACCESS_TOKEN" in line]
+            assert len(warnings) == (0 if has_token or kind == "releases" else 1)
+            out.clear()
+            answers = iter(["6", "OpenHands/sdk:" + kind, "", "", "0"])
+            assert cfg.main(["--data-dir", str(data), "--rsshub-dir", str(rsshub)],
+                            input_fn=lambda _: next(answers), output_fn=out.append) == 0
+            assert sum("GITHUB_ACCESS_TOKEN" in line for line in out) == (0 if has_token or kind == "releases" else 1)
+        assert env.read_bytes() == before
+    out = []
+    assert cfg.main(["--data-dir", str(data), "--reset-default"], output_fn=out.append) == 0
+    assert len(load_feeds(data / "briefings")) == 10
+    assert "十路订阅" in "\n".join(out)
+    answers = iter(["5", "0"])
+    out.clear()
+    assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=out.append) == 0
+    assert "OpenHands / Codex / SWE-bench / MCP / RSI / X" in "\n".join(out)
+    assert len(load_feeds(data / "briefings")) == 10

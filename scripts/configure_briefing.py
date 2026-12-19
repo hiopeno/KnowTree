@@ -182,8 +182,8 @@ def build_x_feed(
     )
 
 
-def has_twitter_auth_token(rsshub_dir: Path = DEFAULT_RSSHUB_DIR) -> bool:
-    """检查 `RSSHub/.env` 是否已配置非空的 `TWITTER_AUTH_TOKEN`。"""
+def _has_env_token(rsshub_dir: Path, token_name: str) -> bool:
+    """Read token presence without exposing values or modifying RSSHub."""
     env_path = Path(rsshub_dir).expanduser() / ".env"
     if not env_path.is_file():
         return False
@@ -192,9 +192,24 @@ def has_twitter_auth_token(rsshub_dir: Path = DEFAULT_RSSHUB_DIR) -> bool:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, val = line.split("=", 1)
-        if key.strip() == "TWITTER_AUTH_TOKEN" and val.split("#", 1)[0].strip().strip("'\""):
+        if key.strip() == token_name and val.split("#", 1)[0].strip().strip("'\"").strip():
             return True
     return False
+
+
+def has_twitter_auth_token(rsshub_dir: Path = DEFAULT_RSSHUB_DIR) -> bool:
+    return _has_env_token(rsshub_dir, "TWITTER_AUTH_TOKEN")
+
+
+def has_github_access_token(rsshub_dir: Path = DEFAULT_RSSHUB_DIR) -> bool:
+    return _has_env_token(rsshub_dir, "GITHUB_ACCESS_TOKEN")
+
+
+def _warn_github_api_token(feeds: Sequence[FeedConfig], rsshub_dir: Path,
+                            output_fn: Callable[[str], None]) -> None:
+    if (any("/github/issue/" in feed.url or "/github/pull/" in feed.url for feed in feeds)
+            and not has_github_access_token(rsshub_dir)):
+        output_fn("提示：RSSHub/.env 尚未配置 GITHUB_ACCESS_TOKEN，GitHub API 匿名请求限额为 60 次/小时，可选配置 Token 提升至 5000 次/小时。")
 
 
 def normalize_github_repo(raw: str) -> tuple[str, str]:
@@ -361,7 +376,7 @@ def _run_interactive(
                 feeds = save_feeds_config(briefings_dir, feeds)
             elif choice == "5":
                 feeds = init_feeds(briefings_dir, force=True)
-                output_fn("已恢复默认六路订阅（OpenHands / Harness / RSI / X）。")
+                output_fn("已恢复默认十路订阅（OpenHands / Codex / SWE-bench / MCP / RSI / X）。")
             elif choice == "6":
                 spec = input_fn("GitHub owner/repo[:releases|issues|pulls]：").strip()
                 state = input_fn("状态 open/closed/all（回车使用默认）：").strip()
@@ -370,6 +385,7 @@ def _run_interactive(
                 feeds, verb = _upsert_feed(feeds, feed)
                 feeds = save_feeds_config(briefings_dir, feeds)
                 output_fn(f"已{verb} GitHub 订阅 [{feed.id}]")
+                _warn_github_api_token([feed], rsshub_dir, output_fn)
             elif choice == "7":
                 topics = split_terms(input_fn("精炼关注主题（逗号分隔）："))
                 if not topics:
@@ -451,7 +467,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--enable", action="append", default=[], help="启用指定订阅 ID")
     parser.add_argument("--disable", action="append", default=[], help="停用指定订阅 ID")
     parser.add_argument("--remove", action="append", default=[], help="删除指定订阅 ID")
-    parser.add_argument("--reset-default", action="store_true", help="恢复默认六路订阅配置")
+    parser.add_argument("--reset-default", action="store_true", help="恢复默认十路订阅配置")
     return parser
 
 
@@ -489,18 +505,20 @@ def main(
             raise ValueError("关注主题不能为空")
         if args.reset_default:
             feeds = init_feeds(briefings_dir, force=True)
-            output_fn("已恢复默认订阅配置。")
+            output_fn("已恢复默认十路订阅（OpenHands / Codex / SWE-bench / MCP / RSI / X）。")
         else:
             feeds = init_feeds(briefings_dir)
 
         if focus_topics is None:
             focus_topics = load_briefing_focus_topics(briefings_dir)
         changed = args.set_focus is not None
+        added_github: list[FeedConfig] = []
         for spec in args.add_github:
             feed = _github_spec(spec, state=args.github_state, labels=split_terms(args.github_labels),
                                 limit=args.limit, base_url=args.rsshub_url)
             feeds, verb = _upsert_feed(feeds, feed)
             output_fn(f"已{verb} GitHub 订阅 [{feed.id}]：{feed.url}")
+            added_github.append(feed)
             changed = True
         if has_arxiv_action:
             if not args.add_arxiv_name:
@@ -555,6 +573,7 @@ def main(
 
         if changed:
             feeds = save_feeds_config(briefings_dir, feeds, focus_topics=focus_topics)
+        _warn_github_api_token(added_github, rsshub_dir, output_fn)
         if args.list:
             output_fn("精炼关注主题：" + " / ".join(focus_topics))
             for line in _format_feeds_lines(feeds):

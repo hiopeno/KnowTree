@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""前沿简报一键拉取执行脚本（按需自动拉起本地 RSSHub、抓取去重并刷新看板）。"""
+"""前沿简报一键拉取执行脚本（按需自动拉起本地 RSSHub、默认 Codex 精炼并刷新看板）。"""
 
 from __future__ import annotations
 
@@ -47,13 +47,13 @@ def _extract_local_ports(feeds: Sequence[FeedConfig]) -> list[int]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="run_briefing.py", description="拉取前沿简报并更新 KnowTree 看板")
+    parser = argparse.ArgumentParser(prog="run_briefing.py", description="拉取前沿简报（默认 Codex 精炼）并更新 KnowTree 看板")
     parser.add_argument("--data-dir", default=None, help="覆盖 KnowTree 数据目录")
     parser.add_argument("--feed", default=None, help="仅抓取指定订阅 ID")
     parser.add_argument("--date", default=None, help="指定简报日期 YYYY-MM-DD（默认当天）")
     parser.add_argument("--timeout", type=int, default=15, help="单源请求超时秒数（默认 15）")
     parser.add_argument("--include-seen", action="store_true", help="包含历史已读条目（便于调试查看）")
-    parser.add_argument("--curate", action="store_true", help="抓取后进行 AI 精炼")
+    parser.add_argument("--raw", action="store_true", help="跳过 AI 精炼，直接保存原始抓取结果")
     parser.add_argument("--max-items", type=int, default=8)
     parser.add_argument("--focus", help="逗号分隔的关注主题")
     parser.add_argument("--model")
@@ -100,16 +100,17 @@ def main(
         for port in local_ports:
             ensure_rsshub_fn(rsshub_dir, port=port, daemon=True, output_fn=log_sink)
 
+    use_curation = not args.raw
     try:
         report = fetch_briefings(
             store.briefings_dir,
             feed_id=args.feed,
-            save=not args.dry_run and not args.curate,
+            save=not args.dry_run and not use_curation,
             include_seen=args.include_seen,
             timeout=args.timeout,
             date=args.date,
             fetch_fn=fetch_fn,
-            max_summary_chars=1600 if args.curate else 280,
+            max_summary_chars=1600 if use_curation else 280,
         )
     except (ValueError, TypeError) as exc:
         output_fn(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False) if args.json else f"拉取失败：{exc}")
@@ -117,7 +118,7 @@ def main(
 
     curation_error = ""
     all_failed = bool(report.sources_status) and all(not status.ok for status in report.sources_status)
-    if args.curate:
+    if use_curation:
         if all_failed:
             message = "全部目标信源抓取失败，未执行精炼"
             output_fn(json.dumps({"ok": False, "error": message, **report.to_dict()}, ensure_ascii=False)

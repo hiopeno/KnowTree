@@ -264,13 +264,13 @@ def test_curated_overwrite_corrupt_snapshots_and_no_floats(tmp_path):
 
 def test_config_init_force_disabled_feeds_and_validation(tmp_path):
     feeds = b.init_feeds(tmp_path)
-    assert len(feeds) == 6
+    assert len(feeds) == 10
     modified = replace(feeds[0], enabled=False)
     atomic_write_json(tmp_path / "feeds.json", {"schema_version": 1, "feeds": [modified.to_dict()]})
     assert b.init_feeds(tmp_path)[0].enabled is False
     report = b.fetch_briefings(tmp_path, fetch_fn=lambda *a, **k: pytest.fail("disabled feed was fetched"))
     assert not report.items and not report.sources_status
-    assert len(b.init_feeds(tmp_path, force=True)) == 6
+    assert len(b.init_feeds(tmp_path, force=True)) == 10
     with pytest.raises(ValueError):
         b.load_recent_briefings(tmp_path, limit=True)
     with pytest.raises(ValueError):
@@ -340,7 +340,7 @@ def test_cli_save_file_export_and_invalid_json_leave_tree_untouched(tmp_path, mo
 def test_openhands_defaults_focus_roundtrip_and_old_config(tmp_path):
     feeds = b.init_feeds(tmp_path)
     by_id = {f.id: f for f in feeds}
-    assert len(feeds) == 6
+    assert len(feeds) == 10
     assert by_id["github-openhands-sdk-releases"].url == "https://github.com/OpenHands/software-agent-sdk/releases.atom"
     assert by_id["github-openhands-sdk-pulls"].url.endswith("/github/pull/OpenHands/software-agent-sdk/closed")
     assert by_id["github-openhands-benchmarks-issues"].url.endswith("/github/issue/OpenHands/benchmarks/open")
@@ -416,3 +416,39 @@ def test_empty_focus_topics_fall_back_to_defaults_without_rewriting(tmp_path, to
     before = path.read_bytes()
     assert b.load_briefing_focus_topics(tmp_path) == list(b.DEFAULT_FOCUS_TOPICS)
     assert path.read_bytes() == before
+
+
+def test_ten_default_sources_ids_urls_tags_and_safe_roundtrip():
+    expected = {
+        "arxiv-agent-context-compression": (b.DEFAULT_FEEDS[0].url, ["Agent", "上下文压缩"]),
+        "x-elonmusk": ("http://localhost:1200/twitter/user/elonmusk", ["X", "elonmusk"]),
+        "github-openhands-sdk-releases": ("https://github.com/OpenHands/software-agent-sdk/releases.atom", ["Harness", "OpenHands"]),
+        "github-openhands-sdk-pulls": ("http://localhost:1200/github/pull/OpenHands/software-agent-sdk/closed", ["Harness", "OpenHands"]),
+        "github-openhands-benchmarks-issues": ("http://localhost:1200/github/issue/OpenHands/benchmarks/open", ["Harness", "评测"]),
+        "arxiv-rsi": ('http://localhost:1200/arxiv/search_query=all:(%22recursive+self-improvement%22+OR+%22self-improving+agent%22+OR+%22self-evolving+agent%22+OR+%22self-play+agent%22)&sortBy=submittedDate&sortOrder=descending&max_results=10', ["RSI", "Agent"]),
+        "github-openai-codex-releases": ("https://github.com/openai/codex/releases.atom", ["Harness", "Codex"]),
+        "github-swe-bench-swe-bench-releases": ("https://github.com/SWE-bench/SWE-bench/releases.atom", ["Harness", "评测", "SWE-bench"]),
+        "github-swe-bench-swe-bench-issues": ("http://localhost:1200/github/issue/SWE-bench/SWE-bench/open", ["Harness", "评测", "SWE-bench"]),
+        "github-modelcontextprotocol-releases": ("https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom", ["Harness", "MCP", "协议"]),
+    }
+    assert len(b.DEFAULT_FEEDS) == len({f.id for f in b.DEFAULT_FEEDS}) == 10
+    assert {feed.id for feed in b.DEFAULT_FEEDS} == set(expected)
+    for feed in b.DEFAULT_FEEDS:
+        assert (feed.url, feed.tags) == expected[feed.id]
+        assert b.sanitize_http_url(feed.url) == feed.url
+        assert b.FeedConfig.from_dict(feed.to_dict()).to_dict() == feed.to_dict()
+        if feed.id.startswith("github-"):
+            assert feed.channel == "github"
+        assert_no_floats(feed.to_dict())
+    assert not any("/github/pull/openai/codex" in f.url.lower() for f in b.DEFAULT_FEEDS)
+
+
+def test_curation_prompt_includes_cross_harness_protocol_and_benchmark_tradeoffs(tmp_path):
+    from knowtree.briefing_curator import build_briefing_curation_prompt
+    prompt = build_briefing_curation_prompt(
+        b.BriefingReport("2026-12-19", "2026-12-19 10:00"), KnowTreeStore(tmp_path / "data"),
+    )
+    for text in ("OpenHands SDK 容器事件流/Condenser", "OpenAI Codex 本地沙箱/工具策略", "MCP 协议规范权衡",
+                 "SWE-bench / OpenHands Benchmarks", "评测漏洞、沙箱故障与题库勘误"):
+        assert text in prompt
+    assert not (tmp_path / "data").exists()
