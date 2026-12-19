@@ -1659,9 +1659,9 @@ def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -
         run_mod.main(["--data-dir", str(data_dir), "--curate"])
 
 
-def test_configure_github_routes_validation_and_focus_preservation(tmp_path: Path) -> None:
+def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
     import pytest
-    from knowtree.briefings import load_feeds, load_briefing_focus_topics
+    from knowtree.briefings import load_feeds
 
     cfg = _load_named_script("configure_briefing_github", "configure_briefing.py")
     for raw in ("OpenHands/software-agent-sdk", "https://github.com/OpenHands/software-agent-sdk.git",
@@ -1687,16 +1687,13 @@ def test_configure_github_routes_validation_and_focus_preservation(tmp_path: Pat
     output = []
     assert cfg.main(["--data-dir", str(data), "--add-github", "OpenHands/OpenHands:releases",
                      "--add-github", "OpenHands/benchmarks:issues", "--github-state", "closed",
-                     "--github-labels", "bug,help wanted", "--set-focus", "Sandbox,Condenser", "--list"],
+                     "--github-labels", "bug,help wanted", "--list"],
                     output_fn=output.append) == 0
-    assert "Sandbox / Condenser" in "\n".join(output)
     feeds = {f.id: f for f in load_feeds(data / "briefings")}
     assert feeds["github-openhands-benchmarks-issues"].url.endswith("/closed/bug,help%20wanted")
     assert cfg.main(["--data-dir", str(data), "--disable", "x-elonmusk"], output_fn=output.append) == 0
-    assert load_briefing_focus_topics(data / "briefings") == ["Sandbox", "Condenser"]
-    answers = iter(["7", "Harness,RSI", "6", "https://github.com/OpenHands/Other.git:pulls", "", "bug", "0"])
+    answers = iter(["6", "https://github.com/OpenHands/Other.git:pulls", "", "bug", "0"])
     assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=output.append) == 0
-    assert load_briefing_focus_topics(data / "briefings") == ["Harness", "RSI"]
     assert any(f.id == "github-openhands-other-pulls" for f in load_feeds(data / "briefings"))
     assert cfg.main(["--data-dir", str(data), "--add-github", "not-a-repo"], output_fn=output.append) == 1
 
@@ -1707,7 +1704,7 @@ def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_pa
     from knowtree.briefings import DEFAULT_FEEDS, load_seen, save_feeds_config
     run = _load_named_script("run_briefing_curate", "run_briefing.py")
     data = tmp_path / "data"
-    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1], focus_topics=["Condenser"])
+    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
     rss = ('<rss><channel><item><guid>one</guid><title>Keep</title><description>' + 'x' * 2000 +
            '</description></item><item><guid>two</guid><title>Noise</title></item></channel></rss>').encode()
     fetched, prompts = [], []
@@ -1716,7 +1713,7 @@ def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_pa
         return rss
     def fake_agent(prompt, **kwargs):
         prompts.append(prompt)
-        assert "Condenser" in prompt and "x" * 1597 + "..." in prompt
+        assert "x" * 1597 + "..." in prompt
         import hashlib
         return 0, json.dumps({"overview": "Harness 精炼概览。", "items": [{
             "id": hashlib.sha256(b"one").hexdigest()[:16], "title": "中文标题", "summary": "高价值信息",
@@ -1785,33 +1782,6 @@ def test_run_briefing_curation_failure_fallback_no_double_fetch_and_all_failed(t
         raise ValueError("all down")
     assert run.main([*base, "--fallback-raw"], fetch_fn=failed_fetch, output_fn=output.append) == 1
     assert not agent_calls and not json.loads(output[-1])["ok"]
-
-
-def test_configure_briefing_rejects_empty_focus_cli_and_interactive_without_clearing(tmp_path: Path) -> None:
-    from knowtree.briefings import DEFAULT_FEEDS, load_briefing_focus_topics, save_feeds_config
-    cfg = _load_named_script("configure_briefing_empty_focus", "configure_briefing.py")
-    data = tmp_path / "data"
-    directory = data / "briefings"
-    save_feeds_config(directory, DEFAULT_FEEDS, focus_topics=["Sandbox"])
-    path = directory / "feeds.json"
-    before = path.read_bytes()
-    for raw in ("", "  ", ",，;；, \t"):
-        out = []
-        assert cfg.main(["--data-dir", str(data), "--set-focus", raw], output_fn=out.append) == 1
-        assert out[-1] == "配置失败：关注主题不能为空"
-        assert path.read_bytes() == before
-        answers = iter(["7", raw, "0"])
-        out.clear()
-        assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=out.append) == 0
-        assert "操作未执行：关注主题不能为空" in out
-        assert path.read_bytes() == before
-    assert load_briefing_focus_topics(directory) == ["Sandbox"]
-    assert cfg.main(["--data-dir", str(data), "--reset-default", "--set-focus", ""],
-                    output_fn=lambda _: None) == 1
-    assert path.read_bytes() == before
-    fresh = tmp_path / "uninitialized"
-    assert cfg.main(["--data-dir", str(fresh), "--set-focus", "  "], output_fn=lambda _: None) == 1
-    assert not fresh.exists()
 
 
 def test_github_token_detection_and_api_only_hints_in_cli_and_menu(tmp_path: Path) -> None:

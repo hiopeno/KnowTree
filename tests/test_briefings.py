@@ -337,7 +337,7 @@ def test_cli_save_file_export_and_invalid_json_leave_tree_untouched(tmp_path, mo
     assert [p.name for p in data.iterdir()] == ["briefings"]
 
 
-def test_openhands_defaults_focus_roundtrip_and_old_config(tmp_path):
+def test_openhands_defaults_and_feed_config_validation(tmp_path):
     feeds = b.init_feeds(tmp_path)
     by_id = {f.id: f for f in feeds}
     assert len(feeds) == 10
@@ -347,18 +347,13 @@ def test_openhands_defaults_focus_roundtrip_and_old_config(tmp_path):
     assert "recursive+self-improvement" in by_id["arxiv-rsi"].url
     assert "self-play+agent" in by_id["arxiv-rsi"].url
     assert {f.channel for f in feeds} == {"github", "arxiv", "x"}
-    assert b.load_briefing_focus_topics(tmp_path) == ["Harness", "RSI"]
-    b.save_feeds_config(tmp_path, feeds, focus_topics=["Sandbox", "RSI", "Sandbox"])
+    assert "focus_topics" not in json.loads((tmp_path / "feeds.json").read_text(encoding="utf-8"))
     b.save_feeds_config(tmp_path, feeds[:1])
-    assert b.load_briefing_focus_topics(tmp_path) == ["Sandbox", "RSI"]
-    atomic_write_json(tmp_path / "feeds.json", {"schema_version": 1, "feeds": [feeds[0].to_dict()]})
-    assert b.load_briefing_focus_topics(tmp_path) == list(b.DEFAULT_FOCUS_TOPICS)
+    assert "focus_topics" not in json.loads((tmp_path / "feeds.json").read_text(encoding="utf-8"))
     assert len(b.init_feeds(tmp_path)) == 1  # Never overwrite an existing user's subscriptions.
     before = (tmp_path / "feeds.json").read_bytes()
     with pytest.raises(ValueError, match="duplicate"):
         b.save_feeds_config(tmp_path, [feeds[0], feeds[0]])
-    with pytest.raises(TypeError):
-        b.save_feeds_config(tmp_path, feeds, focus_topics=[5])
     assert (tmp_path / "feeds.json").read_bytes() == before
 
 
@@ -407,15 +402,6 @@ def test_curated_extra_candidates_mark_noise_seen_without_learning_writes(tmp_pa
     assert not b.fetch_briefings(directory, feed_id=b.DEFAULT_FEEDS[0].id,
                                  fetch_fn=lambda *a, **kw: RSS).items
     assert sorted(p.name for p in tmp_path.iterdir()) == ["briefings"]
-
-
-@pytest.mark.parametrize("topics", [[], ["", "  ", "\t"]])
-def test_empty_focus_topics_fall_back_to_defaults_without_rewriting(tmp_path, topics):
-    path = tmp_path / "feeds.json"
-    atomic_write_json(path, {"schema_version": 1, "feeds": [], "focus_topics": topics})
-    before = path.read_bytes()
-    assert b.load_briefing_focus_topics(tmp_path) == list(b.DEFAULT_FOCUS_TOPICS)
-    assert path.read_bytes() == before
 
 
 def test_save_curated_merge_existing_preserves_and_merges_without_wiping(tmp_path):
@@ -541,12 +527,14 @@ def test_ten_default_sources_ids_urls_tags_and_safe_roundtrip():
     assert not any("/github/pull/openai/codex" in f.url.lower() for f in b.DEFAULT_FEEDS)
 
 
-def test_curation_prompt_includes_cross_harness_protocol_and_benchmark_tradeoffs(tmp_path):
+def test_curation_prompt_is_topic_agnostic_and_read_only(tmp_path):
     from knowtree.briefing_curator import build_briefing_curation_prompt
     prompt = build_briefing_curation_prompt(
         b.BriefingReport("2026-12-19", "2026-12-19 10:00"), KnowTreeStore(tmp_path / "data"),
     )
-    for text in ("OpenHands SDK 容器事件流/Condenser", "OpenAI Codex 本地沙箱/工具策略", "MCP 协议规范权衡",
-                 "SWE-bench / OpenHands Benchmarks", "评测漏洞、沙箱故障与题库勘误"):
+    for text in ("不需要额外按兴趣主题筛选", "【设计取舍】", "【踩坑与边界】", "评测漏洞", "免责套话"):
         assert text in prompt
+    for removed in ("OpenHands SDK 容器事件流/Condenser", "OpenAI Codex 本地沙箱/工具策略", "MCP 协议规范权衡",
+                    "SWE-bench / OpenHands Benchmarks"):
+        assert removed not in prompt
     assert not (tmp_path / "data").exists()

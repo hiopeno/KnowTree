@@ -23,7 +23,7 @@ from knowtree.models import (
 )
 from knowtree.sources import normalize_source_inputs
 from knowtree.briefings import (
-    BriefingReport, fetch_briefings, init_feeds, load_briefing_focus_topics,
+    BriefingReport, fetch_briefings, init_feeds,
     load_recent_briefings, save_curated_briefing,
 )
 from knowtree.briefing_curator import build_briefing_curation_prompt, curate_briefing
@@ -39,7 +39,7 @@ from knowtree.storage import (
 )
 from knowtree.templates import build_course_from_template, find_template
 from knowtree.viz import export_dashboard, open_in_browser
-from knowtree.utils import format_timestamp_minute, split_csv_tokens
+from knowtree.utils import format_timestamp_minute
 from knowtree.queries import (
     build_get_payload,
     build_history_payload,
@@ -571,12 +571,11 @@ def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> 
         )
         if raw_report.sources_status and all(not s.ok for s in raw_report.sources_status):
             raise ValueError("全部目标信源抓取失败，未执行精炼")
-    topics = split_csv_tokens(args.focus) if args.focus is not None else load_briefing_focus_topics(store.briefings_dir)
     if args.prompt_only:
         return {"ok": True, "prompt": build_briefing_curation_prompt(
-            raw_report, store, focus_topics=topics, max_items=args.max_items)}
+            raw_report, store, max_items=args.max_items)}
     report = curate_briefing(
-        store, raw_report, focus_topics=topics, max_items=args.max_items, model=args.model,
+        store, raw_report, max_items=args.max_items, model=args.model,
         agent_cmd=args.agent_cmd, agent_timeout=args.agent_timeout,
     )
     if not args.dry_run:
@@ -749,7 +748,6 @@ def build_parser() -> argparse.ArgumentParser:
                 if action == "curate":
                     sub.add_argument("--input")
                     sub.add_argument("--max-items", type=_parse_int_strict, default=8)
-                    sub.add_argument("--focus", help="逗号分隔的关注主题")
                     sub.add_argument("--model")
                     sub.add_argument("--agent-cmd")
                     sub.add_argument("--agent-timeout", default=DEFAULT_PRINT_TIMEOUT)

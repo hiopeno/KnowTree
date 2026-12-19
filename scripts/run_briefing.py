@@ -21,11 +21,10 @@ for extra_dir in (SRC_DIR, SCRIPTS_DIR):
     if str(extra_dir) not in sys.path:
         sys.path.insert(0, str(extra_dir))
 
-from knowtree.briefings import (FeedConfig, fetch_briefings, init_feeds, load_briefing_focus_topics,
+from knowtree.briefings import (FeedConfig, fetch_briefings, init_feeds,
                                save_curated_briefing, save_raw_briefing)  # noqa: E402
 from knowtree.briefing_curator import curate_briefing  # noqa: E402
 from knowtree.curriculum_agent import DEFAULT_PRINT_TIMEOUT  # noqa: E402
-from knowtree.utils import split_csv_tokens  # noqa: E402
 from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 from knowtree.viz import export_dashboard, open_in_browser  # noqa: E402
 from rsshub_start import DEFAULT_RSSHUB_DIR, ensure_rsshub_running  # noqa: E402
@@ -56,7 +55,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--since-hours", type=int, default=24, help="仅保留过去 N 小时内发布的内容（默认 24，传 0 不限时间）")
     parser.add_argument("--raw", action="store_true", help="跳过 AI 精炼，直接保存原始抓取结果")
     parser.add_argument("--max-items", type=int, default=8)
-    parser.add_argument("--focus", help="逗号分隔的关注主题")
     parser.add_argument("--model")
     parser.add_argument("--agent-cmd")
     parser.add_argument("--agent-timeout", default=DEFAULT_PRINT_TIMEOUT)
@@ -129,9 +127,8 @@ def main(
             return 1
         raw_report = report
         try:
-            topics = split_csv_tokens(args.focus) if args.focus is not None else load_briefing_focus_topics(store.briefings_dir)
             report = curate_briefing(
-                store, raw_report, focus_topics=topics, max_items=args.max_items,
+                store, raw_report, max_items=args.max_items,
                 model=args.model, agent_cmd=args.agent_cmd, agent_timeout=args.agent_timeout,
                 output_fn=(lambda _line: None) if args.json else output_fn,
             )

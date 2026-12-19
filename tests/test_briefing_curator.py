@@ -58,13 +58,15 @@ def snapshot_learning(store):
 def test_prompt_three_channels_perspectives_real_catalog_and_no_writes(store, raw):
     before = snapshot_learning(store)
     prompt = c.build_briefing_curation_prompt(raw, store)
-    for text in ("Harness", "RSI", "github", "arxiv", "x：", "Condenser", "依赖升级", "隐含前提", "转发抽奖",
-                 "Agent/运行时", '"prior": 30', '"measured": 0', '"total": 1', "不可信", *c.PERSPECTIVES):
+    for text in ("不需要额外按兴趣主题筛选", "宁缺毋滥", "禁止按题材乱贴", "免责套话",
+                 "github：", "arxiv：", "x：", "Agent/运行时", '"prior": 30', '"measured": 0',
+                 '"total": 1', "不可信", *c.PERSPECTIVES):
         assert text in prompt
+    assert "关注焦点" not in prompt and "Harness 双路线对比" not in prompt
     catalog = json.loads(prompt.split("实测进度）：\n", 1)[1].split("\n", 1)[0])
     assert "事件流" not in json.dumps(catalog, ensure_ascii=False)  # No leaf tree/history in the catalog.
     assert snapshot_learning(store) == before
-    assert "Sandbox" in c.build_briefing_curation_prompt(raw, store, focus_topics=["Sandbox"], max_items=2)
+    assert "最多 2 条" in c.build_briefing_curation_prompt(raw, store, max_items=2)
 
 
 def test_merge_locks_metadata_status_and_filters_unknown_ids_modules(raw):
@@ -235,8 +237,8 @@ def test_cli_prompt_only_dryrun_save_stdin_export_and_seen(store, raw, monkeypat
                   output_fn=out.append, error_fn=err.append)
         assert rc == 0, err
         return json.loads(out[0])
-    result = run("--input", str(raw_file), "--prompt-only", "--focus", "Sandbox,RSI")
-    assert "Sandbox" in result["prompt"] and not prompts
+    result = run("--input", str(raw_file), "--prompt-only")
+    assert "宁缺毋滥" in result["prompt"] and not prompts
     assert not store.briefings_dir.exists()
     assert run("--input", str(raw_file), "--dry-run")["mode"] == "curated"
     assert not store.briefings_dir.exists()
@@ -250,8 +252,8 @@ def test_cli_prompt_only_dryrun_save_stdin_export_and_seen(store, raw, monkeypat
     assert snapshot_learning(store) == before
 
 
-def test_cli_rich_fetch_uses_focus_and_errors_are_structured(store, monkeypatch, tmp_path):
-    b.save_feeds_config(store.briefings_dir, b.DEFAULT_FEEDS[:1], focus_topics=["Condenser"])
+def test_cli_rich_fetch_and_errors_are_structured(store, monkeypatch, tmp_path):
+    b.save_feeds_config(store.briefings_dir, b.DEFAULT_FEEDS[:1])
     long_summary = "x" * 1800
     rss = f'<rss><channel><item><guid>new</guid><title>T</title><description>{long_summary}</description></item></channel></rss>'.encode()
     monkeypatch.setattr(b, "fetch_feed_bytes", lambda *a, **k: rss)
@@ -259,7 +261,7 @@ def test_cli_rich_fetch_uses_focus_and_errors_are_structured(store, monkeypatch,
     base = ["briefing", "curate", "--data-dir", str(store.data_dir), "--json"]
     assert main([*base, "--prompt-only"], output_fn=out.append, error_fn=err.append) == 0
     prompt = json.loads(out.pop())["prompt"]
-    assert "Condenser" in prompt and "x" * 1597 + "..." in prompt and "x" * 1601 not in prompt
+    assert "x" * 1597 + "..." in prompt and "x" * 1601 not in prompt
     assert not (store.briefings_dir / "seen.json").exists()
     for extra in (["--max-items", "0", "--prompt-only"], ["--input", str(tmp_path / "missing")],
                   ["--dry-run", "--export-viz", str(tmp_path / "x.html")], ["--agent-timeout", "bad"]):

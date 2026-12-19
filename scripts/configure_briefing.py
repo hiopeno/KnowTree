@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""前沿简报订阅源配置脚本（支持交互式菜单与命令行管理 GitHub、arXiv、X 与精炼焦点）。"""
+"""前沿简报订阅源配置脚本（支持交互式菜单与命令行管理 GitHub、arXiv 与 X）。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ if sys.version_info < (3, 11) and VENV_PYTHON.exists():
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from knowtree.briefings import (FeedConfig, init_feeds, load_briefing_focus_topics,
+from knowtree.briefings import (FeedConfig, init_feeds,
                                sanitize_http_url, save_feeds_config)  # noqa: E402
 from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 from knowtree.utils import make_unique_id, slugify_id  # noqa: E402
@@ -338,7 +338,7 @@ def _prompt_arxiv_feed(
     output_fn: Callable[[str], None],
 ) -> list[FeedConfig]:
     name = input_fn("订阅名称（例如 arXiv · 强化学习）：").strip()
-    keywords = split_terms(input_fn("主检索关键词（逗号分隔，多个词按 OR 匹配）："))
+    keywords = split_terms(input_fn("主检索关键词（建议英文，逗号分隔，多个词按 OR 匹配）："))
     must_match = split_terms(input_fn("附加必含词（可选，如 agent,LLM，直接回车跳过）："))
     categories = split_terms(input_fn("arXiv 分类过滤（可选，如 cs.AI,cs.CL，直接回车跳过）："))
     raw_limit = input_fn("每次最多拉取条数（默认 10）：").strip()
@@ -380,10 +380,9 @@ def _run_interactive(
             "\n  4. 删除订阅"
             "\n  5. 恢复默认订阅"
             "\n  6. 新增 GitHub 仓库订阅"
-            "\n  7. 设置精炼关注主题"
             "\n  0. 退出"
         )
-        choice = input_fn("输入选项编号 [0-7]：").strip()
+        choice = input_fn("输入选项编号 [0-6]：").strip()
         try:
             if choice == "0":
                 output_fn(f"配置已保存在：{briefings_dir / 'feeds.json'}")
@@ -428,14 +427,8 @@ def _run_interactive(
                 feeds = save_feeds_config(briefings_dir, feeds)
                 output_fn(f"已{verb} GitHub 订阅 [{feed.id}]")
                 _warn_github_api_token([feed], rsshub_dir, output_fn)
-            elif choice == "7":
-                topics = split_terms(input_fn("精炼关注主题（逗号分隔）："))
-                if not topics:
-                    raise ValueError("关注主题不能为空")
-                feeds = save_feeds_config(briefings_dir, feeds, focus_topics=topics)
-                output_fn("关注主题：" + " / ".join(topics))
             else:
-                output_fn("无效选项，请输入 0~7。")
+                output_fn("无效选项，请输入 0~6。")
         except (ValueError, TypeError) as exc:
             output_fn(f"操作未执行：{exc}")
 
@@ -489,7 +482,7 @@ def _delete_feed(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="configure_briefing.py", description="配置前沿简报 GitHub、arXiv、X 与精炼焦点")
+    parser = argparse.ArgumentParser(prog="configure_briefing.py", description="配置前沿简报 GitHub、arXiv 与 X 订阅源")
     parser.add_argument("--data-dir", default=None, help="覆盖 KnowTree 数据目录")
     parser.add_argument("--rsshub-dir", default=str(DEFAULT_RSSHUB_DIR), help="RSSHub 目录（用于检查 X Cookie 状态）")
     parser.add_argument("--rsshub-url", default=DEFAULT_RSSHUB_URL, help="RSSHub 服务地址（默认 http://localhost:1200）")
@@ -504,7 +497,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--add-github", action="append", default=[], help="owner/repo[:releases|issues|pulls]，可重复")
     parser.add_argument("--github-state", default="")
     parser.add_argument("--github-labels", default="")
-    parser.add_argument("--set-focus", help="逗号分隔的精炼关注主题")
     parser.add_argument("--add-x", action="append", default=[], help="新增 X 关注用户 ID 或 List URL（可重复或逗号分隔）")
     parser.add_argument("--enable", action="append", default=[], help="启用指定订阅 ID")
     parser.add_argument("--disable", action="append", default=[], help="停用指定订阅 ID")
@@ -528,7 +520,7 @@ def main(
         (args.add_arxiv_name is not None, args.arxiv_keywords is not None, bool(args.arxiv_raw_query.strip()))
     )
     has_cli_action = any(
-        (args.list, has_arxiv_action, args.add_x, args.add_github, args.set_focus is not None,
+        (args.list, has_arxiv_action, args.add_x, args.add_github,
          args.enable, args.disable, args.remove, args.reset_default)
     )
 
@@ -542,18 +534,13 @@ def main(
         )
 
     try:
-        focus_topics = split_terms(args.set_focus) if args.set_focus is not None else None
-        if focus_topics == []:
-            raise ValueError("关注主题不能为空")
         if args.reset_default:
             feeds = init_feeds(briefings_dir, force=True)
             output_fn("已恢复默认十路订阅（OpenHands / Codex / SWE-bench / MCP / RSI / X）。")
         else:
             feeds = init_feeds(briefings_dir)
 
-        if focus_topics is None:
-            focus_topics = load_briefing_focus_topics(briefings_dir)
-        changed = args.set_focus is not None
+        changed = False
         added_github: list[FeedConfig] = []
         for spec in args.add_github:
             feed = _github_spec(spec, state=args.github_state, labels=split_terms(args.github_labels),
@@ -614,10 +601,9 @@ def main(
             changed = True
 
         if changed:
-            feeds = save_feeds_config(briefings_dir, feeds, focus_topics=focus_topics)
+            feeds = save_feeds_config(briefings_dir, feeds)
         _warn_github_api_token(added_github, rsshub_dir, output_fn)
         if args.list:
-            output_fn("精炼关注主题：" + " / ".join(focus_topics))
             for line in _format_feeds_lines(feeds):
                 output_fn(line)
         return 0

@@ -205,7 +205,6 @@ def _date(value: str) -> str:
     return value
 
 
-DEFAULT_FOCUS_TOPICS = ("Harness", "RSI")
 GITHUB_RATE_LIMIT_MESSAGE = "GitHub API 匿名请求限流（可在 RSSHub/.env 配置可选的 GITHUB_ACCESS_TOKEN 将限额从 60 次/小时提升至 5000 次/小时）"
 
 DEFAULT_FEEDS = (
@@ -363,7 +362,7 @@ def parse_feed(data: bytes, feed: FeedConfig, *, max_summary_chars: int = 280) -
 def init_feeds(briefings_dir: Path, *, force: bool = False) -> list[FeedConfig]:
     path = Path(briefings_dir) / "feeds.json"
     if force or not path.exists():
-        save_feeds_config(briefings_dir, DEFAULT_FEEDS, focus_topics=DEFAULT_FOCUS_TOPICS)
+        save_feeds_config(briefings_dir, DEFAULT_FEEDS)
     return load_feeds(briefings_dir)
 
 
@@ -377,25 +376,12 @@ def load_feeds(briefings_dir: Path) -> list[FeedConfig]:
     return feeds
 
 
-def load_briefing_focus_topics(briefings_dir: Path) -> list[str]:
-    path = Path(briefings_dir) / "feeds.json"
-    if not path.exists():
-        return list(DEFAULT_FOCUS_TOPICS)
-    data = _object(json.loads(path.read_text(encoding="utf-8")))
-    topics = list(dict.fromkeys(topic for topic in _strings(
-        data.get("focus_topics", list(DEFAULT_FOCUS_TOPICS)), "focus_topics") if topic))
-    return topics or list(DEFAULT_FOCUS_TOPICS)
-
-
-def save_feeds_config(briefings_dir: Path, feeds: Sequence[FeedConfig], *,
-                      focus_topics: Sequence[str] | None = None) -> list[FeedConfig]:
+def save_feeds_config(briefings_dir: Path, feeds: Sequence[FeedConfig]) -> list[FeedConfig]:
     validated = [FeedConfig.from_dict(feed.to_dict()) for feed in feeds]
     if len({feed.id for feed in validated}) != len(validated):
         raise ValueError("duplicate feed IDs")
-    topics = (load_briefing_focus_topics(briefings_dir) if focus_topics is None
-              else _strings(list(focus_topics), "focus_topics"))
     atomic_write_json(Path(briefings_dir) / "feeds.json", {
-        "schema_version": 1, "focus_topics": list(dict.fromkeys(t for t in topics if t)),
+        "schema_version": 1,
         "feeds": [feed.to_dict() for feed in validated],
     })
     return validated
