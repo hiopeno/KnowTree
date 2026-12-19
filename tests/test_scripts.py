@@ -1855,3 +1855,71 @@ def test_github_token_detection_and_api_only_hints_in_cli_and_menu(tmp_path: Pat
     assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=out.append) == 0
     assert "OpenHands / Codex / SWE-bench / MCP / RSI / X" in "\n".join(out)
     assert len(load_feeds(data / "briefings")) == 10
+
+
+def test_configure_briefing_supports_x_list_urls_and_rejects_invalid_ids(tmp_path: Path) -> None:
+    import pytest
+    from knowtree.briefings import load_feeds
+
+    cfg = _load_named_script("configure_briefing_x_list", "configure_briefing.py")
+    assert cfg.extract_x_list_id("https://x.com/i/lists/1585430245762441216") == "1585430245762441216"
+    assert cfg.extract_x_list_id("https://twitter.com/i/lists/1585430245762441216/") == "1585430245762441216"
+    assert cfg.extract_x_list_id("x.com/i/lists/1585430245762441216") == "1585430245762441216"
+    assert cfg.extract_x_list_id("list:1585430245762441216") == "1585430245762441216"
+    assert cfg.extract_x_list_id("@elonmusk") is None
+    for bad in ("https://x.com/i/lists/not-digits", "list:abc", "https://x.com/i/lists/"):
+        with pytest.raises(ValueError):
+            cfg.extract_x_list_id(bad)
+
+    data = tmp_path / "data"
+    rsshub = tmp_path / "RSSHub"
+    rsshub.mkdir()
+    (rsshub / ".env").write_text("# TWITTER_AUTH_TOKEN=\n", encoding="utf-8")
+    out: list[str] = []
+    assert cfg.main(
+        ["--data-dir", str(data), "--rsshub-dir", str(rsshub),
+         "--add-x", "https://x.com/i/lists/1585430245762441216"],
+        output_fn=out.append,
+    ) == 0
+    assert "TWITTER_AUTH_TOKEN" in "\n".join(out)
+    feeds = {f.id: f for f in load_feeds(data / "briefings")}
+    assert "x-list-1585430245762441216" in feeds
+    assert feeds["x-list-1585430245762441216"].url == "http://localhost:1200/twitter/list/1585430245762441216"
+    assert feeds["x-list-1585430245762441216"].channel == "x"
+    assert cfg.main(
+        ["--data-dir", str(data), "--rsshub-dir", str(rsshub), "--add-x", "https://x.com/i/lists/abc"],
+        output_fn=out.append,
+    ) == 1
+
+
+def test_run_briefing_since_hours_defaults_to_24_and_can_disable(tmp_path: Path) -> None:
+    from email.utils import format_datetime
+    from datetime import timedelta, timezone
+    from knowtree.briefings import DEFAULT_FEEDS, save_feeds_config
+    run_mod = _load_named_script("run_briefing_since", "run_briefing.py")
+    data = tmp_path / "data"
+    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
+    now = __import__("datetime").datetime.now(timezone.utc)
+    fresh_dt = format_datetime(now - timedelta(hours=2))
+    stale_dt = format_datetime(now - timedelta(hours=40))
+    xml = (
+        f'<rss version="2.0"><channel>'
+        f'<item><guid>fresh</guid><title>Fresh</title><pubDate>{fresh_dt}</pubDate></item>'
+        f'<item><guid>stale</guid><title>Stale</title><pubDate>{stale_dt}</pubDate></item>'
+        f'</channel></rss>'
+    ).encode()
+    out: list[str] = []
+    assert run_mod.main(
+        ["--data-dir", str(data), "--raw", "--dry-run", "--no-auto-start", "--json"],
+        output_fn=out.append, fetch_fn=lambda *a, **k: xml,
+    ) == 0
+    assert [i["title"] for i in json.loads(out[-1])["items"]] == ["Fresh"]
+    assert run_mod.main(
+        ["--data-dir", str(data), "--raw", "--dry-run", "--no-auto-start", "--since-hours", "0", "--json"],
+        output_fn=out.append, fetch_fn=lambda *a, **k: xml,
+    ) == 0
+    assert [i["title"] for i in json.loads(out[-1])["items"]] == ["Fresh", "Stale"]
+    assert run_mod.main(
+        ["--data-dir", str(data), "--raw", "--dry-run", "--no-auto-start", "--since-hours", "-3", "--json"],
+        output_fn=out.append, fetch_fn=lambda *a, **k: xml,
+    ) == 1

@@ -41,6 +41,37 @@ def split_terms(raw: str) -> list[str]:
     return out
 
 
+_X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
+
+
+def extract_x_list_id(raw: str) -> str | None:
+    """提取并校验 X List 数字 ID（兼容完整 URL 与 `list:<id>`），非 List 输入返回 None。"""
+    text = raw.strip()
+    if not text:
+        return None
+    if text.lower().startswith("list:"):
+        list_id = text.split(":", 1)[1].strip()
+        if not list_id.isdigit():
+            raise ValueError(f"无效的 X List ID：{raw!r}（仅允许纯数字）")
+        return list_id
+    path = ""
+    if "://" in text:
+        parsed = urlsplit(text)
+        if parsed.hostname not in _X_HOSTS:
+            return None
+        path = parsed.path
+    elif text.lower().startswith(("x.com/", "twitter.com/")):
+        path = "/" + text.split("/", 1)[1]
+    else:
+        return None
+    segments = [seg for seg in path.split("/") if seg]
+    if len(segments) >= 2 and segments[0].lower() == "i" and segments[1].lower() == "lists":
+        if len(segments) != 3 or not segments[2].isdigit():
+            raise ValueError(f"无效的 X List 链接：{raw!r}（应形如 https://x.com/i/lists/<数字ID>）")
+        return segments[2]
+    return None
+
+
 def normalize_x_handle(raw: str) -> str:
     """清洗并校验 X (Twitter) 用户名（兼容 `@user` 与 `https://x.com/user`）。"""
     text = raw.strip()
@@ -48,7 +79,7 @@ def normalize_x_handle(raw: str) -> str:
         raise ValueError("X 用户 ID 不能为空")
     if "://" in text:
         parsed = urlsplit(text)
-        if parsed.hostname not in {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}:
+        if parsed.hostname not in _X_HOSTS:
             raise ValueError(f"不支持的 X 链接域名：{raw!r}")
         segments = [seg for seg in parsed.path.split("/") if seg]
         text = segments[0] if segments else ""
@@ -166,11 +197,22 @@ def build_x_feed(
     limit: int = 10,
     base_url: str = DEFAULT_RSSHUB_URL,
 ) -> FeedConfig:
-    """构造 X (Twitter) 博主订阅源配置对象。"""
-    clean = normalize_x_handle(handle)
+    """构造 X (Twitter) 博主或 List 订阅源配置对象。"""
     clean_base = sanitize_http_url(base_url).rstrip("/")
     if not clean_base:
         raise ValueError(f"无效的 RSSHub 基地址：{base_url!r}")
+    list_id = extract_x_list_id(handle)
+    if list_id is not None:
+        return FeedConfig(
+            id=f"x-list-{list_id}",
+            name=f"X · List {list_id}",
+            channel="x",
+            url=f"{clean_base}/twitter/list/{list_id}",
+            enabled=True,
+            limit=limit,
+            tags=["X", "List", list_id],
+        )
+    clean = normalize_x_handle(handle)
     return FeedConfig(
         id=f"x-{clean.lower()}",
         name=f"X · @{clean}",
@@ -350,7 +392,7 @@ def _run_interactive(
                 feeds = _prompt_arxiv_feed(feeds, base_url=base_url, input_fn=input_fn, output_fn=output_fn)
                 feeds = save_feeds_config(briefings_dir, feeds)
             elif choice == "2":
-                handles = split_terms(input_fn("输入 X 用户 ID（支持 `@id` 或 URL，多个用逗号分隔）："))
+                handles = split_terms(input_fn("输入 X 用户 ID 或 List（支持 `@id`、主页 URL 或 `https://x.com/i/lists/<id>`，多个用逗号分隔）："))
                 raw_limit = input_fn("每次最多拉取条数（默认 10）：").strip()
                 limit = int(raw_limit) if raw_limit else 10
                 if not handles:
@@ -463,7 +505,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--github-state", default="")
     parser.add_argument("--github-labels", default="")
     parser.add_argument("--set-focus", help="逗号分隔的精炼关注主题")
-    parser.add_argument("--add-x", action="append", default=[], help="新增 X 关注用户 ID（可重复或逗号分隔）")
+    parser.add_argument("--add-x", action="append", default=[], help="新增 X 关注用户 ID 或 List URL（可重复或逗号分隔）")
     parser.add_argument("--enable", action="append", default=[], help="启用指定订阅 ID")
     parser.add_argument("--disable", action="append", default=[], help="停用指定订阅 ID")
     parser.add_argument("--remove", action="append", default=[], help="删除指定订阅 ID")

@@ -473,6 +473,48 @@ def test_save_curated_merge_existing_preserves_and_merges_without_wiping(tmp_pat
     kept_raw = b.save_curated_briefing(raw_dir, empty_rerun, merge_existing=True)
     assert kept_raw.mode == "raw" and [i.id for i in kept_raw.items] == ["raw-1"]
 
+    # 7. Stale status from a newly disabled feed is dropped on merge
+    disabled_dir = tmp_path / "disabled_status"
+    disabled_feed = replace(b.DEFAULT_FEEDS[1], enabled=False)
+    b.save_feeds_config(disabled_dir, [b.DEFAULT_FEEDS[0], disabled_feed])
+    b.save_curated_briefing(disabled_dir, {
+        "date": "2026-12-19", "generated_at": "2026-12-19 10:00", "overview": "old",
+        "sources_status": [
+            {"feed_id": b.DEFAULT_FEEDS[0].id, "feed_name": "arXiv", "channel": "arxiv", "ok": True, "fetched_count": 1, "new_count": 1},
+            {"feed_id": disabled_feed.id, "feed_name": "X", "channel": "x", "ok": False, "error": "auth"},
+        ],
+        "items": [{"id": "keep", "feed_id": b.DEFAULT_FEEDS[0].id, "feed_name": "arXiv", "channel": "arxiv", "title": "Keep"}],
+    })
+    updated = b.save_curated_briefing(disabled_dir, {
+        "date": "2026-12-19", "generated_at": "2026-12-19 12:00", "overview": "本期未抓取到新的未读前沿条目。",
+        "sources_status": [{"feed_id": b.DEFAULT_FEEDS[0].id, "feed_name": "arXiv", "channel": "arxiv", "ok": True, "fetched_count": 1, "new_count": 0}],
+        "items": [],
+    }, merge_existing=True)
+    assert [s.feed_id for s in updated.sources_status] == [b.DEFAULT_FEEDS[0].id]
+
+
+def test_fetch_briefings_since_hours_filters_old_items_and_keeps_undated(tmp_path):
+    from datetime import timezone
+    directory = tmp_path / "briefings"
+    b.save_feeds_config(directory, b.DEFAULT_FEEDS[:1])
+    xml = (
+        b'<rss version="2.0"><channel>'
+        b'<item><guid>recent</guid><title>Recent</title><pubDate>Sat, 19 Dec 2026 04:00:00 +0000</pubDate></item>'
+        b'<item><guid>old</guid><title>Old</title><pubDate>Thu, 17 Dec 2026 04:00:00 +0000</pubDate></item>'
+        b'<item><guid>undated</guid><title>Undated</title></item>'
+        b'</channel></rss>'
+    )
+    now = datetime(2026, 12, 19, 6, 0, tzinfo=timezone.utc)
+    recent_only = b.fetch_briefings(directory, fetch_fn=lambda *a, **k: xml, since_hours=24, now=now)
+    assert [item.title for item in recent_only.items] == ["Recent", "Undated"]
+    assert recent_only.sources_status[0].fetched_count == 2
+    assert recent_only.sources_status[0].new_count == 2
+    unlimited = b.fetch_briefings(directory, fetch_fn=lambda *a, **k: xml, since_hours=0, now=now)
+    assert len(unlimited.items) == 3
+    for bad in (-1, True, 1.5):
+        with pytest.raises(ValueError):
+            b.fetch_briefings(directory, fetch_fn=lambda *a, **k: xml, since_hours=bad, now=now)
+
 
 def test_ten_default_sources_ids_urls_tags_and_safe_roundtrip():
     expected = {

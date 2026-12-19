@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 import hashlib
 from html import unescape
@@ -425,13 +425,29 @@ def _register_items(seen: dict[str, Any], items: Sequence[BriefingItem], day: st
         })
 
 
+def _is_within_hours(published_at: str, *, cutoff: datetime) -> bool:
+    if not published_at:
+        return True
+    try:
+        parsed = datetime.strptime(published_at, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return True
+    return parsed >= cutoff
+
+
 def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bool = False,
                     include_seen: bool = False, timeout: int = 15, date: str | None = None,
                     fetch_fn: Callable[..., bytes] | None = None,
-                    max_summary_chars: int = 280) -> BriefingReport:
+                    max_summary_chars: int = 280,
+                    since_hours: int | None = None,
+                    now: datetime | None = None) -> BriefingReport:
     _integer(timeout, "timeout", minimum=1)
     _integer(max_summary_chars, "max_summary_chars", minimum=1)
-    day = _date(date or datetime.now().astimezone().strftime("%Y-%m-%d"))
+    if since_hours is not None:
+        _integer(since_hours, "since_hours", minimum=0)
+    anchor = (now or datetime.now().astimezone()).astimezone()
+    cutoff = (anchor - timedelta(hours=since_hours)).replace(tzinfo=None) if since_hours else None
+    day = _date(date or anchor.strftime("%Y-%m-%d"))
     feeds = init_feeds(briefings_dir)
     if feed_id is not None and feed_id not in {feed.id for feed in feeds}:
         raise ValueError(f"unknown feed: {feed_id}")
@@ -444,9 +460,10 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
             continue
         try:
             parsed = parse_feed(fetch(feed.url, timeout=timeout), feed, max_summary_chars=max_summary_chars)
-            fresh = [item for item in parsed if item.id not in seen["items"]]
-            statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, True, len(parsed), len(fresh)))
-            for item in parsed if include_seen else fresh:
+            in_window = [item for item in parsed if cutoff is None or _is_within_hours(item.published_at, cutoff=cutoff)]
+            fresh = [item for item in in_window if item.id not in seen["items"]]
+            statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, True, len(in_window), len(fresh)))
+            for item in in_window if include_seen else fresh:
                 items.setdefault(item.id, item)
         except (URLError, TimeoutError, OSError, ValueError) as exc:
             if isinstance(exc, HTTPError):
@@ -469,11 +486,25 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
     return save_raw_briefing(briefings_dir, report) if save else report
 
 
+def _active_feed_ids(briefings_dir: Path) -> set[str] | None:
+    if not (Path(briefings_dir) / "feeds.json").exists():
+        return None
+    try:
+        return {feed.id for feed in load_feeds(briefings_dir) if feed.enabled}
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def _merge_sources_status(
     old_statuses: Sequence[FeedFetchStatus],
     new_statuses: Sequence[FeedFetchStatus],
+    *,
+    active_feed_ids: set[str] | None = None,
 ) -> list[FeedFetchStatus]:
-    merged = {status.feed_id: status for status in old_statuses}
+    merged = {
+        status.feed_id: status for status in old_statuses
+        if active_feed_ids is None or status.feed_id in active_feed_ids
+    }
     merged.update({status.feed_id: status for status in new_statuses})
     return list(merged.values())
 
@@ -484,7 +515,9 @@ def save_raw_briefing(briefings_dir: Path, report: BriefingReport) -> BriefingRe
     target = Path(briefings_dir) / f"{report.date}.json"
     if target.exists():
         old = BriefingReport.from_dict(json.loads(target.read_text(encoding="utf-8")))
-        report.sources_status = _merge_sources_status(old.sources_status, report.sources_status)
+        report.sources_status = _merge_sources_status(
+            old.sources_status, report.sources_status, active_feed_ids=_active_feed_ids(briefings_dir),
+        )
         old_ids = {item.id for item in old.items}
         new_only = [item for item in report.items if item.id not in old_ids]
         report.items = [*new_only, *old.items]
@@ -516,7 +549,9 @@ def save_curated_briefing(briefings_dir: Path, payload: dict[str, Any], *, date:
         except (OSError, ValueError, TypeError, KeyError):
             old = None
         if old is not None:
-            report.sources_status = _merge_sources_status(old.sources_status, report.sources_status)
+            report.sources_status = _merge_sources_status(
+                old.sources_status, report.sources_status, active_feed_ids=_active_feed_ids(briefings_dir),
+            )
             if not report.items and old.items:
                 report.items = list(old.items)
                 report.overview = old.overview

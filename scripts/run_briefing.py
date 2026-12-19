@@ -53,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--date", default=None, help="指定简报日期 YYYY-MM-DD（默认当天）")
     parser.add_argument("--timeout", type=int, default=15, help="单源请求超时秒数（默认 15）")
     parser.add_argument("--include-seen", action="store_true", help="包含历史已读条目（便于调试查看）")
+    parser.add_argument("--since-hours", type=int, default=24, help="仅保留过去 N 小时内发布的内容（默认 24，传 0 不限时间）")
     parser.add_argument("--raw", action="store_true", help="跳过 AI 精炼，直接保存原始抓取结果")
     parser.add_argument("--max-items", type=int, default=8)
     parser.add_argument("--focus", help="逗号分隔的关注主题")
@@ -111,6 +112,7 @@ def main(
             date=args.date,
             fetch_fn=fetch_fn,
             max_summary_chars=1600 if use_curation else 280,
+            since_hours=None if args.since_hours == 0 else args.since_hours,
         )
     except (ValueError, TypeError) as exc:
         output_fn(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False) if args.json else f"拉取失败：{exc}")

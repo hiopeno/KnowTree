@@ -567,6 +567,7 @@ def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> 
         raw_report = fetch_briefings(
             store.briefings_dir, feed_id=args.feed, include_seen=args.include_seen,
             timeout=args.timeout, date=args.date, max_summary_chars=1600,
+            since_hours=None if args.since_hours == 0 else args.since_hours,
         )
         if raw_report.sources_status and all(not s.ok for s in raw_report.sources_status):
             raise ValueError("全部目标信源抓取失败，未执行精炼")
@@ -606,7 +607,8 @@ def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
             if args.export_viz and not args.save:
                 raise ValueError("--export-viz requires --save when fetching")
             report = fetch_briefings(directory, feed_id=args.feed, save=args.save,
-                                     include_seen=args.include_seen, timeout=args.timeout, date=args.date)
+                                     include_seen=args.include_seen, timeout=args.timeout, date=args.date,
+                                     since_hours=None if args.since_hours == 0 else args.since_hours)
         else:
             try:
                 raw = sys.stdin.read() if args.input == "-" else Path(args.input).expanduser().read_text(encoding="utf-8")
@@ -741,6 +743,8 @@ def build_parser() -> argparse.ArgumentParser:
                 if action == "fetch":
                     sub.add_argument("--save", action="store_true")
                 sub.add_argument("--include-seen", action="store_true")
+                sub.add_argument("--since-hours", type=_parse_int_strict, default=None,
+                                 help="仅保留过去 N 小时内发布的内容（0 表示不限）")
                 sub.add_argument("--timeout", type=_parse_int_strict, default=15)
                 if action == "curate":
                     sub.add_argument("--input")
