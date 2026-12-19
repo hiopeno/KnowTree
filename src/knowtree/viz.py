@@ -614,9 +614,8 @@ aside.drawer.open { transform: translateX(0); }
 .briefing-title-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .briefing-summary { font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; }
 .briefing-takeaway { font-size: 13px; color: var(--text-muted); margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--border-strong); border-radius: 0 6px 6px 0; background: var(--surface-alt); }
-.briefing-takeaway.perspective-draft { border-left-color: #59a3c5; background: #f4f9fc; }
-.briefing-takeaway.perspective-scar { border-left-color: #dca64a; background: #fffaf0; }
-.briefing-takeaway.perspective-unmask { border-left-color: #dd7670; background: #fdf5f4; }
+.briefing-takeaway.perspective-design { border-left-color: #59a3c5; background: #f4f9fc; }
+.briefing-takeaway.perspective-boundary { border-left-color: #dca64a; background: #fffaf0; }
 .briefing-footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; }
 .briefing-footnotes { flex: 1 1 200px; min-width: 0; font-size: 12px; color: var(--text-subtle); }
 .briefing-related { margin-top: 4px; }
@@ -1485,9 +1484,8 @@ aside.drawer.open { transform: translateX(0); }
     { key: "community", label: "社区信号与其他" }
   ];
   const BRIEFING_PERSPECTIVES = [
-    { key: "draft", label: "草稿纸·设计取舍" },
-    { key: "scar", label: "伤疤区·工程约束" },
-    { key: "unmask", label: "卸妆区·边界反例" }
+    { key: "design", label: "设计取舍" },
+    { key: "boundary", label: "踩坑与边界" }
   ];
 
   function briefingChannelLabel(channel) {

@@ -46,7 +46,7 @@ def raw():
 def payload(item_id="0"):
     return {"overview": "Harness 运行时更新。RSI 尚待实测。", "items": [{
         "id": item_id, "title": "精炼标题", "summary": "精炼摘要。",
-        "takeaway": "【伤疤区·工程约束】保留事件序列的不变量。", "tags": ["Harness", "事件流"],
+        "takeaway": "【踩坑与边界】保留事件序列的不变量。", "tags": ["Harness", "事件流"],
         "related_modules": ["Agent/运行时"],
     }]}
 
@@ -286,7 +286,7 @@ def test_hallucinated_ids_cannot_claim_all_noise(raw):
         )
 
 
-@pytest.mark.parametrize("takeaway", [None, "", " \t", 0, False, "无前缀的解释", "解释【伤疤区·工程约束】"])
+@pytest.mark.parametrize("takeaway", [None, "", " \t", 0, False, "无前缀的解释", "解释【踩坑与边界】"])
 def test_selected_item_requires_perspective_prefix(raw, takeaway):
     data = payload()
     data["items"][0]["takeaway"] = takeaway
@@ -346,7 +346,7 @@ def test_cli_curate_zero_new_preserves_existing_and_include_seen_overwrites(stor
             "overview": f"精炼第 {len(calls)} 次",
             "items": [{
                 "id": item_id, "title": f"标题 {len(calls)}", "summary": "摘要",
-                "takeaway": "【草稿纸·设计取舍】边界", "tags": ["Harness", "上下文"],
+                "takeaway": "【设计取舍】边界", "tags": ["Harness", "上下文"],
             }],
         }), ""
     monkeypatch.setattr(agent, "run_agent_prompt", fake_runner)

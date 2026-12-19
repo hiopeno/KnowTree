@@ -1720,7 +1720,7 @@ def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_pa
         import hashlib
         return 0, json.dumps({"overview": "Harness 精炼概览。", "items": [{
             "id": hashlib.sha256(b"one").hexdigest()[:16], "title": "中文标题", "summary": "高价值信息",
-            "takeaway": "【草稿纸·设计取舍】机制", "tags": ["Harness", "上下文"],
+            "takeaway": "【设计取舍】机制", "tags": ["Harness", "上下文"],
         }]}), ""
     monkeypatch.setattr(agent, "run_agent_prompt", fake_agent)
     monkeypatch.setattr(agent.subprocess, "Popen", lambda *a, **k: pytest.fail("no real agent"))

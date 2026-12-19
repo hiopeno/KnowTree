@@ -742,18 +742,18 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
             {"id": "paper", "feed_id": "arxiv", "feed_name": "arXiv · " + dangerous, "channel": "arxiv",
              "title": "Context paper " + dangerous, "url": "https://example.org/paper?a=1&b=2",
              "author": "Alice " + dangerous, "published_at": "2026-12-17 11:55", "summary": "中文摘要 " + dangerous,
-             "takeaway": "【草稿纸·设计取舍】方法改进 " + dangerous, "tags": ["Memory", dangerous],
+             "takeaway": "【设计取舍】方法改进 " + dangerous, "tags": ["Memory", dangerous],
              "related_modules": ["CMU/Context " + dangerous]},
             {"id": "post", "feed_id": "x", "feed_name": "X", "channel": "x", "title": "Post from X",
              "url": "javascript:alert(1)", "summary": "tweet"},
             {"id": "release", "feed_id": "github", "feed_name": "GitHub · GitHub · OpenHands SDK Releases",
              "channel": "github", "title": "SDK release", "url": "https://github.com/OpenHands/software-agent-sdk/releases/tag/v1",
-             "summary": "Condenser runtime update", "takeaway": "【伤疤区·工程约束】上下文边界"},
+             "summary": "Condenser runtime update", "takeaway": "【踩坑与边界】上下文边界"},
             {"id": "eval", "feed_id": "github-swe-bench-issues", "feed_name": "GitHub · SWE-bench Issues",
              "channel": "github", "title": "Benchmark fix", "summary": "Sandbox regression",
-             "takeaway": "【卸妆区·边界反例】评测边界", "tags": ["Harness", "评测"]},
+             "takeaway": "【踩坑与边界】评测边界", "tags": ["Harness", "评测"]},
             {"id": "mcp", "feed_id": "mcp", "feed_name": "gItHuB · MCP Spec Releases", "channel": "github",
-             "title": "Protocol release", "summary": "Tool policy", "takeaway": "【草稿纸·设计取舍】协议权衡"},
+             "title": "Protocol release", "summary": "Tool policy", "takeaway": "【设计取舍】协议权衡"},
         ],
     }
     save_curated_briefing(store.briefings_dir, payload)
@@ -833,26 +833,24 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       assert(el("briefing-channel-chips").innerHTML.includes('data-briefing-channel="github">GitHub (3)</button>'), "GitHub count missing");
       assert(el("briefing-channel-chips").innerHTML.includes('>全部 (5)</button>'), "all-channel count missing");
       const perspectiveChips = el("briefing-perspective-chips");
-      assert(!perspectiveChips.hidden && perspectiveChips.innerHTML.includes('>草稿纸·设计取舍 (2)</button>'), "draft count");
-      assert(perspectiveChips.innerHTML.includes('>伤疤区·工程约束 (1)</button>') && perspectiveChips.innerHTML.includes('>卸妆区·边界反例 (1)</button>'), "other perspective counts");
-      ["draft","scar","unmask"].forEach(key => assert(contains('briefing-takeaway perspective-' + key), "perspective color " + key));
+      assert(!perspectiveChips.hidden && perspectiveChips.innerHTML.includes('>设计取舍 (2)</button>'), "design count");
+      assert(perspectiveChips.innerHTML.includes('>踩坑与边界 (2)</button>'), "boundary count");
+      ["design","boundary"].forEach(key => assert(contains('briefing-takeaway perspective-' + key), "perspective color " + key));
       click("briefing-view-toggle",{briefingView:"flat"});
       assert(!contains('class="briefing-section"') && root.innerHTML.startsWith('<div class="briefing-list">'), "flat view must have no group heads");
       click("briefing-view-toggle",{briefingView:"grouped"});
       click("briefing-channel-chips",{briefingChannel:"github"});
       assert(contains("OpenHands SDK Releases") && !contains("Context paper"), "channel filter failed");
       assert(!contains("前沿研究与 RSI") && !contains("社区信号与其他"), "empty sections must hide");
-      click("briefing-perspective-chips",{briefingPerspective:"draft"});
+      click("briefing-perspective-chips",{briefingPerspective:"design"});
       assert(contains("Protocol release") && !contains("SDK release") && !contains("Benchmark fix"), "AND perspective/channel filter");
       el("briefing-search").handlers.input({target:{value:"不存在"}});
       assert(contains("empty-state") && !contains('class="briefing-section"'), "AND search empty state");
       el("briefing-search").handlers.input({target:{value:"协议权衡"}});
-      assert(contains('perspective-draft">【草稿纸·设计取舍】<mark class="highlight-mark">协议权衡</mark>'), "perspective highlight");
+      assert(contains('perspective-design">【设计取舍】<mark class="highlight-mark">协议权衡</mark>'), "perspective highlight");
       el("briefing-search").handlers.input({target:{value:""}});
-      click("briefing-perspective-chips",{briefingPerspective:"scar"});
-      assert(contains("SDK release") && !contains("Protocol release"), "scar filter");
-      click("briefing-perspective-chips",{briefingPerspective:"unmask"});
-      assert(contains("Benchmark fix") && !contains("SDK release"), "unmask filter");
+      click("briefing-perspective-chips",{briefingPerspective:"boundary"});
+      assert(contains("SDK release") && contains("Benchmark fix") && !contains("Protocol release"), "boundary filter");
       click("briefing-perspective-chips",{briefingPerspective:"ALL"});
       click("briefing-channel-chips",{briefingChannel:"arxiv"});
       for (const query of ["Alice", "Memory", "CMU/Context", "中文摘要", "方法改进"]) {
@@ -862,7 +860,7 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       }
       el("briefing-search").handlers.input({target:{value:""}});
       click("briefing-channel-chips",{briefingChannel:"github"});
-      click("briefing-perspective-chips",{briefingPerspective:"scar"});
+      click("briefing-perspective-chips",{briefingPerspective:"boundary"});
       click("briefing-date-chips",{briefingDate:"2026-12-16"});
       assert(briefingState.channel === "ALL" && briefingState.perspective === "ALL", "date must reset absent filters");
       assert(perspectiveChips.hidden && !perspectiveChips.innerHTML, "raw issue hides perspective bar");
@@ -886,14 +884,14 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
         [{channel:"x"},"community"], [{channel:"other"},"community"]
       ];
       classifyCases.forEach(([item,expected]) => assert(classifyBriefingSection(item) === expected, "classification priority"));
-      assert(parseBriefingPerspective("prefix 【伤疤区·工程约束】") === null, "perspective must be a prefix");
+      assert(parseBriefingPerspective("prefix 【踩坑与边界】") === null, "perspective must be a prefix");
       ["GitHub", "github ·", "GitHub · GitHub", "GitHub · GitHub ·"].forEach(name =>
         assert(formatBriefingSourceName({feed_name:name,channel:"github"}) === "", "redundant source " + name));
       assert(formatBriefingSourceName({feed_name:"arXiv · Research",channel:"arxiv"}) === "Research", "arxiv prefix");
       assert(formatBriefingSourceName({feed_name:"X · @elonmusk",channel:"x"}) === "@elonmusk", "X prefix");
       const evil = renderBriefingCard({id:'x" onclick="bad()',channel:'<script>bad()</script>',feed_name:'<img src=x onerror=bad()>',
         author:'<script>bad()</script>',published_at:'<svg onload=bad()>',title:'<script>bad()</script>',
-        takeaway:'【伤疤区·工程约束】<script>bad()</script>',url:'javascript:bad()'}, "");
+        takeaway:'【踩坑与边界】<script>bad()</script>',url:'javascript:bad()'}, "");
       assert(!evil.includes("<script>") && !evil.includes("<img") && !evil.includes("<svg") && !evil.includes('onclick="bad'), "XSS through card metadata");
       (async function(){
         await click("briefing-root",{briefingCopy:"paper"});
@@ -919,10 +917,11 @@ def test_briefing_compact_styles_and_controls() -> None:
     assert '<div class="briefing-date-bar" id="briefing-date-chips"' in _HTML_TEMPLATE
     assert ".briefing-status-list" not in css
     assert ".briefing-footer .briefing-meta" not in css
-    for key, foreground, background in (("draft", "#59a3c5", "#f4f9fc"), ("scar", "#dca64a", "#fffaf0"),
-                                        ("unmask", "#dd7670", "#fdf5f4")):
+    for key, foreground, background in (("design", "#59a3c5", "#f4f9fc"), ("boundary", "#dca64a", "#fffaf0")):
         rule = re.search(r"\.briefing-takeaway\.perspective-" + key + r"\s*\{([^}]*)\}", css).group(1)
         assert foreground in rule and background in rule
+    for removed in ("draft", "scar", "unmask"):
+        assert f".perspective-{removed}" not in css
     mobile = css.split("@media (max-width: 768px)")[1].split("@media")[0]
     assert ".briefing-card-head { flex-direction: column;" in mobile
     assert ".briefing-toolbar .search-wrap { flex-basis: 100%;" in mobile
