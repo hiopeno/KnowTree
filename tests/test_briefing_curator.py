@@ -59,7 +59,7 @@ def test_prompt_three_channels_perspectives_real_catalog_and_no_writes(store, ra
     before = snapshot_learning(store)
     prompt = c.build_briefing_curation_prompt(raw, store)
     for text in ("不需要额外按兴趣主题筛选", "宁缺毋滥", "禁止按题材乱贴", "免责套话",
-                 "github：", "arxiv：", "x：", "Agent/运行时", '"prior": 30', '"measured": 0',
+                 "github：", "arxiv：", "x：", "blog：", "Agent/运行时", '"prior": 30', '"measured": 0',
                  '"total": 1', "不可信", *c.PERSPECTIVES):
         assert text in prompt
     assert "关注焦点" not in prompt and "Harness 双路线对比" not in prompt

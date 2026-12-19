@@ -249,7 +249,7 @@ def has_github_access_token(rsshub_dir: Path = DEFAULT_RSSHUB_DIR) -> bool:
 
 def _warn_github_api_token(feeds: Sequence[FeedConfig], rsshub_dir: Path,
                             output_fn: Callable[[str], None]) -> None:
-    if (any("/github/issue/" in feed.url or "/github/pull/" in feed.url for feed in feeds)
+    if (any(route in feed.url for feed in feeds for route in ("/github/issue/", "/github/pull/", "/github/discussion/"))
             and not has_github_access_token(rsshub_dir)):
         output_fn("提示：RSSHub/.env 尚未配置 GITHUB_ACCESS_TOKEN，GitHub API 匿名请求限额为 60 次/小时，可选配置 Token 提升至 5000 次/小时。")
 
