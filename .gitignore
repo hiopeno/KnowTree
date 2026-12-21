@@ -7,7 +7,11 @@ dist/
 build/
 *.egg-info/
 .DS_Store
-data/
+data/*
+!data/briefings/
+data/briefings/*
+!data/briefings/feeds.json
+!data/briefings/seen.json
 dashboard.html
 我的信息.md
 RSSHub/

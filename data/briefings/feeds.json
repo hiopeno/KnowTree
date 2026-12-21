@@ -1,0 +1,360 @@
+{
+  "schema_version": 1,
+  "feeds": [
+    {
+      "id": "arxiv-agent-context-compression",
+      "name": "arXiv · Agent 上下文压缩",
+      "channel": "arxiv",
+      "url": "http://localhost:1200/arxiv/search_query=all:(%22context+compression%22+OR+%22context+management%22+OR+%22memory+compression%22)+AND+all:(agent+OR+LLM)&sortBy=submittedDate&sortOrder=descending&max_results=10",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Agent",
+        "上下文压缩"
+      ]
+    },
+    {
+      "id": "x-elonmusk",
+      "name": "X · @elonmusk",
+      "channel": "x",
+      "url": "http://localhost:1200/twitter/user/elonmusk",
+      "enabled": false,
+      "limit": 10,
+      "tags": [
+        "X",
+        "elonmusk"
+      ]
+    },
+    {
+      "id": "github-openhands-sdk-releases",
+      "name": "GitHub · OpenHands SDK Releases",
+      "channel": "github",
+      "url": "https://github.com/OpenHands/software-agent-sdk/releases.atom",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "OpenHands"
+      ]
+    },
+    {
+      "id": "github-openhands-sdk-pulls",
+      "name": "GitHub · OpenHands SDK Closed PRs",
+      "channel": "github",
+      "url": "http://localhost:1200/github/pull/OpenHands/software-agent-sdk/closed",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "OpenHands"
+      ]
+    },
+    {
+      "id": "github-openhands-benchmarks-issues",
+      "name": "GitHub · OpenHands Benchmarks Issues",
+      "channel": "github",
+      "url": "http://localhost:1200/github/issue/OpenHands/benchmarks/open",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "评测"
+      ]
+    },
+    {
+      "id": "arxiv-rsi",
+      "name": "arXiv · 递归自我改进 (RSI)",
+      "channel": "arxiv",
+      "url": "http://localhost:1200/arxiv/search_query=all:(%22recursive+self-improvement%22+OR+%22self-improving+agent%22+OR+%22self-evolving+agent%22+OR+%22self-play+agent%22)&sortBy=submittedDate&sortOrder=descending&max_results=10",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "RSI",
+        "Agent"
+      ]
+    },
+    {
+      "id": "github-openai-codex-releases",
+      "name": "GitHub · OpenAI Codex Releases",
+      "channel": "github",
+      "url": "https://github.com/openai/codex/releases.atom",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "Codex"
+      ]
+    },
+    {
+      "id": "github-swe-bench-swe-bench-releases",
+      "name": "GitHub · SWE-bench Releases",
+      "channel": "github",
+      "url": "https://github.com/SWE-bench/SWE-bench/releases.atom",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "评测",
+        "SWE-bench"
+      ]
+    },
+    {
+      "id": "github-swe-bench-swe-bench-issues",
+      "name": "GitHub · SWE-bench Issues",
+      "channel": "github",
+      "url": "http://localhost:1200/github/issue/SWE-bench/SWE-bench/open",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "评测",
+        "SWE-bench"
+      ]
+    },
+    {
+      "id": "github-modelcontextprotocol-releases",
+      "name": "GitHub · MCP Spec Releases",
+      "channel": "github",
+      "url": "https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "MCP",
+        "协议"
+      ]
+    },
+    {
+      "id": "x-list-1585430245762441216",
+      "name": "X · List 1585430245762441216",
+      "channel": "x",
+      "url": "http://localhost:1200/twitter/list/1585430245762441216",
+      "enabled": true,
+      "limit": 80,
+      "tags": [
+        "X",
+        "List",
+        "1585430245762441216"
+      ]
+    },
+    {
+      "id": "anthropic-engineering",
+      "name": "Anthropic · Engineering",
+      "channel": "blog",
+      "url": "http://localhost:1200/anthropic/engineering",
+      "enabled": true,
+      "limit": 5,
+      "tags": [
+        "Anthropic",
+        "Engineering",
+        "Harness"
+      ]
+    },
+    {
+      "id": "anthropic-red",
+      "name": "Anthropic · Frontier Red Team",
+      "channel": "blog",
+      "url": "http://localhost:1200/anthropic/red",
+      "enabled": true,
+      "limit": 5,
+      "tags": [
+        "Anthropic",
+        "评测",
+        "安全"
+      ]
+    },
+    {
+      "id": "github-modelcontextprotocol-discussions",
+      "name": "GitHub · MCP Discussions",
+      "channel": "github",
+      "url": "http://localhost:1200/github/discussion/modelcontextprotocol/modelcontextprotocol",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "MCP",
+        "Meeting Notes"
+      ]
+    },
+    {
+      "id": "github-modelcontextprotocol-seps",
+      "name": "GitHub · MCP SEPs (RFC)",
+      "channel": "github",
+      "url": "http://localhost:1200/github/pull/modelcontextprotocol/modelcontextprotocol/all/SEP",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "MCP",
+        "SEP",
+        "RFC"
+      ]
+    },
+    {
+      "id": "huggingface-blog",
+      "name": "Hugging Face · Blog",
+      "channel": "blog",
+      "url": "http://localhost:1200/huggingface/blog",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "HuggingFace",
+        "Engineering"
+      ]
+    },
+    {
+      "id": "telegram-it-arch",
+      "name": "Telegram · Архитектура ИТ-решений (@it_arch)",
+      "channel": "telegram",
+      "url": "http://localhost:1200/telegram/channel/it_arch",
+      "enabled": true,
+      "limit": 20,
+      "tags": [
+        "Telegram",
+        "Architecture"
+      ]
+    },
+    {
+      "id": "telegram-habr-ai",
+      "name": "Telegram · Хабр / ML & AI (@habr_ai)",
+      "channel": "telegram",
+      "url": "http://localhost:1200/telegram/channel/habr_ai",
+      "enabled": true,
+      "limit": 20,
+      "tags": [
+        "Telegram",
+        "ML",
+        "AI"
+      ]
+    },
+    {
+      "id": "cursor-blog",
+      "name": "Cursor · Blog",
+      "channel": "blog",
+      "url": "http://localhost:1200/cursor/blog",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Cursor",
+        "Harness",
+        "Engineering"
+      ]
+    },
+    {
+      "id": "cognition-blog",
+      "name": "Cognition · Blog",
+      "channel": "blog",
+      "url": "http://localhost:1200/cognition/blog",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Cognition",
+        "Agent",
+        "Engineering"
+      ]
+    },
+    {
+      "id": "manus-blog",
+      "name": "Manus · Blog",
+      "channel": "blog",
+      "url": "http://localhost:1200/manus/blog",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Manus",
+        "Context",
+        "Agent"
+      ]
+    },
+    {
+      "id": "hamel-blog",
+      "name": "Hamel Husain · Blog",
+      "channel": "blog",
+      "url": "http://localhost:1200/hamel/blog",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Hamel",
+        "评测",
+        "Agent"
+      ]
+    },
+    {
+      "id": "lillog-blog",
+      "name": "Lil'Log (Lilian Weng)",
+      "channel": "blog",
+      "url": "https://lilianweng.github.io/index.xml",
+      "enabled": true,
+      "limit": 5,
+      "tags": [
+        "LilLog",
+        "Research",
+        "Agent"
+      ]
+    },
+    {
+      "id": "chiphuyen-blog",
+      "name": "Chip Huyen · Blog",
+      "channel": "blog",
+      "url": "https://huyenchip.com/feed.xml",
+      "enabled": true,
+      "limit": 5,
+      "tags": [
+        "ChipHuyen",
+        "Engineering"
+      ]
+    },
+    {
+      "id": "uber-ai-blog",
+      "name": "Uber Engineering · AI / ML",
+      "channel": "blog",
+      "url": "http://localhost:1200/uber/blog/uber-ai",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Uber",
+        "Engineering",
+        "AI"
+      ]
+    },
+    {
+      "id": "meta-ai-blog",
+      "name": "Meta · AI Blog",
+      "channel": "blog",
+      "url": "http://localhost:1200/meta/ai/blog",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Meta",
+        "Research",
+        "AI"
+      ]
+    },
+    {
+      "id": "simonwillison-blog",
+      "name": "Simon Willison's Weblog",
+      "channel": "blog",
+      "url": "https://simonwillison.net/atom/everything/",
+      "enabled": true,
+      "limit": 15,
+      "tags": [
+        "SimonWillison",
+        "Engineering",
+        "安全"
+      ]
+    },
+    {
+      "id": "langchain-blog",
+      "name": "LangChain · Blog",
+      "channel": "blog",
+      "url": "http://localhost:1200/langchain/blog",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "LangChain",
+        "Agent",
+        "Engineering"
+      ]
+    }
+  ]
+}
