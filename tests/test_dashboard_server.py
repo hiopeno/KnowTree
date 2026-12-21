@@ -11,6 +11,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 import pytest
 
 from knowtree.dashboard import server as ds
+from knowtree.briefing import curator as c
 from knowtree.briefing.feeds import BriefingReport
 from knowtree.core.models import UserProfile
 from knowtree.core.storage import KnowTreeStore
@@ -125,7 +126,7 @@ def test_add_feed_same_id_different_url_allocates_unique_id(http_service):
 
 def test_all_failed_refresh_job_fails_without_running_curator(http_service, monkeypatch):
     service, _, _ = http_service
-    monkeypatch.setattr(ds, "fetch_briefings", lambda *args, **kwargs: BriefingReport(
+    monkeypatch.setattr(c, "fetch_briefings", lambda *args, **kwargs: BriefingReport(
         "2026-12-21", "2026-12-21 10:00", sources_status=[
             {"feed_id":"a", "feed_name":"A", "channel":"github", "ok":False, "error":"down"},
         ]))
@@ -148,7 +149,7 @@ def test_discovery_job_and_refresh_conflict_and_completion(http_service, monkeyp
     save_curated_briefing(service.store.briefings_dir, {"date":"2026-12-21", "generated_at":"2026-12-21 09:00",
         "overview":"原有概览", "items":[{"id":"old", "feed_id":"old", "feed_name":"Old", "channel":"github", "title":"保留条目"}]})
     fetch_kwargs = []
-    monkeypatch.setattr(ds, "fetch_briefings", lambda *args, **kwargs: (fetch_kwargs.append(kwargs) or BriefingReport(
+    monkeypatch.setattr(c, "fetch_briefings", lambda *args, **kwargs: (fetch_kwargs.append(kwargs) or BriefingReport(
         "2026-12-21", "2026-12-21 10:00", items=[])))
     entered, release = threading.Event(), threading.Event()
     def curate(store, report, **kwargs):
@@ -165,7 +166,7 @@ def test_discovery_job_and_refresh_conflict_and_completion(http_service, monkeyp
     assert [item["id"] for item in job["result"]["items"]] == ["old"]
     status, dashboard = request(service, "/api/dashboard")
     assert status == 200 and len(dashboard["briefings"]) == 1
-    monkeypatch.setattr(ds, "fetch_briefings", lambda *args, **kwargs: BriefingReport(
+    monkeypatch.setattr(c, "fetch_briefings", lambda *args, **kwargs: BriefingReport(
         "2026-12-22", "2026-12-22 10:00", items=[]))
     status, raw_job = request(service, "/api/briefings/refresh", method="POST", payload={"raw":True})
     raw_result = wait_job(service, raw_job["job_id"])

@@ -51,7 +51,6 @@ from knowtree.core.attachments import SourceArchive, SourceStageSession
 from knowtree.core.scoring import (
     apply_manual_set,
     apply_signal,
-    collect_leaves,
     initial_ceiling,
     make_leaf,
     recompute_course_mastery,

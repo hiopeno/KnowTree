@@ -15,13 +15,12 @@ import argparse
 import json
 from pathlib import Path
 import shutil
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Sequence
 
 from knowtree.agent_runner import (
     AgentRunner,
     DEFAULT_MAX_RETRIES,
     DEFAULT_PRINT_TIMEOUT,
-    DEFAULT_REPO_ROOT,
     default_output,
     extract_json_object_from_text,
     find_agy_binary,
@@ -29,6 +28,7 @@ from knowtree.agent_runner import (
     make_custom_cmd_runner,
     resolve_default_model,
 )
+from knowtree import REPO_ROOT
 from knowtree.setup.integrations import (
     CLIENT_SPECS,
     DEFAULT_SKILLS_SOURCE_DIR,
@@ -71,8 +71,8 @@ from knowtree.core.templates import (
 from knowtree.core.utils import normalize_key, resolve_date_and_timestamp, slugify_id, split_csv_tokens
 from knowtree.dashboard.render import export_dashboard
 
-DEFAULT_SPECS_DIR = DEFAULT_REPO_ROOT / "data" / "specs"
-DEFAULT_SOURCE_DIR = DEFAULT_REPO_ROOT / "data" / "chat_file_source"
+DEFAULT_SPECS_DIR = REPO_ROOT / "data" / "specs"
+DEFAULT_SOURCE_DIR = REPO_ROOT / "data" / "chat_file_source"
 
 # ---------------------------------------------------------------------------
 # 课程计划收集（交互 / 非交互 / 配置文件）

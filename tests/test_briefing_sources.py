@@ -10,6 +10,7 @@ from knowtree.briefing.sources import (
     has_github_access_token, has_twitter_auth_token, list_rsshub_namespaces,
     probe_feed, validate_probe_url,
 )
+from knowtree.core.utils import split_csv_tokens
 
 RSS = b'<rss><channel><item><guid>one</guid><title>Safe sample</title><link>https://public.example/item</link><pubDate>Mon, 21 Dec 2026 10:00:00 +0000</pubDate></item></channel></rss>'
 
@@ -24,6 +25,9 @@ def resolver_private(host, port, **kwargs):
 
 def test_five_channel_spec_construction_and_validation():
     assert SUPPORTED_CHANNELS == ("github", "arxiv", "x", "blog", "telegram")
+    assert split_csv_tokens(" agent   runtime；KV  cache, agent runtime; GPU") == [
+        "agent runtime", "KV cache", "GPU",
+    ]
     github = build_feed_from_spec("github", {"repo":"openai/codex", "kind":"discussions", "category":"Ideas"})
     assert github.url.endswith("/github/discussion/openai/codex/open/Ideas")
     for state in ("open", "closed", "answered", "unanswered", "locked", "unlocked", "all"):
@@ -31,7 +35,16 @@ def test_five_channel_spec_construction_and_validation():
     assert build_feed_from_spec("github", {"repo":"openai/codex"}).url == "https://github.com/openai/codex/releases.atom"
     arxiv = build_feed_from_spec("arxiv", {"name":"RLVR", "keywords":["reinforcement learning"], "must_match":["agent"]})
     assert 'all:(%22reinforcement+learning%22)' in arxiv.url and "all:(agent)" in arxiv.url
+    arxiv_csv = build_feed_from_spec("arxiv", {
+        "name":"Quoted search", "id":"custom-arxiv-id", "keywords":"\"context compression\"；KV   cache",
+        "must_match":"agent, LLM", "categories":"cs.AI；cs.CL", "limit":15,
+    })
+    assert arxiv_csv.id == "custom-arxiv-id"
+    assert 'all:(%22context+compression%22+OR+%22KV+cache%22)' in arxiv_csv.url
+    assert "(cat:cs.AI+OR+cat:cs.CL)" in arxiv_csv.url and "max_results=15" in arxiv_csv.url
+    assert arxiv_csv.tags == ["context compression", "KV cache", "agent", "LLM", "cs.AI", "cs.CL"]
     assert build_feed_from_spec("x", {"target":"@OpenAI"}).url.endswith("/twitter/user/OpenAI")
+    assert build_feed_from_spec("x", {"target":"https://x.com/OpenAI"}).url.endswith("/twitter/user/OpenAI")
     assert build_feed_from_spec("x", {"target":"https://x.com/i/lists/123"}).url.endswith("/twitter/list/123")
     local_blog = build_feed_from_spec("blog", {"url_or_route":"/cursor/blog"})
     assert local_blog.url == "http://localhost:1200/cursor/blog"

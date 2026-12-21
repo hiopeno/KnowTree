@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import tempfile
-from typing import Any, Sequence
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 from knowtree.core.models import SourceKind, SourceRef

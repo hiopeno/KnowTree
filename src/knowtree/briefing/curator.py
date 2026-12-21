@@ -6,11 +6,13 @@ import json
 import os
 from pathlib import Path
 import sys
+from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
-from knowtree import agent_runner as agent
+from knowtree import REPO_ROOT, agent_runner as agent
 from knowtree.briefing.feeds import (
-    BriefingReport, _integer, _object, _strings, _text,
+    DEFAULT_FETCH_TIMEOUT, BriefingReport, _integer, _object, _strings, _text,
+    fetch_briefings, save_curated_briefing, save_raw_briefing,
 )
 from knowtree.core.queries import build_summary_payload
 from knowtree.core.storage import KnowTreeStore
@@ -18,6 +20,21 @@ from knowtree.core.storage import KnowTreeStore
 PERSPECTIVES = ("【设计取舍】", "【踩坑与边界】")
 DEFAULT_CURATION_MODEL = agent.DEFAULT_CODEX_MODEL
 DEFAULT_REASONING_EFFORT = agent.DEFAULT_CODEX_REASONING_EFFORT
+
+
+@dataclass
+class BriefingRunResult:
+    report: BriefingReport
+    raw_report: BriefingReport
+    curation_error: str = ""
+    all_failed: bool = False
+    retained_existing: bool = False
+
+
+class BriefingFetchAllFailedError(ValueError):
+    def __init__(self, report: BriefingReport) -> None:
+        super().__init__("全部目标信源抓取失败，未执行精炼")
+        self.report = report
 
 
 def _module_catalog(store: KnowTreeStore) -> list[dict[str, Any]]:
@@ -113,7 +130,7 @@ def curate_briefing(store: KnowTreeStore, raw_report: BriefingReport, *,
                      model: str | None = None, agent_cmd: str | None = None,
                      reasoning_effort: str = DEFAULT_REASONING_EFFORT,
                      agent_timeout: str = agent.DEFAULT_PRINT_TIMEOUT,
-                     cwd: Path = agent.DEFAULT_REPO_ROOT,
+                     cwd: Path = REPO_ROOT,
                      output_fn: Callable[[str], None] | None = None,
                      runner_fn: Callable[..., tuple[int, str, str]] | None = None) -> BriefingReport:
     """Curate in memory, retry once on agent/validation failure, and never persist."""
@@ -149,3 +166,71 @@ def curate_briefing(store: KnowTreeStore, raw_report: BriefingReport, *,
         except (ValueError, TypeError, KeyError, OSError, TimeoutError) as exc:
             error = str(exc)
     raise ValueError(f"前沿简报精炼失败（已重试 1 次）：{error}")
+
+
+def run_briefing_pipeline(
+    store: KnowTreeStore,
+    *,
+    raw_report: BriefingReport | None = None,
+    feed_id: str | None = None,
+    date: str | None = None,
+    timeout: int = DEFAULT_FETCH_TIMEOUT,
+    include_seen: bool = False,
+    since_hours: int | None = None,
+    raw: bool = False,
+    fallback_raw: bool = False,
+    prompt_only: bool = False,
+    dry_run: bool = False,
+    max_items: int = 8,
+    model: str | None = None,
+    agent_cmd: str | None = None,
+    agent_timeout: str = agent.DEFAULT_PRINT_TIMEOUT,
+    fetch_fn: Callable[..., Any] | None = None,
+    curate_fn: Callable[..., BriefingReport] | None = None,
+    output_fn: Callable[[str], None] | None = None,
+) -> BriefingRunResult:
+    """Run the canonical fetch, failure gate, curation, and persistence flow."""
+    from_live_fetch = raw_report is None
+    if raw_report is None:
+        raw_report = fetch_briefings(
+            store.briefings_dir, feed_id=feed_id, save=not dry_run and raw,
+            include_seen=include_seen, timeout=timeout, date=date, fetch_fn=fetch_fn,
+            max_summary_chars=280 if raw else 1600,
+            since_hours=None if since_hours == 0 else since_hours,
+        )
+    all_failed = bool(raw_report.sources_status) and all(not status.ok for status in raw_report.sources_status)
+    if not raw and all_failed:
+        raise BriefingFetchAllFailedError(raw_report)
+    if prompt_only:
+        return BriefingRunResult(raw_report, raw_report, all_failed=all_failed)
+    if raw:
+        report = raw_report
+        if not dry_run and not from_live_fetch:
+            report = save_raw_briefing(store.briefings_dir, raw_report)
+        return BriefingRunResult(report, raw_report, all_failed=all_failed)
+
+    try:
+        report = (curate_fn or curate_briefing)(
+            store, raw_report, max_items=max_items, model=model, agent_cmd=agent_cmd,
+            agent_timeout=agent_timeout, output_fn=output_fn,
+        )
+    except (ValueError, TypeError, OSError, TimeoutError) as exc:
+        if not fallback_raw:
+            raise
+        if not dry_run:
+            report = save_raw_briefing(store.briefings_dir, raw_report)
+        else:
+            report = raw_report
+        return BriefingRunResult(report, raw_report, curation_error=str(exc),
+                                 all_failed=all_failed)
+
+    retained_existing = False
+    if not dry_run:
+        report = save_curated_briefing(
+            store.briefings_dir, report.to_dict(), date=date,
+            extra_seen_items=raw_report.items,
+            merge_existing=from_live_fetch and not include_seen,
+        )
+        retained_existing = not raw_report.items and bool(report.items)
+    return BriefingRunResult(report, raw_report, all_failed=all_failed,
+                             retained_existing=retained_existing)

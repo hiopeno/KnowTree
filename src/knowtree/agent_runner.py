@@ -17,7 +17,6 @@ from typing import Any, Callable, Mapping, Sequence
 
 from knowtree import REPO_ROOT
 
-DEFAULT_REPO_ROOT = REPO_ROOT
 ENV_KNOWTREE_MODEL = "KNOWTREE_MODEL"
 DEFAULT_MODEL = "gemini-4-neon-high"
 DEFAULT_CODEX_MODEL = "gpt-6.1-sol"
@@ -220,7 +219,7 @@ def run_agent_prompt(prompt: str, *, model: str, data_dir: Path,
                      reasoning_effort: str | None = None,
                      enable_search: bool = False,
                      print_timeout: str = DEFAULT_PRINT_TIMEOUT,
-                     cwd: Path = DEFAULT_REPO_ROOT, task_name: str = "前沿简报",
+                     cwd: Path = REPO_ROOT, task_name: str = "前沿简报",
                      heartbeat_label: str = "正在精炼前沿简报…",
                      output_fn: Callable[[str], None] = default_output,
                      spec_path: Path | None = None,
@@ -291,7 +290,7 @@ def run_agent_prompt(prompt: str, *, model: str, data_dir: Path,
 
 
 def make_agy_runner(*, agy_bin: str, print_timeout: str = DEFAULT_PRINT_TIMEOUT,
-                    cwd: Path = DEFAULT_REPO_ROOT,
+                    cwd: Path = REPO_ROOT,
                     output_fn: Callable[[str], None] = default_output) -> AgentRunner:
     _parse_timeout_seconds(print_timeout)
     def runner(prompt: str, spec_path: Path, course_entry: Mapping[str, Any],
@@ -306,7 +305,7 @@ def make_agy_runner(*, agy_bin: str, print_timeout: str = DEFAULT_PRINT_TIMEOUT,
 
 
 def make_custom_cmd_runner(cmd_template: str, *, print_timeout: str = DEFAULT_PRINT_TIMEOUT,
-                           cwd: Path = DEFAULT_REPO_ROOT,
+                           cwd: Path = REPO_ROOT,
                            output_fn: Callable[[str], None] = default_output) -> AgentRunner:
     _parse_timeout_seconds(print_timeout)
     def runner(prompt: str, spec_path: Path, course_entry: Mapping[str, Any],

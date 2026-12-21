@@ -26,7 +26,7 @@ from knowtree.briefing.feeds import (
     BriefingReport, DEFAULT_FETCH_TIMEOUT, fetch_briefings, init_feeds,
     load_recent_briefings, save_curated_briefing,
 )
-from knowtree.briefing.curator import build_briefing_curation_prompt, curate_briefing
+from knowtree.briefing.curator import build_briefing_curation_prompt, run_briefing_pipeline
 from knowtree.agent_runner import DEFAULT_PRINT_TIMEOUT
 from knowtree.core.review import build_store_review_report
 from knowtree.core.scoring import (
@@ -552,6 +552,7 @@ def _cmd_export_viz(
 def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> dict[str, Any]:
     if args.export_viz and (args.prompt_only or args.dry_run):
         raise ValueError("--export-viz requires a saved curation (no --prompt-only/--dry-run)")
+    provided_report = None
     if args.input:
         try:
             text = sys.stdin.read() if args.input == "-" else Path(args.input).expanduser().read_text(encoding="utf-8")
@@ -562,27 +563,18 @@ def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> 
             data.pop("ok", None)  # CLI fetch envelope, not part of BriefingReport.
             if args.date:
                 data["date"] = args.date
-        raw_report = BriefingReport.from_dict(data)
-    else:
-        raw_report = fetch_briefings(
-            store.briefings_dir, feed_id=args.feed, include_seen=args.include_seen,
-            timeout=args.timeout, date=args.date, max_summary_chars=1600,
-            since_hours=None if args.since_hours == 0 else args.since_hours,
-        )
-        if raw_report.sources_status and all(not s.ok for s in raw_report.sources_status):
-            raise ValueError("全部目标信源抓取失败，未执行精炼")
+        provided_report = BriefingReport.from_dict(data)
+    result = run_briefing_pipeline(
+        store, raw_report=provided_report, feed_id=args.feed, date=args.date,
+        timeout=args.timeout, include_seen=args.include_seen,
+        since_hours=args.since_hours, prompt_only=args.prompt_only, dry_run=args.dry_run,
+        max_items=args.max_items, model=args.model, agent_cmd=args.agent_cmd,
+        agent_timeout=args.agent_timeout,
+    )
     if args.prompt_only:
         return {"ok": True, "prompt": build_briefing_curation_prompt(
-            raw_report, store, max_items=args.max_items)}
-    report = curate_briefing(
-        store, raw_report, max_items=args.max_items, model=args.model,
-        agent_cmd=args.agent_cmd, agent_timeout=args.agent_timeout,
-    )
-    if not args.dry_run:
-        report = save_curated_briefing(store.briefings_dir, report.to_dict(), date=args.date,
-                                       extra_seen_items=raw_report.items,
-                                       merge_existing=not args.input and not args.include_seen)
-    return {"ok": True, **report.to_dict()}
+            result.raw_report, store, max_items=args.max_items)}
+    return {"ok": True, **result.report.to_dict()}
 
 
 def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,

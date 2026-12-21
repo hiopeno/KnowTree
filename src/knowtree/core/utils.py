@@ -23,7 +23,6 @@ from knowtree.core.models import (
     GroupNode,
     KnowledgeNode,
     LeafNode,
-    ModuleNode,
     Signal,
     UpdateStatus,
 )
@@ -89,8 +88,15 @@ def make_unique_id(base: str, used: set[str]) -> str:
 
 def split_csv_tokens(raw: str | Sequence[str]) -> list[str]:
     values = [raw] if isinstance(raw, str) else raw
-    return [part.strip() for value in values
-            for part in value.replace("，", ",").split(",") if part.strip()]
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        for part in re.split(r"[,，;；]", value):
+            token = " ".join(part.strip().split())
+            if token and token not in seen:
+                seen.add(token)
+                result.append(token)
+    return result
 
 
 def normalize_key(text: str) -> str:

@@ -20,8 +20,7 @@ from knowtree import REPO_ROOT
 from knowtree.core.storage import atomic_write_json, atomic_write_text
 from knowtree.core.utils import split_csv_tokens
 
-DEFAULT_REPO_ROOT = REPO_ROOT
-DEFAULT_SKILLS_SOURCE_DIR = DEFAULT_REPO_ROOT / "skill"
+DEFAULT_SKILLS_SOURCE_DIR = REPO_ROOT / "skill"
 
 @dataclass(frozen=True)
 class ClientSpec:
@@ -158,7 +157,7 @@ def find_knowtree_mcp_binary(
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> str | None:
     home = home_dir if home_dir is not None else Path.home()
-    project_binary = DEFAULT_REPO_ROOT / ".venv" / "bin" / "knowtree-mcp"
+    project_binary = REPO_ROOT / ".venv" / "bin" / "knowtree-mcp"
     if project_binary.is_file() and os.access(project_binary, os.X_OK):
         return str(project_binary)
     global_binary = home / ".local" / "bin" / "knowtree-mcp"

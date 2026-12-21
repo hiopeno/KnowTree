@@ -17,14 +17,15 @@ if sys.version_info < (3, 11) and VENV_PYTHON.exists():
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from knowtree import DEFAULT_RSSHUB_DIR  # noqa: E402
 from knowtree.briefing.sources import (
-    DEFAULT_RSSHUB_URL, FeedConfig, build_arxiv_feed, build_feed_from_spec,
-    build_x_feed, has_github_access_token, has_twitter_auth_token, split_terms,
+    DEFAULT_RSSHUB_URL, FeedConfig, build_feed_from_spec,
+    has_github_access_token, has_twitter_auth_token,
 )
 from knowtree.briefing.feeds import init_feeds, save_feeds_config  # noqa: E402
 from knowtree.core.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
+from knowtree.core.utils import split_csv_tokens  # noqa: E402
 
-DEFAULT_RSSHUB_DIR = REPO_ROOT / "RSSHub"
 def _upsert_feed(feeds: list[FeedConfig], new_feed: FeedConfig) -> tuple[list[FeedConfig], str]:
     updated = list(feeds)
     for idx, current in enumerate(updated):
@@ -70,22 +71,16 @@ def _prompt_arxiv_feed(
     output_fn: Callable[[str], None],
 ) -> list[FeedConfig]:
     name = input_fn("订阅名称（例如 arXiv · 强化学习）：").strip()
-    keywords = split_terms(input_fn("主检索关键词（建议英文，逗号分隔，多个词按 OR 匹配）："))
-    must_match = split_terms(input_fn("附加必含词（可选，如 agent,LLM，直接回车跳过）："))
-    categories = split_terms(input_fn("arXiv 分类过滤（可选，如 cs.AI,cs.CL，直接回车跳过）："))
+    keywords = split_csv_tokens(input_fn("主检索关键词（建议英文，逗号分隔，多个词按 OR 匹配）："))
+    must_match = split_csv_tokens(input_fn("附加必含词（可选，如 agent,LLM，直接回车跳过）："))
+    categories = split_csv_tokens(input_fn("arXiv 分类过滤（可选，如 cs.AI,cs.CL，直接回车跳过）："))
     raw_limit = input_fn("每次最多拉取条数（默认 10）：").strip()
     limit = int(raw_limit) if raw_limit else 10
     existing = next((f for f in feeds if f.name == " ".join(name.split())), None)
-    feed = build_arxiv_feed(
-        name,
-        keywords,
-        must_match=must_match,
-        categories=categories,
-        limit=limit,
-        base_url=base_url,
-        feed_id=existing.id if existing else None,
-        existing_ids=[f.id for f in feeds],
-    )
+    spec = {"name": name, "keywords": keywords, "must_match": must_match,
+            "categories": categories, "limit": limit, "id": existing.id if existing else None}
+    feed = build_feed_from_spec("arxiv", spec, rsshub_base_url=base_url,
+                                existing_ids=[f.id for f in feeds])
     updated, verb = _upsert_feed(feeds, feed)
     output_fn(f"已{verb}订阅 [{feed.id}]：{feed.url}")
     return updated
@@ -123,13 +118,14 @@ def _run_interactive(
                 feeds = _prompt_arxiv_feed(feeds, base_url=base_url, input_fn=input_fn, output_fn=output_fn)
                 feeds = save_feeds_config(briefings_dir, feeds)
             elif choice == "2":
-                handles = split_terms(input_fn("输入 X 用户 ID 或 List（支持 `@id`、主页 URL 或 `https://x.com/i/lists/<id>`，多个用逗号分隔）："))
+                handles = split_csv_tokens(input_fn("输入 X 用户 ID 或 List（支持 `@id`、主页 URL 或 `https://x.com/i/lists/<id>`，多个用逗号分隔）："))
                 raw_limit = input_fn("每次最多拉取条数（默认 10）：").strip()
                 limit = int(raw_limit) if raw_limit else 10
                 if not handles:
                     raise ValueError("请至少输入 1 个 X 用户 ID")
                 for raw_handle in handles:
-                    feed = build_x_feed(raw_handle, limit=limit, base_url=base_url)
+                    feed = build_feed_from_spec("x", {"target": raw_handle, "limit": limit},
+                                                rsshub_base_url=base_url, existing_ids=[f.id for f in feeds])
                     feeds, verb = _upsert_feed(feeds, feed)
                     output_fn(f"已{verb}订阅 [{feed.id}]：{feed.url}")
                 feeds = save_feeds_config(briefings_dir, feeds)
@@ -153,7 +149,7 @@ def _run_interactive(
             elif choice == "6":
                 spec = input_fn("GitHub owner/repo[:releases|issues|pulls|discussions]：").strip()
                 state = input_fn("状态 open/closed/all（回车使用默认）：").strip()
-                labels = split_terms(input_fn("标签或讨论分类（逗号分隔，可空）："))
+                labels = split_csv_tokens(input_fn("标签或讨论分类（逗号分隔，可空）："))
                 feed = build_feed_from_spec("github", _parse_github_cli_spec(spec, state=state, labels=labels,
                     category=labels[0] if labels else ""), rsshub_base_url=base_url)
                 feeds, verb = _upsert_feed(feeds, feed)
@@ -279,7 +275,7 @@ def main(
         changed = False
         added_github: list[FeedConfig] = []
         for spec in args.add_github:
-            feed = build_feed_from_spec("github", _parse_github_cli_spec(spec, state=args.github_state, labels=split_terms(args.github_labels),
+            feed = build_feed_from_spec("github", _parse_github_cli_spec(spec, state=args.github_state, labels=split_csv_tokens(args.github_labels),
             category=args.github_category, limit=args.limit),
                                         rsshub_base_url=args.rsshub_url, existing_ids=[f.id for f in feeds])
             feeds, verb = _upsert_feed(feeds, feed)
@@ -289,7 +285,7 @@ def main(
         if has_arxiv_action:
             if not args.add_arxiv_name:
                 raise ValueError("添加 arXiv 订阅时必须指定 `--add-arxiv-name`")
-            keywords = split_terms(args.arxiv_keywords or "")
+            keywords = split_csv_tokens(args.arxiv_keywords or "")
             if not keywords and not args.arxiv_raw_query.strip():
                 raise ValueError("请通过 `--arxiv-keywords` 或 `--arxiv-raw-query` 提供检索条件")
             existing = next(
@@ -300,17 +296,12 @@ def main(
                 ),
                 None,
             )
-            feed = build_arxiv_feed(
-                args.add_arxiv_name,
-                keywords,
-                must_match=split_terms(args.arxiv_and),
-                categories=split_terms(args.arxiv_cats),
-                raw_query=args.arxiv_raw_query,
-                limit=args.limit,
-                base_url=args.rsshub_url,
-                feed_id=args.feed_id or (existing.id if existing else None),
-                existing_ids=[f.id for f in feeds],
-            )
+            spec = {"name": args.add_arxiv_name, "keywords": keywords,
+                    "must_match": split_csv_tokens(args.arxiv_and),
+                    "categories": split_csv_tokens(args.arxiv_cats), "raw_query": args.arxiv_raw_query,
+                    "limit": args.limit, "id": args.feed_id or (existing.id if existing else None)}
+            feed = build_feed_from_spec("arxiv", spec, rsshub_base_url=args.rsshub_url,
+                                        existing_ids=[f.id for f in feeds])
             feeds, verb = _upsert_feed(feeds, feed)
             output_fn(f"已{verb} arXiv 订阅 [{feed.id}]：{feed.url}")
             changed = True
@@ -322,7 +313,7 @@ def main(
             output_fn(f"已{verb} Blog 订阅 [{feed.id}]：{feed.url}")
             changed = True
         for raw in args.add_telegram:
-            for target in split_terms(raw):
+            for target in split_csv_tokens(raw):
                 feed = build_feed_from_spec("telegram", {"target": target, "limit": args.limit},
                                             rsshub_base_url=args.rsshub_url, existing_ids=[f.id for f in feeds])
                 feeds, verb = _upsert_feed(feeds, feed)
@@ -331,8 +322,10 @@ def main(
 
         added_x = False
         for raw_item in args.add_x:
-            for handle in split_terms(raw_item):
-                feed = build_x_feed(handle, limit=args.limit, base_url=args.rsshub_url)
+            for handle in split_csv_tokens(raw_item):
+                feed = build_feed_from_spec("x", {"target": handle, "limit": args.limit},
+                                            rsshub_base_url=args.rsshub_url,
+                                            existing_ids=[f.id for f in feeds])
                 feeds, verb = _upsert_feed(feeds, feed)
                 output_fn(f"已{verb} X 订阅 [{feed.id}]：{feed.url}")
                 changed = True

@@ -7,7 +7,7 @@ from datetime import date
 from typing import Any, Literal, Sequence
 
 from knowtree.core.models import (
-    EBBINGHAUS_COOLDOWN_DAYS, CeilingMode, Course, GroupNode, KnowledgeNode,
+    CeilingMode, Course, GroupNode, KnowledgeNode,
     LeafNode, ModuleNode,
 )
 from knowtree.core.review import build_review_report

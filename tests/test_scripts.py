@@ -1084,7 +1084,7 @@ def test_integration_cleanup_handles_toml_eof_subtables_and_duplicate_rules(tmp_
 
 def test_integration_status_uses_injected_mcp_lookup(tmp_path: Path, monkeypatch: Any) -> None:
     home = tmp_path / "home"
-    monkeypatch.setattr(integrations, "DEFAULT_REPO_ROOT", tmp_path / "repo")
+    monkeypatch.setattr(integrations, "REPO_ROOT", tmp_path / "repo")
     status = integrations.inspect_integration_status(
         home, skills_root=tmp_path / "skills", which_fn=lambda name: "/custom/knowtree-mcp",
     )
@@ -1127,7 +1127,7 @@ def test_mcp_binary_precedence_and_install_can_target_one_client(tmp_path: Path,
     project_binary.parent.mkdir(parents=True)
     project_binary.write_text("#!/bin/sh\n", encoding="utf-8")
     project_binary.chmod(0o755)
-    monkeypatch.setattr(integrations, "DEFAULT_REPO_ROOT", repo)
+    monkeypatch.setattr(integrations, "REPO_ROOT", repo)
     global_binary = home / ".local" / "bin" / "knowtree-mcp"
     global_binary.parent.mkdir(parents=True)
     global_binary.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -1534,13 +1534,11 @@ def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
     (rsshub_dir / ".env").write_text("# TWITTER_AUTH_TOKEN=\n", encoding="utf-8")
     assert not cfg_mod.has_twitter_auth_token(rsshub_dir)
 
-    from knowtree.briefing.sources import build_arxiv_url, normalize_x_handle
-    url = build_arxiv_url(
-        ["context compression", "KV cache"],
-        must_match=["agent", "LLM"],
-        categories=["cs.AI", "cs.CL"],
-        limit=15,
-    )
+    from knowtree.briefing.sources import build_feed_from_spec, normalize_x_handle
+    url = build_feed_from_spec("arxiv", {
+        "name": "Harness research", "keywords": ["context compression", "KV cache"],
+        "must_match": ["agent", "LLM"], "categories": ["cs.AI", "cs.CL"], "limit": 15,
+    }).url
     assert "all:(%22context+compression%22+OR+%22KV+cache%22)+AND+all:(agent+OR+LLM)" in url
     assert "(cat:cs.AI+OR+cat:cs.CL)" in url and "max_results=15" in url
     assert " " not in url
@@ -1659,6 +1657,38 @@ def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -
     with pytest.raises(SystemExit):
         run_mod.main(["--data-dir", str(data_dir), "--curate"])
 
+
+def test_run_briefing_default_open_uses_interactive_http_dashboard(tmp_path: Path) -> None:
+    from knowtree.briefing.feeds import DEFAULT_FEEDS
+    from knowtree.core.models import UserProfile
+    from knowtree.core.templates import build_custom_course
+    run_mod = _load_named_script("run_briefing_http_open", "run_briefing.py")
+    data_dir = tmp_path / "data"
+    store = KnowTreeStore(data_dir)
+    course = build_custom_course(discipline="工程", name="Open test", initial_rating=0,
+                                 modules=[{"id":"m", "name":"Runtime", "concepts":["Loop"]}])
+    store.initialize_cold_start(UserProfile("研究生", "计算机"), [course], today="2026-12-17")
+    from knowtree.briefing.feeds import save_feeds_config
+    save_feeds_config(store.briefings_dir, DEFAULT_FEEDS[:1])
+    opened: list[str] = []
+    ensured: list[tuple[Path, str | None]] = []
+    out: list[str] = []
+    xml = b'<rss><channel><item><guid>x</guid><title>Open path</title></item></channel></rss>'
+
+    def ensure(service_store, *, date, rsshub_dir):
+        assert service_store.data_dir == data_dir
+        ensured.append((rsshub_dir, date))
+        return 9012
+
+    code = run_mod.main(
+        ["--data-dir", str(data_dir), "--raw", "--no-export", "--open", "--no-auto-start",
+         "--date", "2026-12-17", "--json"],
+        output_fn=out.append, fetch_fn=lambda *args, **kwargs: xml,
+        ensure_server_fn=ensure, open_url_fn=lambda url: opened.append(url) or True,
+    )
+    assert code == 0 and json.loads(out[-1])["opened"] is True
+    assert ensured and ensured[0][1] == "2026-12-17"
+    assert opened == ["http://127.0.0.1:9012/"]
 
 def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
     import pytest

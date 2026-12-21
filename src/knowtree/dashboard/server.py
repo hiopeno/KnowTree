@@ -8,22 +8,24 @@ import os
 from pathlib import Path
 import secrets
 import signal
+import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import unquote, urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
 
-from knowtree import REPO_ROOT
-from knowtree.briefing.curator import curate_briefing
+from knowtree import DEFAULT_RSSHUB_DIR, REPO_ROOT
+from knowtree.briefing.curator import run_briefing_pipeline
 from knowtree.briefing.discovery import discover_briefing_feeds
 from knowtree.briefing.sources import (
     DEFAULT_RSSHUB_URL, SUPPORTED_CHANNELS, build_feed_from_spec, has_github_access_token,
     has_twitter_auth_token, probe_feed, validate_probe_url,
 )
 from knowtree.briefing.feeds import (
-    fetch_briefings, init_feeds, load_feeds,
-    save_curated_briefing, save_feeds_config, save_raw_briefing,
+    init_feeds, load_feeds, save_feeds_config,
 )
 from knowtree.core.storage import KnowTreeStore, atomic_write_json
 from knowtree.core.utils import make_unique_id
@@ -98,7 +100,7 @@ class DashboardService:
         self.data_dir = self.store.data_dir
         self.port = port
         self.date_override = date_override
-        self.rsshub_dir = rsshub_dir or (REPO_ROOT / "RSSHub")
+        self.rsshub_dir = rsshub_dir or DEFAULT_RSSHUB_DIR
         self.rsshub_base_url = rsshub_base_url
         self.session_token = session_token or secrets.token_urlsafe(32)
         self.probe_fn = probe_fn
@@ -226,24 +228,12 @@ class DashboardService:
                 targets = [feed for feed in feeds if feed.enabled and (feed_id is None or feed.id == feed_id)]
                 if any(feed.url.startswith(self.rsshub_base_url) for feed in targets):
                     self.ensure_rsshub_fn(self.rsshub_dir)
-            report = fetch_briefings(self.store.briefings_dir, feed_id=feed_id, save=False,
-                                     include_seen=include_seen, max_summary_chars=1600,
-                                     since_hours=None if since_hours == 0 else since_hours)
-            if report.sources_status and all(not status.ok for status in report.sources_status):
-                raise ValueError("全部目标信源抓取失败，未执行精炼")
-            if raw:
-                progress("正在保存原始简报")
-                saved = save_raw_briefing(self.store.briefings_dir, report)
-            else:
-                progress("正在整理简报")
-                curated = (self.refresh_fn or curate_briefing)(self.store, report,
-                    output_fn=lambda text: progress(text))
-                progress("正在保存简报")
-                saved = save_curated_briefing(
-                    self.store.briefings_dir, curated.to_dict(), extra_seen_items=report.items,
-                    merge_existing=not include_seen,
-                )
-            return saved.to_dict()
+            result = run_briefing_pipeline(
+                self.store, feed_id=feed_id, include_seen=include_seen,
+                since_hours=since_hours, raw=raw, curate_fn=self.refresh_fn,
+                output_fn=lambda text: progress(text),
+            )
+            return result.report.to_dict()
         try:
             return self.jobs.create("refresh", worker)
         except RuntimeError as exc:
@@ -374,6 +364,106 @@ def _ensure_rsshub(rsshub_dir: Path) -> None:
                             stderr=subprocess.DEVNULL, check=False, timeout=20)
     if result.returncode:
         raise RuntimeError("无法启动本地 RSSHub，请检查 RSSHub 安装与运行状态")
+
+
+def read_server_state(store: KnowTreeStore) -> dict[str, Any] | None:
+    try:
+        raw = json.loads((store.data_dir / ".dashboard_server.json").read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and type(raw.get("pid")) is int and type(raw.get("port")) is int:
+            return raw
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def check_server_health(port: int, *, timeout: float = 0.5) -> dict[str, Any] | None:
+    opener = build_opener(ProxyHandler({}))
+    request = Request(f"http://127.0.0.1:{port}/healthz", headers={"Host": f"127.0.0.1:{port}"})
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            data = json.loads(response.read().decode("utf-8"))
+            return data if isinstance(data, dict) and data.get("ok") is True else None
+    except (OSError, ValueError):
+        return None
+
+
+def _server_state_matches(state: dict[str, Any] | None,
+                          health: dict[str, Any] | None,
+                          data_dir: Path | None = None) -> bool:
+    return bool(
+        state and health and health.get("ok") is True
+        and health.get("pid") == state.get("pid")
+        and health.get("port") == state.get("port")
+        and Path(str(health.get("data_dir", ""))).resolve()
+        == Path(str(state.get("data_dir", ""))).resolve()
+        and (data_dir is None or Path(str(health.get("data_dir", ""))).resolve() == data_dir.resolve())
+    )
+
+
+def ensure_dashboard_server(
+    store: KnowTreeStore,
+    *,
+    port: int = DEFAULT_PORT,
+    date: str | None = None,
+    rsshub_dir: Path = DEFAULT_RSSHUB_DIR,
+    popen_fn: Callable[..., Any] = subprocess.Popen,
+    health_fn: Callable[[int], dict[str, Any] | None] = check_server_health,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    timeout: float = 10.0,
+) -> int:
+    if not 1 <= port <= 65535:
+        raise ValueError("端口必须为 1..65535。")
+    if not store.is_initialized():
+        raise ValueError("KnowTree 尚未初始化，请先运行 `python3 scripts/init_skills.py`。")
+    state_path = store.data_dir / ".dashboard_server.json"
+    state = read_server_state(store)
+    if state:
+        health = health_fn(state["port"])
+        if _server_state_matches(state, health, store.data_dir):
+            return int(state["port"])
+        state_path.unlink(missing_ok=True)
+
+    log_path = store.data_dir / ".dashboard_server.log"
+    with log_path.open("ab") as log_file:
+        popen_fn(
+            [sys.executable, "-m", "knowtree.dashboard.server", "--data-dir", str(store.data_dir),
+             "--port", str(port), "--rsshub-dir", str(Path(rsshub_dir).expanduser()),
+             *( ["--date", date] if date else [])],
+            cwd=str(REPO_ROOT), stdin=subprocess.DEVNULL, stdout=log_file,
+            stderr=subprocess.STDOUT, start_new_session=True, close_fds=True,
+        )
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = read_server_state(store)
+        if state:
+            health = health_fn(state["port"])
+            if _server_state_matches(state, health, store.data_dir):
+                return int(state["port"])
+        sleep_fn(0.1)
+    raise RuntimeError(f"无法启动看板服务，请检查 {log_path}")
+
+
+def stop_dashboard_server(
+    store: KnowTreeStore,
+    *,
+    health_fn: Callable[[int], dict[str, Any] | None] = check_server_health,
+    kill_fn: Callable[[int, int], None] | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> bool:
+    state = read_server_state(store)
+    if not _server_state_matches(state, health_fn(state["port"]) if state else None, store.data_dir):
+        (store.data_dir / ".dashboard_server.json").unlink(missing_ok=True)
+        return False
+    assert state is not None
+    try:
+        (kill_fn or os.kill)(state["pid"], signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and health_fn(state["port"]):
+        sleep_fn(0.05)
+    (store.data_dir / ".dashboard_server.json").unlink(missing_ok=True)
+    return True
 
 
 def serve(data_dir: Path | str, *, port: int = DEFAULT_PORT, date_override: str | None = None,

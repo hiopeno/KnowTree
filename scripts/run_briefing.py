@@ -21,13 +21,16 @@ for extra_dir in (SRC_DIR, SCRIPTS_DIR):
     if str(extra_dir) not in sys.path:
         sys.path.insert(0, str(extra_dir))
 
-from knowtree.briefing.feeds import (DEFAULT_FETCH_TIMEOUT, FeedConfig, fetch_briefings, init_feeds,
-                               save_curated_briefing, save_raw_briefing)  # noqa: E402
-from knowtree.briefing.curator import curate_briefing  # noqa: E402
+from knowtree import DEFAULT_RSSHUB_DIR  # noqa: E402
+from knowtree.briefing.feeds import DEFAULT_FETCH_TIMEOUT, FeedConfig, init_feeds  # noqa: E402
+from knowtree.briefing.curator import (  # noqa: E402
+    BriefingFetchAllFailedError, run_briefing_pipeline,
+)
 from knowtree.agent_runner import DEFAULT_PRINT_TIMEOUT  # noqa: E402
 from knowtree.core.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
-from knowtree.dashboard.render import export_dashboard, open_in_browser  # noqa: E402
-from rsshub_start import DEFAULT_RSSHUB_DIR, ensure_rsshub_running  # noqa: E402
+from knowtree.dashboard.render import export_dashboard, open_in_browser, open_url_in_browser  # noqa: E402
+from knowtree.dashboard.server import ensure_dashboard_server  # noqa: E402
+from rsshub_start import ensure_rsshub_running  # noqa: E402
 
 DEFAULT_OUTPUT_PATH = REPO_ROOT / "dashboard.html"
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -63,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dry-run", action="store_true", help="仅抓取预览，不写快照/去重索引/看板")
     parser.add_argument("-o", "--output", default=str(DEFAULT_OUTPUT_PATH), help="导出的 dashboard.html 路径")
     parser.add_argument("--no-export", action="store_true", help="跳过导出 dashboard.html")
-    parser.add_argument("--open", action="store_true", help="导出后在默认浏览器打开看板")
+    parser.add_argument("--open", action="store_true", help="默认打开本地交互看板；指定 -o 时打开导出的静态 HTML")
     parser.add_argument("--no-auto-start", action="store_true", help="不自动拉起本地 RSSHub")
     parser.add_argument("--rsshub-dir", default=str(DEFAULT_RSSHUB_DIR), help="RSSHub 目录路径")
     parser.add_argument("--json", action="store_true", help="输出纯 JSON 结果")
@@ -77,8 +80,14 @@ def main(
     fetch_fn: Callable[..., bytes] | None = None,
     ensure_rsshub_fn: Callable[..., int] = ensure_rsshub_running,
     open_fn: Callable[[Path], bool] = open_in_browser,
+    open_url_fn: Callable[[str], bool] = open_url_in_browser,
+    ensure_server_fn: Callable[..., int] = ensure_dashboard_server,
 ) -> int:
-    args = build_parser().parse_args(list(argv) if argv is not None else None)
+    argv_values = list(argv) if argv is not None else sys.argv[1:]
+    explicit_output = any(value in {"-o", "--output"} or value.startswith("--output=")
+                          or (value.startswith("-o") and len(value) > 2)
+                          for value in argv_values)
+    args = build_parser().parse_args(argv_values)
     store = KnowTreeStore(resolve_data_dir(args.data_dir))
     feeds = init_feeds(store.briefings_dir)
 
@@ -100,62 +109,49 @@ def main(
         for port in local_ports:
             ensure_rsshub_fn(rsshub_dir, port=port, daemon=True, output_fn=log_sink)
 
-    use_curation = not args.raw
     try:
-        report = fetch_briefings(
-            store.briefings_dir,
-            feed_id=args.feed,
-            save=not args.dry_run and not use_curation,
-            include_seen=args.include_seen,
-            timeout=args.timeout,
-            date=args.date,
-            fetch_fn=fetch_fn,
-            max_summary_chars=1600 if use_curation else 280,
-            since_hours=None if args.since_hours == 0 else args.since_hours,
+        run_result = run_briefing_pipeline(
+            store, feed_id=args.feed, date=args.date, timeout=args.timeout,
+            include_seen=args.include_seen, since_hours=args.since_hours,
+            raw=args.raw, fallback_raw=args.fallback_raw, dry_run=args.dry_run,
+            max_items=args.max_items, model=args.model, agent_cmd=args.agent_cmd,
+            agent_timeout=args.agent_timeout, fetch_fn=fetch_fn,
+            output_fn=(lambda _line: None) if args.json else output_fn,
         )
-    except (ValueError, TypeError) as exc:
-        output_fn(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False) if args.json else f"拉取失败：{exc}")
+        report = run_result.report
+        curation_error = run_result.curation_error
+        retained_existing = run_result.retained_existing
+        all_failed = run_result.all_failed
+    except BriefingFetchAllFailedError as exc:
+        report = exc.report
+        curation_error = ""
+        retained_existing = False
+        all_failed = True
+        message = str(exc)
+        output_fn(json.dumps({"ok": False, "error": message, **report.to_dict()}, ensure_ascii=False)
+                  if args.json else message)
         return 1
-
-    curation_error = ""
-    retained_existing = False
-    all_failed = bool(report.sources_status) and all(not status.ok for status in report.sources_status)
-    if use_curation:
-        if all_failed:
-            message = "全部目标信源抓取失败，未执行精炼"
-            output_fn(json.dumps({"ok": False, "error": message, **report.to_dict()}, ensure_ascii=False)
-                      if args.json else message)
-            return 1
-        raw_report = report
-        try:
-            report = curate_briefing(
-                store, raw_report, max_items=args.max_items,
-                model=args.model, agent_cmd=args.agent_cmd, agent_timeout=args.agent_timeout,
-                output_fn=(lambda _line: None) if args.json else output_fn,
-            )
-        except (ValueError, TypeError, OSError, TimeoutError) as exc:
-            curation_error = str(exc)
-            if not args.fallback_raw:
-                output_fn(json.dumps({"ok": False, "error": curation_error}, ensure_ascii=False)
-                          if args.json else f"精炼失败：{curation_error}")
-                return 1
-            report = raw_report
-        if not args.dry_run:
-            if curation_error:
-                report = save_raw_briefing(store.briefings_dir, report)
-            else:
-                report = save_curated_briefing(
-                    store.briefings_dir, report.to_dict(), date=args.date,
-                    extra_seen_items=raw_report.items, merge_existing=not args.include_seen,
-                )
-            retained_existing = not raw_report.items and bool(report.items)
+    except (ValueError, TypeError, OSError, TimeoutError) as exc:
+        message = str(exc)
+        output_fn(json.dumps({"ok": False, "error": message}, ensure_ascii=False)
+                  if args.json else f"拉取或精炼失败：{message}")
+        return 1
 
     exported_path: Path | None = None
     opened: bool | None = None
-    if not args.dry_run and not args.no_export:
-        target_html = Path(args.output).expanduser()
-        exported_path, _ = export_dashboard(store, target_html, today=args.date)
-        if args.open:
+    use_http_dashboard = args.open and not explicit_output and store.is_initialized()
+    if not args.dry_run:
+        if not args.no_export:
+            target_html = Path(args.output).expanduser()
+            exported_path, _ = export_dashboard(store, target_html, today=args.date)
+        if use_http_dashboard:
+            try:
+                port = ensure_server_fn(store, date=args.date, rsshub_dir=Path(args.rsshub_dir).expanduser())
+            except (OSError, RuntimeError, ValueError) as exc:
+                output_fn(f"无法启动本地看板服务：{exc}")
+                return 1
+            opened = bool(open_url_fn(f"http://127.0.0.1:{port}/"))
+        elif args.open and exported_path is not None:
             opened = bool(open_fn(exported_path))
 
     payload: dict[str, Any] = {

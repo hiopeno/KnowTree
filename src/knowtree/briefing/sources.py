@@ -14,19 +14,13 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from knowtree.briefing.feeds import (
     FeedConfig, _diagnose_error, parse_feed, sanitize_http_url,
 )
-from knowtree.core.utils import make_unique_id, slugify_id
+from knowtree.core.utils import make_unique_id, slugify_id, split_csv_tokens
 
 DEFAULT_RSSHUB_URL = "http://localhost:1200"
 SUPPORTED_CHANNELS = ("github", "arxiv", "x", "blog", "telegram")
 _X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
 _ARXIV_PREFIX_RE = re.compile(r"^(?:all|ti|au|abs|co|jr|cat|rn|id):", re.I)
 _ENV_FILE_NAME = ".env"
-
-
-def split_terms(raw: str) -> list[str]:
-    normalized = raw.replace("，", ",").replace("；", ",").replace(";", ",")
-    return list(dict.fromkeys(" ".join(part.strip().split()) for part in normalized.split(",")
-                               if " ".join(part.strip().split())))
 
 
 def normalize_github_repo(raw: str) -> tuple[str, str]:
@@ -90,18 +84,27 @@ def _arxiv_query(spec: Mapping[str, Any]) -> str:
     raw = str(spec.get("raw_query", "")).strip()
     if raw:
         return " ".join(raw.split()).replace('"', "%22").replace(" ", "+")
-    keywords = spec.get("keywords", [])
-    must = spec.get("must_match", [])
-    cats = spec.get("categories", [])
-    if not isinstance(keywords, list) or not keywords:
+
+    def terms(key: str) -> list[str]:
+        value = spec.get(key, [])
+        if isinstance(value, str):
+            return split_csv_tokens(value)
+        if isinstance(value, list) and all(isinstance(part, str) for part in value):
+            return split_csv_tokens(value)
+        raise TypeError(f"arXiv {key} 必须为字符串或字符串数组")
+
+    keywords = terms("keywords")
+    must = terms("must_match")
+    cats = terms("categories")
+    if not keywords:
         raise ValueError("arXiv 至少需要一个关键词或 raw_query")
-    if len(keywords) == 1 and _ARXIV_PREFIX_RE.match(str(keywords[0])) and not must and not cats:
-        return str(keywords[0]).replace('"', "%22").replace(" ", "+")
-    clauses = [f"all:({'+OR+'.join(_arxiv_term(str(term)) for term in keywords)})"]
+    if len(keywords) == 1 and _ARXIV_PREFIX_RE.match(keywords[0]) and not must and not cats:
+        return keywords[0].replace('"', "%22").replace(" ", "+")
+    clauses = [f"all:({'+OR+'.join(_arxiv_term(term) for term in keywords)})"]
     if must:
-        clauses.append(f"all:({'+OR+'.join(_arxiv_term(str(term)) for term in must)})")
+        clauses.append(f"all:({'+OR+'.join(_arxiv_term(term) for term in must)})")
     if cats:
-        clauses.append("(" + "+OR+".join("cat:" + quote_plus(str(c)) for c in cats) + ")")
+        clauses.append("(" + "+OR+".join("cat:" + quote_plus(c) for c in cats) + ")")
     return "+AND+".join(clauses)
 
 
@@ -145,7 +148,7 @@ def build_feed_from_spec(channel: str, spec: Mapping[str, Any], *,
                 url += "/" + quote(str(spec["category"]).strip(), safe="")
             elif kind != "discussions" and spec.get("labels"):
                 labels = spec["labels"]
-                labels = split_terms(labels) if isinstance(labels, str) else labels
+                labels = split_csv_tokens(labels) if isinstance(labels, str) else labels
                 if not isinstance(labels, list) or any(not isinstance(v, str) or not v.strip() for v in labels):
                     raise ValueError("labels 必须为非空字符串数组")
                 if labels:
@@ -160,7 +163,18 @@ def build_feed_from_spec(channel: str, spec: Mapping[str, Any], *,
             raise ValueError("arXiv 显示名称不能为空")
         url = f"{base}/arxiv/search_query={_arxiv_query(spec)}&sortBy=submittedDate&sortOrder=descending&max_results={limit}"
         feed_id = spec.get("id") or slugify_id(name, prefix="arxiv")
-        tags = tags or [str(v) for v in spec.get("keywords", []) if str(v).strip()]
+        if not isinstance(feed_id, str) or not feed_id.strip():
+            raise ValueError("arXiv feed id 必须为非空字符串")
+        raw_terms = []
+        for key in ("keywords", "must_match", "categories"):
+            values = spec.get(key, [])
+            if isinstance(values, str):
+                raw_terms.extend(split_csv_tokens(values))
+            elif isinstance(values, list) and all(isinstance(value, str) for value in values):
+                raw_terms.extend(split_csv_tokens(values))
+            elif values:
+                raise TypeError(f"arXiv {key} 必须为字符串或字符串数组")
+        tags = tags or list(dict.fromkeys(term.strip('"').strip("'") for term in raw_terms))
     elif channel == "x":
         target = str(spec.get("target", ""))
         list_id = extract_x_list_id(target)
@@ -174,7 +188,7 @@ def build_feed_from_spec(channel: str, spec: Mapping[str, Any], *,
             default_name = f"X · @{handle}"
             feed_id = f"x-{handle.lower()}"
         name = name or default_name
-        tags = tags or ["X", target.strip().lstrip("@")]
+        tags = tags or ["X", list_id if list_id else handle]
     elif channel == "blog":
         target = str(spec.get("url_or_route", "")).strip()
         if target.startswith("/"):
@@ -374,41 +388,3 @@ def probe_feed(feed: FeedConfig, *, rsshub_base_url: str = DEFAULT_RSSHUB_URL,
             needs_token = "TWITTER_AUTH_TOKEN"
         return {"ok": False, "resolved_url": resolved, "item_count": 0, "sample_titles": [],
                 "latest_published_at": "", "error": _diagnose_error(text, feed), "needs_token": needs_token}
-
-
-def build_arxiv_url(keywords: Sequence[str], *, must_match: Sequence[str] = (),
-                    categories: Sequence[str] = (), raw_query: str = "", limit: int = 10,
-                    base_url: str = DEFAULT_RSSHUB_URL) -> str:
-    spec: dict[str, Any] = {"keywords": list(keywords), "must_match": list(must_match),
-                            "categories": list(categories), "raw_query": raw_query}
-    value = _arxiv_query(spec)
-    if type(limit) is not int or limit < 1:
-        raise ValueError("limit 必须为 >= 1 的整数")
-    base = sanitize_http_url(base_url).rstrip("/")
-    if not base:
-        raise ValueError("RSSHub 地址无效")
-    return f"{base}/arxiv/search_query={value}&sortBy=submittedDate&sortOrder=descending&max_results={limit}"
-
-
-def build_arxiv_feed(name: str, keywords: Sequence[str], *, must_match: Sequence[str] = (),
-                     categories: Sequence[str] = (), raw_query: str = "", limit: int = 10,
-                     base_url: str = DEFAULT_RSSHUB_URL, feed_id: str | None = None,
-                     existing_ids: Sequence[str] = ()) -> FeedConfig:
-    clean_name = " ".join(name.strip().split())
-    if not clean_name:
-        raise ValueError("arXiv 订阅名称不能为空")
-    resolved_id = feed_id or make_unique_id(slugify_id(clean_name, prefix="arxiv"), set(existing_ids))
-    tags = list(dict.fromkeys(str(v).strip().strip('"').strip("'") for v in [*keywords, *must_match, *categories] if str(v).strip()))
-    return FeedConfig(resolved_id, clean_name, "arxiv", build_arxiv_url(
-        keywords, must_match=must_match, categories=categories, raw_query=raw_query,
-        limit=limit, base_url=base_url), limit=limit, tags=tags)
-
-
-def build_x_feed(handle: str, *, limit: int = 10, base_url: str = DEFAULT_RSSHUB_URL) -> FeedConfig:
-    list_id = extract_x_list_id(handle)
-    if list_id:
-        return build_feed_from_spec("x", {"target": "list:" + list_id, "limit": limit}, rsshub_base_url=base_url)
-    clean = normalize_x_handle(handle)
-    base = sanitize_http_url(base_url).rstrip("/")
-    return FeedConfig(f"x-{clean.lower()}", f"X · @{clean}", "x", f"{base}/twitter/user/{clean}",
-                      limit=limit, tags=["X", clean])

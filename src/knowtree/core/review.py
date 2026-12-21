@@ -12,7 +12,6 @@ from typing import Any, Sequence
 
 from knowtree.core.models import (
     Course,
-    LeafNode,
     EBBINGHAUS_COOLDOWN_DAYS,
     MAX_MASTERY,
 )
