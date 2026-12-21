@@ -50,3 +50,20 @@ def test_package_top_level_contains_only_public_entries_and_subpackages() -> Non
     actual = {path.name for path in PACKAGE.iterdir()}
     assert actual <= expected
     assert {"__init__.py", "cli.py", "mcp_server.py", "agent_runner.py", "core", "briefing", "dashboard", "setup"} <= actual
+
+
+def test_package_never_references_scripts_directory() -> None:
+    for path in PACKAGE.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        docstring_nodes: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                body = getattr(node, "body", [])
+                if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+                        and isinstance(body[0].value.value, str):
+                    docstring_nodes.add(id(body[0].value))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstring_nodes:
+                assert "scripts/" not in node.value and node.value != "scripts", (
+                    f"{path.relative_to(PACKAGE)} references scripts/ in a code string"
+                )

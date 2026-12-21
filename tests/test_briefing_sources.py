@@ -6,9 +6,9 @@ import socket
 import pytest
 
 from knowtree.briefing.sources import (
-    SUPPORTED_CHANNELS, build_feed_from_spec, discover_rss_url_from_html,
+    SUPPORTED_CHANNELS, build_feed_from_spec, discover_rss_url_from_html, extract_x_list_id,
     has_github_access_token, has_twitter_auth_token, list_rsshub_namespaces,
-    probe_feed, validate_probe_url,
+    normalize_github_repo, normalize_x_handle, probe_feed, validate_probe_url,
 )
 from knowtree.core.utils import split_csv_tokens
 
@@ -56,6 +56,21 @@ def test_five_channel_spec_construction_and_validation():
     with pytest.raises(ValueError): build_feed_from_spec("github", {"repo":"https://evil.test/x/y"})
     with pytest.raises(ValueError): build_feed_from_spec("x", {"target":"https://evil.test/a"})
     with pytest.raises(ValueError): build_feed_from_spec("blog", {"url_or_route":"http://public.example/rss"})
+    assert normalize_github_repo("https://github.com/OpenHands/software-agent-sdk.git") == (
+        "OpenHands", "software-agent-sdk",
+    )
+    for invalid in ("OpenHands", "OpenHands/sdk/issues", "a/..", "-a/repo", "a--b/repo",
+                    "https://evil.org/OpenHands/sdk", "https://github.com/a/b?x=1"):
+        with pytest.raises(ValueError):
+            normalize_github_repo(invalid)
+    assert normalize_x_handle("https://x.com/karpathy/status/123") == "karpathy"
+    assert normalize_x_handle("@OpenAI") == "OpenAI"
+    with pytest.raises(ValueError):
+        normalize_x_handle("bad handle!")
+    assert extract_x_list_id("list:12345") == "12345"
+    assert extract_x_list_id("https://x.com/i/lists/12345") == "12345"
+    with pytest.raises(ValueError):
+        extract_x_list_id("https://x.com/i/lists/not-a-number")
 
 
 def test_ssrf_rejects_non_https_credentials_and_nonpublic_addresses():
@@ -107,6 +122,18 @@ def test_rsshub_namespaces_and_token_booleans_without_secret_exposure(tmp_path: 
     env.write_text("GITHUB_ACCESS_TOKEN=secret-github\nTWITTER_AUTH_TOKEN='secret-twitter'\n", encoding="utf-8")
     assert has_github_access_token(rsshub) and has_twitter_auth_token(rsshub)
     assert "secret" not in repr((has_github_access_token(rsshub), has_twitter_auth_token(rsshub)))
+
+
+def test_token_detection_ignores_comments_empty_values_and_similar_names(tmp_path: Path) -> None:
+    rsshub = tmp_path / "RSSHub"
+    rsshub.mkdir()
+    env = rsshub / ".env"
+    for text in ("# TWITTER_AUTH_TOKEN=commented\n", "TWITTER_AUTH_TOKEN=\n",
+                 "TWITTER_AUTH_TOKEN= # comment\n", "GITHUB_ACCESS_TOKEN=secret\n"):
+        env.write_text(text, encoding="utf-8")
+        assert not has_twitter_auth_token(rsshub)
+    env.write_text("OTHER_GITHUB_ACCESS_TOKEN=wrong\n", encoding="utf-8")
+    assert not has_github_access_token(rsshub)
 
 
 def test_external_probe_keeps_default_proxy_but_loopback_disables_it(monkeypatch):

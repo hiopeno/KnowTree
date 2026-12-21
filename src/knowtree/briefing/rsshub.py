@@ -1,29 +1,19 @@
-#!/usr/bin/env python3
-"""启动与管理本地独立的 RSSHub 服务（自动隔离 Node 26 与绕过系统代理检查）。"""
+"""Manage a local RSSHub service without importing scripts."""
 
 from __future__ import annotations
 
-import argparse
 import os
 from pathlib import Path
 import shutil
 import signal
 import subprocess
-import sys
 import time
-from typing import Callable, Sequence
+from typing import Any, Callable
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = REPO_ROOT / "src"
-VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
-if sys.version_info < (3, 11) and VENV_PYTHON.exists():
-    os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), *sys.argv])
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+from knowtree import DEFAULT_RSSHUB_DIR
 
-DEFAULT_RSSHUB_DIR = REPO_ROOT / "RSSHub"
 DEFAULT_PORT = 1200
 MIN_NODE_MAJOR = 26
 PID_FILENAME = ".rsshub.pid"
@@ -135,29 +125,41 @@ def _is_pid_running(pid: int) -> bool:
         return False
 
 
-def stop_rsshub(rsshub_dir: Path, *, output_fn: Callable[[str], None] = print) -> int:
-    """停止由本脚本 `--daemon` 启动的后台 RSSHub 进程。"""
+def stop_rsshub(rsshub_dir: Path, *, output_fn: Callable[[str], None] | None = None) -> bool:
+    """Stop only an RSSHub process recorded in this directory's managed PID file."""
     rsshub_path = Path(rsshub_dir).expanduser()
     pid_path = rsshub_path / PID_FILENAME
     pid = _read_pid(pid_path)
     if pid is None:
-        output_fn("未找到后台 RSSHub PID 文件（可能未通过 `--daemon` 启动或已停止）。")
-        return 0
+        if pid_path.exists():
+            pid_path.unlink(missing_ok=True)
+        return False
     if not _is_pid_running(pid):
         pid_path.unlink(missing_ok=True)
-        output_fn(f"后台 RSSHub 进程已退出，已清理过期 PID 文件 ({pid})。")
-        return 0
+        if output_fn:
+            output_fn(f"后台 RSSHub 进程已退出，已清理过期 PID 文件 ({pid})。")
+        return False
     try:
         os.kill(pid, signal.SIGTERM)
     except OSError as exc:
-        output_fn(f"停止 RSSHub 进程失败 (PID {pid})：{exc}")
-        return 1
+        if output_fn:
+            output_fn(f"停止 RSSHub 进程失败 (PID {pid})：{exc}")
+        return False
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline and _is_pid_running(pid):
         time.sleep(0.1)
     pid_path.unlink(missing_ok=True)
-    output_fn(f"已停止后台 RSSHub 进程 (PID {pid})。")
-    return 0
+    if output_fn:
+        output_fn(f"已停止后台 RSSHub 进程 (PID {pid})。")
+    return True
+
+
+def get_rsshub_status(rsshub_dir: Path, override_port: int | None = None) -> dict[str, Any]:
+    port = read_rsshub_port(rsshub_dir, override_port)
+    pid = _read_pid(Path(rsshub_dir).expanduser() / PID_FILENAME)
+    managed = pid is not None and _is_pid_running(pid)
+    return {"running": is_rsshub_healthy(port), "port": port,
+            "pid": pid, "managed": managed}
 
 
 def ensure_rsshub_running(
@@ -165,11 +167,10 @@ def ensure_rsshub_running(
     *,
     port: int | None = None,
     node_bin: str | None = None,
-    daemon: bool = False,
     wait_seconds: int = 15,
     output_fn: Callable[[str], None] = print,
 ) -> int:
-    """确保本地 RSSHub 可用；若已在运行直接幂等返回，否则按前台或后台方式启动。"""
+    """Ensure RSSHub is available, starting a managed background process if needed."""
     rsshub_path = Path(rsshub_dir).expanduser()
     resolved_port = read_rsshub_port(rsshub_path, port)
     if is_rsshub_healthy(resolved_port):
@@ -199,15 +200,6 @@ def ensure_rsshub_running(
         env["PORT"] = str(resolved_port)
 
     cmd = [str(tsx_path), "lib/index.ts"]
-    if not daemon:
-        output_fn(f"正在前台启动 RSSHub（http://localhost:{resolved_port}，Node: {node_path}），按 Ctrl+C 退出...")
-        try:
-            proc = subprocess.run(cmd, cwd=str(rsshub_path), env=env, check=False)
-            return int(proc.returncode)
-        except KeyboardInterrupt:
-            output_fn("RSSHub 已停止。")
-            return 0
-
     log_path = rsshub_path / LOG_REL_PATH
     log_path.parent.mkdir(parents=True, exist_ok=True)
     pid_path = rsshub_path / PID_FILENAME
@@ -240,50 +232,3 @@ def ensure_rsshub_running(
     output_fn(f"RSSHub 启动超时（{wait_seconds}s 内未响应 /healthz），请查看日志：{log_path}")
     return 1
 
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="rsshub_start.py", description="启动或检查本地 RSSHub 服务")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("-d", "--daemon", action="store_true", help="后台常驻启动并等待 /healthz 就绪")
-    mode.add_argument("--status", action="store_true", help="仅检查本地 RSSHub 运行状态")
-    mode.add_argument("--stop", action="store_true", help="停止由 --daemon 启动的后台进程")
-    parser.add_argument("--rsshub-dir", default=str(DEFAULT_RSSHUB_DIR), help="RSSHub 目录路径")
-    parser.add_argument("--port", type=int, default=None, help="覆盖端口（默认读 RSSHub/.env 或 1200）")
-    parser.add_argument("--node-bin", default=None, help="显式指定 Node >= 26 可执行文件路径")
-    parser.add_argument("--wait", type=int, default=15, help="后台启动健康检查等待秒数（默认 15）")
-    return parser
-
-
-def main(argv: Sequence[str] | None = None, *, output_fn: Callable[[str], None] = print) -> int:
-    args = build_parser().parse_args(list(argv) if argv is not None else None)
-    rsshub_dir = Path(args.rsshub_dir).expanduser()
-    try:
-        resolved_port = read_rsshub_port(rsshub_dir, args.port)
-    except ValueError as exc:
-        output_fn(f"参数错误：{exc}")
-        return 1
-
-    if args.status:
-        if is_rsshub_healthy(resolved_port):
-            pid = _read_pid(rsshub_dir / PID_FILENAME)
-            pid_hint = f" (PID {pid})" if pid and _is_pid_running(pid) else ""
-            output_fn(f"RSSHub 运行中：http://localhost:{resolved_port}{pid_hint}")
-            return 0
-        output_fn(f"RSSHub 未运行：http://localhost:{resolved_port}")
-        return 1
-
-    if args.stop:
-        return stop_rsshub(rsshub_dir, output_fn=output_fn)
-
-    return ensure_rsshub_running(
-        rsshub_dir,
-        port=args.port,
-        node_bin=args.node_bin,
-        daemon=args.daemon,
-        wait_seconds=args.wait,
-        output_fn=output_fn,
-    )
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

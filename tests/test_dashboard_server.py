@@ -81,7 +81,7 @@ def test_host_origin_token_security_body_limit_and_no_token_on_disk(http_service
     service.write_state()
     state = service.state_path.read_text()
     assert "secret-session-token" not in state and "session_token" not in state
-    assert set(json.loads(state)) == {"pid", "port", "data_dir"}
+    assert set(json.loads(state)) == {"pid", "port", "data_dir", "rsshub_dir"}
     assert json.loads(state)["port"] == service.port
     url = f"http://127.0.0.1:{service.port}/api/feeds"
     req = Request(url, data=b"x" * (ds.MAX_BODY_BYTES + 1), headers={"Host": f"127.0.0.1:{service.port}",
@@ -171,3 +171,45 @@ def test_discovery_job_and_refresh_conflict_and_completion(http_service, monkeyp
     status, raw_job = request(service, "/api/briefings/refresh", method="POST", payload={"raw":True})
     raw_result = wait_job(service, raw_job["job_id"])
     assert raw_result["status"] == "succeeded" and raw_result["result"]["mode"] == "raw"
+
+
+def test_serve_stops_managed_rsshub_on_graceful_shutdown(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "rsshub"
+    stopped: list[Path] = []
+
+    class Server:
+        server_port = 8777
+        def __init__(self, address, handler): pass
+        def serve_forever(self): pass
+        def server_close(self): pass
+
+    monkeypatch.setattr(ds, "ThreadingHTTPServer", Server)
+    ready = []
+    ds.serve(tmp_path / "data", port=0, rsshub_dir=root,
+             ready_fn=ready.append, stop_rsshub_fn=lambda path: stopped.append(path) or True)
+    assert ready == [8777]
+    assert stopped == [root]
+    assert not (tmp_path / "data" / ".dashboard_server.json").exists()
+
+
+def test_stop_dashboard_server_cleans_recorded_or_explicit_managed_rsshub_only(tmp_path: Path) -> None:
+    store = KnowTreeStore(tmp_path / "data")
+    recorded_dir = tmp_path / "recorded-rsshub"
+    store.data_dir.mkdir(parents=True, exist_ok=True)
+    state_path = store.data_dir / ".dashboard_server.json"
+    state_path.write_text(json.dumps({"pid":1234, "port":8765,
+        "data_dir":str(store.data_dir.resolve()), "rsshub_dir":str(recorded_dir)}), encoding="utf-8")
+    called = []
+    stopped = ds.stop_dashboard_server(
+        store, health_fn=lambda _port: None,
+        stop_rsshub_fn=lambda path: called.append(path) or True,
+    )
+    assert stopped is True and called == [recorded_dir]
+
+    state_path.unlink(missing_ok=True)
+    called.clear()
+    assert ds.stop_dashboard_server(
+        store, health_fn=lambda _port: None,
+        stop_rsshub_fn=lambda path: called.append(path) or True,
+    ) is False
+    assert called == []

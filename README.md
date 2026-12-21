@@ -108,9 +108,12 @@ knowtree import-course --spec data/specs/cs336_llm_scratch.json   # 校验并导
 knowtree review                                                        # 生成 Markdown 遗忘曲线到期解锁清单
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板
-python3 scripts/open_dashboard.py                                      # 一键重新生成并自动在浏览器打开可视化知识树看板
+python3 scripts/open_dashboard.py                                      # 启动本地交互看板，按需自动拉起 RSSHub，并随看板停止托管 RSSHub
+python3 scripts/open_dashboard.py --status                             # 查看本地看板与 RSSHub 状态
+python3 scripts/open_dashboard.py --stop                               # 停止看板并清理其托管 RSSHub
 python3 scripts/clean_local_data.py                                    # 交互式选择：仅清理交互痕迹（保留初始化知识图）或清理全部本地数据
 python3 scripts/clean_local_data.py --mode interactions --dry-run      # 预览仅清理用户与 Agent 交互痕迹（保留配置、curriculum 与初始图）
+python3 scripts/clean_local_data.py --mode briefings --dry-run        # 预览清理简报历史快照与 seen.json，保留 feeds.json 和知识树
 python3 scripts/clean_local_data.py --mode all --dry-run               # 预览清理全部本地数据（课程、curriculum、知识树与看板）
 python3 scripts/remove_skills.py --dry-run                             # 预览/移除各 Agent 客户端中已挂载的 KnowTree Skills
 python3 scripts/init_skills.py --skip-data --install-sticky-rule # 初始化默认注册 MCP；加 --skip-mcp 可跳过

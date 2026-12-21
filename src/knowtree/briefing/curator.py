@@ -26,7 +26,6 @@ DEFAULT_REASONING_EFFORT = agent.DEFAULT_CODEX_REASONING_EFFORT
 class BriefingRunResult:
     report: BriefingReport
     raw_report: BriefingReport
-    curation_error: str = ""
     all_failed: bool = False
     retained_existing: bool = False
 
@@ -178,7 +177,6 @@ def run_briefing_pipeline(
     include_seen: bool = False,
     since_hours: int | None = None,
     raw: bool = False,
-    fallback_raw: bool = False,
     prompt_only: bool = False,
     dry_run: bool = False,
     max_items: int = 8,
@@ -209,20 +207,10 @@ def run_briefing_pipeline(
             report = save_raw_briefing(store.briefings_dir, raw_report)
         return BriefingRunResult(report, raw_report, all_failed=all_failed)
 
-    try:
-        report = (curate_fn or curate_briefing)(
-            store, raw_report, max_items=max_items, model=model, agent_cmd=agent_cmd,
-            agent_timeout=agent_timeout, output_fn=output_fn,
-        )
-    except (ValueError, TypeError, OSError, TimeoutError) as exc:
-        if not fallback_raw:
-            raise
-        if not dry_run:
-            report = save_raw_briefing(store.briefings_dir, raw_report)
-        else:
-            report = raw_report
-        return BriefingRunResult(report, raw_report, curation_error=str(exc),
-                                 all_failed=all_failed)
+    report = (curate_fn or curate_briefing)(
+        store, raw_report, max_items=max_items, model=model, agent_cmd=agent_cmd,
+        agent_timeout=agent_timeout, output_fn=output_fn,
+    )
 
     retained_existing = False
     if not dry_run:

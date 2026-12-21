@@ -20,6 +20,9 @@ from urllib.request import ProxyHandler, Request, build_opener
 from knowtree import DEFAULT_RSSHUB_DIR, REPO_ROOT
 from knowtree.briefing.curator import run_briefing_pipeline
 from knowtree.briefing.discovery import discover_briefing_feeds
+from knowtree.briefing.rsshub import (
+    ensure_rsshub_running, get_rsshub_status, stop_rsshub,
+)
 from knowtree.briefing.sources import (
     DEFAULT_RSSHUB_URL, SUPPORTED_CHANNELS, build_feed_from_spec, has_github_access_token,
     has_twitter_auth_token, probe_feed, validate_probe_url,
@@ -27,9 +30,11 @@ from knowtree.briefing.sources import (
 from knowtree.briefing.feeds import (
     init_feeds, load_feeds, save_feeds_config,
 )
-from knowtree.core.storage import KnowTreeStore, atomic_write_json
+from knowtree.core.storage import KnowTreeStore, atomic_write_json, resolve_data_dir
 from knowtree.core.utils import make_unique_id
-from knowtree.dashboard.render import build_dashboard_data, render_dashboard_html
+from knowtree.dashboard.render import (
+    build_dashboard_data, open_url_in_browser, render_dashboard_html,
+)
 
 MAX_BODY_BYTES = 256 * 1024
 DEFAULT_PORT = 8765
@@ -116,7 +121,8 @@ class DashboardService:
 
     def write_state(self) -> None:
         atomic_write_json(self.state_path, {"pid": os.getpid(), "port": self.port,
-                                            "data_dir": str(self.data_dir.resolve())})
+                                            "data_dir": str(self.data_dir.resolve()),
+                                            "rsshub_dir": str(self.rsshub_dir.resolve())})
 
     def feeds_payload(self) -> dict[str, Any]:
         with self.feeds_lock:
@@ -357,12 +363,8 @@ def make_handler(service: DashboardService):
 
 def _ensure_rsshub(rsshub_dir: Path) -> None:
     """Start RSSHub through its existing manager only when callers need local routes."""
-    script = REPO_ROOT / "scripts" / "rsshub_start.py"
-    import subprocess
-    result = subprocess.run([sys.executable, str(script), "--rsshub-dir", str(rsshub_dir), "--daemon"],
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, check=False, timeout=20)
-    if result.returncode:
+    result = ensure_rsshub_running(rsshub_dir, output_fn=lambda _line: None)
+    if result != 0:
         raise RuntimeError("无法启动本地 RSSHub，请检查 RSSHub 安装与运行状态")
 
 
@@ -414,7 +416,7 @@ def ensure_dashboard_server(
     if not 1 <= port <= 65535:
         raise ValueError("端口必须为 1..65535。")
     if not store.is_initialized():
-        raise ValueError("KnowTree 尚未初始化，请先运行 `python3 scripts/init_skills.py`。")
+        raise ValueError("KnowTree 尚未初始化，请先运行项目初始化向导。")
     state_path = store.data_dir / ".dashboard_server.json"
     state = read_server_state(store)
     if state:
@@ -443,32 +445,143 @@ def ensure_dashboard_server(
     raise RuntimeError(f"无法启动看板服务，请检查 {log_path}")
 
 
-def stop_dashboard_server(
+def _stop_dashboard_and_rsshub(
     store: KnowTreeStore,
     *,
+    rsshub_dir: Path | None = None,
     health_fn: Callable[[int], dict[str, Any] | None] = check_server_health,
     kill_fn: Callable[[int, int], None] | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
-) -> bool:
+    stop_rsshub_fn: Callable[[Path], bool] = stop_rsshub,
+) -> tuple[bool, bool]:
     state = read_server_state(store)
-    if not _server_state_matches(state, health_fn(state["port"]) if state else None, store.data_dir):
+    target_rsshub = rsshub_dir or (
+        Path(state["rsshub_dir"]) if state and isinstance(state.get("rsshub_dir"), str) else None
+    )
+    dashboard_stopped = False
+    if _server_state_matches(state, health_fn(state["port"]) if state else None, store.data_dir):
+        assert state is not None
+        try:
+            (kill_fn or os.kill)(state["pid"], signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and health_fn(state["port"]):
+            sleep_fn(0.05)
         (store.data_dir / ".dashboard_server.json").unlink(missing_ok=True)
-        return False
-    assert state is not None
+        dashboard_stopped = True
+    else:
+        (store.data_dir / ".dashboard_server.json").unlink(missing_ok=True)
+    rsshub_stopped = False
+    if target_rsshub is not None:
+        try:
+            rsshub_stopped = bool(stop_rsshub_fn(target_rsshub))
+        except (OSError, ValueError):
+            rsshub_stopped = False
+    return dashboard_stopped, rsshub_stopped
+
+
+def stop_dashboard_server(
+    store: KnowTreeStore,
+    *,
+    rsshub_dir: Path | None = None,
+    health_fn: Callable[[int], dict[str, Any] | None] = check_server_health,
+    kill_fn: Callable[[int, int], None] | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    stop_rsshub_fn: Callable[[Path], bool] = stop_rsshub,
+) -> bool:
+    dashboard_stopped, rsshub_stopped = _stop_dashboard_and_rsshub(
+        store, rsshub_dir=rsshub_dir, health_fn=health_fn, kill_fn=kill_fn,
+        sleep_fn=sleep_fn, stop_rsshub_fn=stop_rsshub_fn,
+    )
+    return dashboard_stopped or rsshub_stopped
+
+
+def build_open_dashboard_parser():
+    import argparse
+    parser = argparse.ArgumentParser(prog="open_dashboard.py", description="启动或复用 KnowTree 本地交互看板")
+    parser.add_argument("--data-dir")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--date")
+    parser.add_argument("--rsshub-dir")
+    parser.add_argument("--no-open", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--status", action="store_true")
+    mode.add_argument("--stop", action="store_true")
+    return parser
+
+
+def run_open_dashboard_cli(
+    argv: list[str] | None = None,
+    *,
+    output_fn: Callable[[str], None] = print,
+    open_fn: Callable[[str], bool] = open_url_in_browser,
+    popen_fn: Callable[..., Any] = subprocess.Popen,
+    health_fn: Callable[[int], dict[str, Any] | None] = check_server_health,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    rsshub_status_fn: Callable[[Path], dict[str, Any]] = get_rsshub_status,
+    stop_rsshub_fn: Callable[[Path], bool] = stop_rsshub,
+) -> int:
+    args = build_open_dashboard_parser().parse_args(argv)
+    store = KnowTreeStore(resolve_data_dir(args.data_dir))
+    explicit_rsshub_dir = Path(args.rsshub_dir).expanduser() if args.rsshub_dir else None
+    if args.status:
+        state = read_server_state(store)
+        health = health_fn(state["port"]) if state else None
+        dashboard_running = _server_state_matches(state, health, store.data_dir)
+        port = state["port"] if state else args.port
+        output_fn(f"看板服务：运行中 http://127.0.0.1:{port}/" if dashboard_running
+                  else "看板服务：未运行")
+        status_dir = explicit_rsshub_dir or (
+            Path(state["rsshub_dir"]) if state and isinstance(state.get("rsshub_dir"), str)
+            else DEFAULT_RSSHUB_DIR
+        )
+        rss_status = rsshub_status_fn(status_dir)
+        if rss_status["running"]:
+            kind = f"托管 PID {rss_status['pid']}" if rss_status["managed"] else "外部实例"
+            output_fn(f"RSSHub：运行中 http://localhost:{rss_status['port']}（{kind}）")
+        else:
+            output_fn("RSSHub：未运行（按需自动启动）")
+        return 0 if dashboard_running else 1
+    if args.stop:
+        state = read_server_state(store)
+        stop_rsshub_dir = explicit_rsshub_dir or (
+            Path(state["rsshub_dir"]) if state and isinstance(state.get("rsshub_dir"), str)
+            else DEFAULT_RSSHUB_DIR
+        )
+        stopped_dashboard, stopped_rsshub = _stop_dashboard_and_rsshub(
+            store, rsshub_dir=stop_rsshub_dir, health_fn=health_fn,
+            sleep_fn=sleep_fn, stop_rsshub_fn=stop_rsshub_fn,
+        )
+        if stopped_dashboard and stopped_rsshub:
+            output_fn("已停止看板服务并清理托管 RSSHub。")
+        elif stopped_dashboard:
+            output_fn("已停止看板服务。")
+        elif stopped_rsshub:
+            output_fn("已清理残留托管 RSSHub。")
+        else:
+            output_fn("看板服务与托管 RSSHub 均未运行。")
+        return 0 if stopped_dashboard or stopped_rsshub else 1
+    rsshub_dir = explicit_rsshub_dir or DEFAULT_RSSHUB_DIR
     try:
-        (kill_fn or os.kill)(state["pid"], signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and health_fn(state["port"]):
-        sleep_fn(0.05)
-    (store.data_dir / ".dashboard_server.json").unlink(missing_ok=True)
-    return True
+        port = ensure_dashboard_server(
+            store, port=args.port, date=args.date, rsshub_dir=rsshub_dir,
+            popen_fn=popen_fn, health_fn=health_fn, sleep_fn=sleep_fn,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        output_fn(str(exc))
+        return 1
+    url = f"http://127.0.0.1:{port}/"
+    output_fn(f"KnowTree 看板：{url}")
+    if not args.no_open and not open_fn(url):
+        output_fn("无法自动打开浏览器，请手动访问上方地址。")
+    return 0
 
 
 def serve(data_dir: Path | str, *, port: int = DEFAULT_PORT, date_override: str | None = None,
           rsshub_dir: Path | None = None, session_token: str | None = None,
-          ready_fn: Callable[[int], None] | None = None) -> None:
+          ready_fn: Callable[[int], None] | None = None,
+          stop_rsshub_fn: Callable[[Path], bool] = stop_rsshub) -> None:
     service = DashboardService(data_dir, port=port, date_override=date_override,
                                rsshub_dir=rsshub_dir, session_token=session_token,
                                ensure_rsshub_fn=_ensure_rsshub)
@@ -482,11 +595,20 @@ def serve(data_dir: Path | str, *, port: int = DEFAULT_PORT, date_override: str 
         if not stopping.is_set():
             stopping.set()
             threading.Thread(target=server.shutdown, daemon=True).start()
-    previous = signal.signal(signal.SIGTERM, request_shutdown)
+    previous = (
+        {sig: signal.signal(sig, request_shutdown) for sig in (signal.SIGTERM, signal.SIGINT)}
+        if threading.current_thread() is threading.main_thread()
+        else {}
+    )
     try:
         server.serve_forever()
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        try:
+            stop_rsshub_fn(service.rsshub_dir)
+        except (OSError, ValueError):
+            pass
         server.server_close()
         service.state_path.unlink(missing_ok=True)
 

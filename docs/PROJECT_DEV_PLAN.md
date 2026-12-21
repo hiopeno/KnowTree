@@ -36,7 +36,7 @@ KnowTree/
 │   ├── init_skills.py                   # 一体化初始化薄包装入口（调用 onboarding / curriculum_agent）
 │   ├── remove_skills.py                 # 独立安全卸载各客户端 KnowTree Skills
 │   ├── clean_local_data.py              # 本地课程、curriculum、知识树、锁文件与看板清理脚本
-│   └── open_dashboard.py                # 一键生成并打开可视化知识树看板
+│   └── open_dashboard.py                # 启动/查看状态/停止本地交互看板，按需管理托管 RSSHub
 ├── data/                                # 默认本地学习数据目录（支持 $KNOWTREE_HOME / --data-dir 覆盖，已 gitignore）
 │   ├── config.json                      # 用户画像与基础元数据
 │   ├── .knowtree.lock                   # 跨进程并发写入文件锁（fcntl.flock）

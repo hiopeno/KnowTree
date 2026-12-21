@@ -814,7 +814,7 @@ def _render_status(
     store = KnowTreeStore(data_dir)
     if not store.is_initialized():
         output_fn(
-            "状态：尚未初始化（缺少 config.json）。运行 `python3 scripts/init_skills.py` 完成初始化。"
+            "状态：尚未初始化（缺少 config.json）。请先完成 KnowTree 初始化。"
         )
         return 0
 

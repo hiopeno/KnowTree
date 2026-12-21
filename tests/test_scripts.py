@@ -954,13 +954,14 @@ def _load_open_dashboard_script() -> ModuleType:
 
 
 def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp_path: Path, monkeypatch: Any) -> None:
+    from knowtree.dashboard import server as dashboard
     init_mod = onboarding
-    dashboard_mod = _load_open_dashboard_script()
+    wrapper = _load_open_dashboard_script()
     home = tmp_path / "home"
     home.mkdir()
     data_dir = tmp_path / "kt_data"
+    rsshub_dir = tmp_path / "isolated-rsshub"
     out: list[str] = []
-    opened: list[str] = []
     spawned: list[list[str]] = []
     health_state = {"ok": True, "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve())}
     def fake_health(port: int):
@@ -968,35 +969,57 @@ def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp
     def fake_popen(command, **kwargs):
         spawned.append(command)
         (data_dir / ".dashboard_server.json").write_text(json.dumps({
-            "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve()),
+            "pid":456, "port":9001, "data_dir":str(data_dir.resolve()), "rsshub_dir":str(rsshub_dir),
         }))
         return object()
-    assert dashboard_mod.main(["--data-dir", str(data_dir), "--no-open"], output_fn=out.append,
-                              popen_fn=fake_popen, health_fn=fake_health) == 1
+    assert wrapper.main(["--data-dir", str(data_dir), "--no-open"], output_fn=out.append) == 1
     assert "尚未初始化" in out[-1] and not spawned
     assert init_mod.run_onboarding(["--non-interactive", "--use-builtin", "--skip-skills",
         "--data-dir", str(data_dir), "--date", "2026-12-12"], home_dir=home,
         output_fn=lambda _: None) == 0
-    assert dashboard_mod.main(["--data-dir", str(data_dir), "--port", "9001", "--no-open"],
-        output_fn=out.append, open_fn=lambda url: opened.append(url) or True,
-        popen_fn=fake_popen, health_fn=fake_health) == 0
+
+    rss_status = {"running":True, "port":1200, "pid":789, "managed":True}
+    stopped_rss: list[Path] = []
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--port", "9001", "--rsshub-dir", str(rsshub_dir), "--no-open"],
+        output_fn=out.append, popen_fn=fake_popen, health_fn=fake_health,
+    ) == 0
     assert spawned and spawned[0][1:4] == ["-m", "knowtree.dashboard.server", "--data-dir"]
-    assert opened == [] and "http://127.0.0.1:9001/" in out[-1]
-    assert dashboard_mod.main(["--data-dir", str(data_dir)], output_fn=out.append,
-        open_fn=lambda url: opened.append(url) or True,
-        popen_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should reuse")),
-        health_fn=fake_health) == 0
-    assert opened == ["http://127.0.0.1:9001/"]
-    assert dashboard_mod.main(["--data-dir", str(data_dir), "--status"], output_fn=out.append,
-                              health_fn=fake_health) == 0
-    assert "运行中" in out[-1]
-    monkeypatch.setattr(dashboard_mod.os, "kill", lambda pid, sig: None)
-    assert (data_dir / ".dashboard_server.json").is_file()
-    assert json.loads((data_dir / ".dashboard_server.json").read_text())["port"] == 9001
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--status"], output_fn=out.append,
+        health_fn=fake_health, rsshub_status_fn=lambda path: rss_status,
+    ) == 0
+    assert "看板服务：运行中" in out[-2] and "RSSHub：运行中" in out[-1]
+
+    monkeypatch.setattr(dashboard.os, "kill", lambda pid, sig: None)
     responses = iter([dict(health_state), None])
-    assert dashboard_mod.main(["--data-dir", str(data_dir), "--stop"], output_fn=out.append,
-                              health_fn=lambda port: next(responses, None), sleep_fn=lambda _: None) == 0
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--stop"], output_fn=out.append,
+        health_fn=lambda port: next(responses, None), sleep_fn=lambda _: None,
+        stop_rsshub_fn=lambda path: stopped_rss.append(path) or True,
+    ) == 0
+    assert stopped_rss == [rsshub_dir] and "托管 RSSHub" in out[-1]
     assert not (data_dir / ".dashboard_server.json").exists()
+
+    (data_dir / ".dashboard_server.json").write_text(json.dumps({
+        "pid":456, "port":9001, "data_dir":str(data_dir.resolve()), "rsshub_dir":str(rsshub_dir),
+    }))
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--stop"], output_fn=out.append,
+        health_fn=lambda _port: None, stop_rsshub_fn=lambda path: stopped_rss.append(path) or True,
+    ) == 0
+    assert stopped_rss == [rsshub_dir, rsshub_dir]
+    assert "残留托管 RSSHub" in out[-1]
+    assert not (data_dir / ".dashboard_server.json").exists()
+
+    fallback_stopped: list[Path] = []
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--stop"], output_fn=out.append,
+        health_fn=lambda _port: None,
+        stop_rsshub_fn=lambda path: fallback_stopped.append(path) or True,
+    ) == 0
+    assert fallback_stopped == [dashboard.DEFAULT_RSSHUB_DIR]
+    assert "残留托管 RSSHub" in out[-1]
     assert "file://" not in "\n".join(out)
 
 
@@ -1373,9 +1396,9 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
         output_fn=out.append,
     ) == 1
 
-    # 5. Interactive choice: pick '2' (all) then confirm 'y' wipes everything
+    # 5. Interactive choice: pick '3' (all) then confirm 'y' wipes everything
     out.clear()
-    answers_all = iter(["2", "y"])
+    answers_all = iter(["3", "y"])
     (fake_workspace / "data" / "chat_file_source" / "2026-12").mkdir(parents=True, exist_ok=True)
     (fake_workspace / "data" / "chat_file_source" / "2026-12" / "asset.bin").write_bytes(b"all")
     code = mod.main(
@@ -1390,6 +1413,63 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     assert not ws_specs.exists()
     assert not (fake_workspace / "data" / "chat_file_source").exists()
     assert (fake_home_data / "unrelated_note.txt").exists()
+
+
+def test_clean_local_data_briefings_mode_and_dashboard_stop_injection(tmp_path: Path) -> None:
+    from knowtree.core.models import UserProfile
+    from knowtree.core.templates import build_custom_course
+    mod = _load_clean_script()
+    home = tmp_path / "home-data"
+    workspace = tmp_path / "workspace"
+    store = KnowTreeStore(home)
+    store.initialize_cold_start(
+        user=UserProfile(education="研究生", major="计算机"),
+        courses=[build_custom_course(discipline="工程", name="Keep tree", initial_rating=0,
+                                     modules=[{"id":"m", "name":"M", "concepts":["L"]}])],
+        today="2026-12-20",
+    )
+    from knowtree.briefing.feeds import init_feeds
+    init_feeds(store.briefings_dir)
+    snapshot = store.briefings_dir / "2026-12-20.json"
+    snapshot.write_text("{}", encoding="utf-8")
+    seen = store.briefings_dir / "seen.json"
+    seen.write_text("{}", encoding="utf-8")
+    feed_config = store.briefings_dir / "feeds.json"
+    tree_path = store.course_path("keep_tree")
+    out: list[str] = []
+
+    assert mod.main(["--data-dir", str(home), "--mode", "briefings", "--dry-run"],
+                    workspace_root=workspace, output_fn=out.append) == 0
+    assert snapshot.exists() and seen.exists() and feed_config.exists() and tree_path.exists()
+    assert mod.main(["--data-dir", str(home), "--mode", "briefings", "--keep-config"],
+                    workspace_root=workspace, output_fn=out.append) == 1
+    answers = iter(["2", "y"])
+    assert mod.main(["--data-dir", str(home)], workspace_root=workspace,
+                    input_fn=lambda _: next(answers), output_fn=out.append) == 0
+    assert not snapshot.exists() and not seen.exists()
+    assert feed_config.exists() and tree_path.exists()
+
+    state = home / ".dashboard_server.json"
+    log = home / ".dashboard_server.log"
+    state.write_text("{}", encoding="utf-8")
+    log.write_text("server log", encoding="utf-8")
+    called: list[Path] = []
+    def stop_server(service_store):
+        called.append(service_store.data_dir)
+        return True
+    assert mod.main(["--data-dir", str(home), "--mode", "all", "--dry-run"],
+                    workspace_root=workspace, stop_server_fn=stop_server,
+                    output_fn=out.append) == 0
+    assert not called and state.exists() and log.exists()
+    assert mod.main(["--data-dir", str(home), "--mode", "all"], workspace_root=workspace,
+                    input_fn=lambda _: "n", stop_server_fn=stop_server,
+                    output_fn=out.append) == 0
+    assert not called and state.exists() and log.exists()
+    assert mod.main(["--data-dir", str(home), "--mode", "all", "--yes"],
+                    workspace_root=workspace, stop_server_fn=stop_server,
+                    output_fn=out.append) == 0
+    assert called == [home.resolve()]
+    assert not state.exists() and not log.exists()
 
 
 def test_interactions_clean_ignores_empty_chat_source_directory(tmp_path: Path) -> None:
@@ -1432,521 +1512,3 @@ def _load_named_script(name: str, filename: str) -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def test_start_rsshub_port_node_probe_status_daemon_and_stop(tmp_path: Path, monkeypatch: Any) -> None:
-    import subprocess
-    start_mod = _load_named_script("rsshub_start", "rsshub_start.py")
-    rsshub_dir = tmp_path / "RSSHub"
-    rsshub_dir.mkdir()
-    (rsshub_dir / ".env").write_text("# comment\nPORT=1300 # custom\n", encoding="utf-8")
-    assert start_mod.read_rsshub_port(rsshub_dir) == 1300
-    assert start_mod.read_rsshub_port(rsshub_dir, 1450) == 1450
-    import pytest
-    with pytest.raises(ValueError):
-        start_mod.read_rsshub_port(rsshub_dir, 70000)
-
-    # Node probe skips Node 24 and accepts Node 26
-    old_node = tmp_path / "node24"
-    new_node = tmp_path / "node26"
-    old_node.write_text("", encoding="utf-8")
-    new_node.write_text("", encoding="utf-8")
-    monkeypatch.setattr(
-        start_mod.subprocess,
-        "run",
-        lambda cmd, **kw: subprocess.CompletedProcess(
-            cmd, 0, stdout="v24.22.1\n" if cmd[0] == str(old_node) else "v26.15.0\n", stderr=""
-        ),
-    )
-    with pytest.raises(RuntimeError):
-        start_mod.find_node26_bin(str(old_node))
-    assert start_mod.find_node26_bin(str(new_node)) == new_node
-
-    # Already healthy short-circuits idempotently
-    out: list[str] = []
-    monkeypatch.setattr(start_mod, "is_rsshub_healthy", lambda port, **kw: True)
-    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--status"], output_fn=out.append) == 0
-    assert "1300" in out[-1]
-    out.clear()
-    assert start_mod.ensure_rsshub_running(rsshub_dir, output_fn=out.append) == 0
-    assert "运行中" in out[-1]
-
-    # Missing tsx returns failure
-    monkeypatch.setattr(start_mod, "is_rsshub_healthy", lambda port, **kw: False)
-    out.clear()
-    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--status"], output_fn=out.append) == 1
-    assert start_mod.ensure_rsshub_running(rsshub_dir, output_fn=out.append) == 1
-    assert "pnpm install" in out[-1]
-
-    # Daemon mode launches subprocess with Node 26 PATH, writes PID, and stops cleanly
-    tsx = rsshub_dir / "node_modules" / ".bin" / "tsx"
-    tsx.parent.mkdir(parents=True)
-    tsx.write_text("#!/bin/sh\n", encoding="utf-8")
-    (rsshub_dir / "lib").mkdir()
-    (rsshub_dir / "lib" / "index.ts").write_text("", encoding="utf-8")
-
-    health_checks = iter([False, False, True])
-    monkeypatch.setattr(start_mod, "is_rsshub_healthy", lambda port, **kw: next(health_checks, True))
-    monkeypatch.setattr(start_mod, "find_node26_bin", lambda *_a: new_node)
-    monkeypatch.setattr(start_mod.time, "sleep", lambda _s: None)
-
-    class _FakeProc:
-        pid = 43210
-        returncode = None
-        def poll(self):
-            return None
-
-    captured_env: dict[str, str] = {}
-    def _fake_popen(cmd, **kwargs):
-        captured_env.update(kwargs["env"])
-        return _FakeProc()
-
-    monkeypatch.setattr(start_mod.subprocess, "Popen", _fake_popen)
-    out.clear()
-    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--daemon"], output_fn=out.append) == 0
-    assert captured_env["PATH"].startswith(str(new_node.parent))
-    assert captured_env["NODE_ENV"] == "dev"
-    assert (rsshub_dir / ".rsshub.pid").read_text(encoding="utf-8").strip() == "43210"
-
-    killed: list[tuple[int, int]] = []
-    alive = [True, False]
-    def _fake_kill(pid: int, sig: int) -> None:
-        if sig == 0:
-            if alive and alive.pop(0):
-                return
-            raise ProcessLookupError
-        killed.append((pid, sig))
-
-    monkeypatch.setattr(start_mod.os, "kill", _fake_kill)
-    out.clear()
-    assert start_mod.main(["--rsshub-dir", str(rsshub_dir), "--stop"], output_fn=out.append) == 0
-    assert killed and killed[0][0] == 43210
-    assert not (rsshub_dir / ".rsshub.pid").exists()
-
-
-def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
-    cfg_mod = _load_named_script("configure_briefing", "configure_briefing.py")
-    from knowtree.briefing.feeds import load_feeds
-
-    data_dir = tmp_path / "data"
-    rsshub_dir = tmp_path / "RSSHub"
-    rsshub_dir.mkdir()
-    (rsshub_dir / ".env").write_text("# TWITTER_AUTH_TOKEN=\n", encoding="utf-8")
-    assert not cfg_mod.has_twitter_auth_token(rsshub_dir)
-
-    from knowtree.briefing.sources import build_feed_from_spec, normalize_x_handle
-    url = build_feed_from_spec("arxiv", {
-        "name": "Harness research", "keywords": ["context compression", "KV cache"],
-        "must_match": ["agent", "LLM"], "categories": ["cs.AI", "cs.CL"], "limit": 15,
-    }).url
-    assert "all:(%22context+compression%22+OR+%22KV+cache%22)+AND+all:(agent+OR+LLM)" in url
-    assert "(cat:cs.AI+OR+cat:cs.CL)" in url and "max_results=15" in url
-    assert " " not in url
-    assert normalize_x_handle("https://x.com/karpathy/status/123") == "karpathy"
-    assert normalize_x_handle("@OpenAI") == "OpenAI"
-    import pytest
-    with pytest.raises(ValueError):
-        normalize_x_handle("bad handle!")
-
-    out: list[str] = []
-    # CLI mode: add arXiv + X + disable + enable + remove + list
-    assert cfg_mod.main([
-        "--data-dir", str(data_dir), "--rsshub-dir", str(rsshub_dir),
-        "--add-arxiv-name", "arXiv · Speculative Decoding",
-        "--arxiv-keywords", "speculative decoding, drafting",
-        "--arxiv-and", "LLM", "--arxiv-cats", "cs.CL", "--limit", "8",
-        "--add-x", "@karpathy,https://x.com/OpenAI",
-        "--disable", "x-elonmusk", "--list",
-    ], output_fn=out.append) == 0
-    assert "TWITTER_AUTH_TOKEN" in "\n".join(out)
-    feeds = {f.id: f for f in load_feeds(data_dir / "briefings")}
-    assert "arxiv_speculative_decoding" in feeds
-    assert feeds["x-karpathy"].url == "http://localhost:1200/twitter/user/karpathy"
-    assert feeds["x-openai"].url == "http://localhost:1200/twitter/user/OpenAI"
-    assert feeds["x-elonmusk"].enabled is False
-    assert cfg_mod.main([
-        "--data-dir", str(data_dir), "--rsshub-dir", str(rsshub_dir),
-        "--enable", "x-elonmusk", "--remove", "x-openai",
-    ], output_fn=out.append) == 0
-    feeds_after = {f.id: f for f in load_feeds(data_dir / "briefings")}
-    assert feeds_after["x-elonmusk"].enabled is True
-    assert "x-openai" not in feeds_after
-
-    # Interactive mode: add one X feed, toggle first feed, reset, exit
-    (rsshub_dir / ".env").write_text("TWITTER_AUTH_TOKEN=secret\n", encoding="utf-8")
-    assert cfg_mod.has_twitter_auth_token(rsshub_dir)
-    answers = iter(["2", "@ylecun", "5", "5", "0"])
-    out.clear()
-    assert cfg_mod.main(
-        ["--data-dir", str(data_dir), "--rsshub-dir", str(rsshub_dir)],
-        input_fn=lambda _: next(answers),
-        output_fn=out.append,
-    ) == 0
-    reset_feeds = load_feeds(data_dir / "briefings")
-    from knowtree.briefing.feeds import DEFAULT_FEEDS
-    assert [f.id for f in reset_feeds] == [feed.id for feed in DEFAULT_FEEDS]
-
-
-def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -> None:
-    run_mod = _load_named_script("run_briefing", "run_briefing.py")
-    from knowtree.briefing.feeds import init_feeds, load_seen
-
-    data_dir = tmp_path / "data"
-    out_html = tmp_path / "dashboard.html"
-    rss_xml = b'<rss version="2.0"><channel><item><title>Agent Memory</title><guid>g1</guid><link>https://example.org/p1</link><description>Summary</description></item></channel></rss>'
-
-    started_ports: list[int] = []
-    opened_paths: list[Path] = []
-    out: list[str] = []
-
-    def _fake_ensure(_rsshub_dir: Path, *, port: int | None = None, **_kw: Any) -> int:
-        assert port is not None
-        started_ports.append(port)
-        return 0
-
-    # 1. Dry-run saves nothing and exports nothing, still auto-starts local RSSHub
-    code = run_mod.main(
-        ["--data-dir", str(data_dir), "--raw", "--dry-run", "--output", str(out_html), "--date", "2026-12-17", "--json"],
-        output_fn=out.append,
-        fetch_fn=lambda url, **kw: rss_xml,
-        ensure_rsshub_fn=_fake_ensure,
-        open_fn=lambda p: opened_paths.append(p) or True,
-    )
-    assert code == 0
-    assert started_ports == [1200]
-    dry_payload = json.loads(out[0])
-    assert dry_payload["ok"] is True and dry_payload["dry_run"] is True and len(dry_payload["items"]) == 1
-    assert not (data_dir / "briefings" / "2026-12-17.json").exists()
-    assert not out_html.exists()
-
-    # 2. Normal run with partial failure (X fails, arXiv succeeds) -> exit 0, saves, exports & opens
-    def _partial_fetch(url: str, **kw: Any) -> bytes:
-        if "twitter" in url:
-            raise ValueError("X 路由未登录被拒或受限")
-        return rss_xml
-
-    out.clear()
-    started_ports.clear()
-    code = run_mod.main(
-        ["--data-dir", str(data_dir), "--raw", "--output", str(out_html), "--open", "--no-auto-start", "--date", "2026-12-17", "--json"],
-        output_fn=out.append,
-        fetch_fn=_partial_fetch,
-        ensure_rsshub_fn=_fake_ensure,
-        open_fn=lambda p: opened_paths.append(p) or True,
-    )
-    assert code == 0
-    assert started_ports == []
-    payload = json.loads(out[0])
-    assert payload["ok"] is True and payload["opened"] is True
-    assert out_html.is_file() and opened_paths == [out_html.resolve()]
-    assert len(load_seen(data_dir / "briefings")["items"]) == 1
-
-    # 3. All feeds failing -> exit code 1 and ok=False
-    init_feeds(data_dir / "briefings")
-    out.clear()
-    code = run_mod.main(
-        ["--data-dir", str(data_dir), "--raw", "--no-export", "--no-auto-start", "--date", "2026-12-18", "--json"],
-        output_fn=out.append,
-        fetch_fn=lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("network down")),
-        ensure_rsshub_fn=_fake_ensure,
-    )
-    assert code == 1
-    assert json.loads(out[0])["ok"] is False
-
-    import pytest
-    with pytest.raises(SystemExit):
-        run_mod.main(["--data-dir", str(data_dir), "--curate"])
-
-
-def test_run_briefing_default_open_uses_interactive_http_dashboard(tmp_path: Path) -> None:
-    from knowtree.briefing.feeds import DEFAULT_FEEDS
-    from knowtree.core.models import UserProfile
-    from knowtree.core.templates import build_custom_course
-    run_mod = _load_named_script("run_briefing_http_open", "run_briefing.py")
-    data_dir = tmp_path / "data"
-    store = KnowTreeStore(data_dir)
-    course = build_custom_course(discipline="工程", name="Open test", initial_rating=0,
-                                 modules=[{"id":"m", "name":"Runtime", "concepts":["Loop"]}])
-    store.initialize_cold_start(UserProfile("研究生", "计算机"), [course], today="2026-12-17")
-    from knowtree.briefing.feeds import save_feeds_config
-    save_feeds_config(store.briefings_dir, DEFAULT_FEEDS[:1])
-    opened: list[str] = []
-    ensured: list[tuple[Path, str | None]] = []
-    out: list[str] = []
-    xml = b'<rss><channel><item><guid>x</guid><title>Open path</title></item></channel></rss>'
-
-    def ensure(service_store, *, date, rsshub_dir):
-        assert service_store.data_dir == data_dir
-        ensured.append((rsshub_dir, date))
-        return 9012
-
-    code = run_mod.main(
-        ["--data-dir", str(data_dir), "--raw", "--no-export", "--open", "--no-auto-start",
-         "--date", "2026-12-17", "--json"],
-        output_fn=out.append, fetch_fn=lambda *args, **kwargs: xml,
-        ensure_server_fn=ensure, open_url_fn=lambda url: opened.append(url) or True,
-    )
-    assert code == 0 and json.loads(out[-1])["opened"] is True
-    assert ensured and ensured[0][1] == "2026-12-17"
-    assert opened == ["http://127.0.0.1:9012/"]
-
-def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
-    import pytest
-    from knowtree.briefing.feeds import load_feeds
-
-    cfg = _load_named_script("configure_briefing_github", "configure_briefing.py")
-    from knowtree.briefing.sources import normalize_github_repo
-    for raw in ("OpenHands/software-agent-sdk", "https://github.com/OpenHands/software-agent-sdk.git",
-                "https://github.com/OpenHands/software-agent-sdk/"):
-        assert normalize_github_repo(raw) == ("OpenHands", "software-agent-sdk")
-    for raw in ("OpenHands", "OpenHands/sdk/issues", "a/..", "-a/repo", "a--b/repo", "a/b c",
-                "https://evil.org/OpenHands/sdk", "https://github.com.evil.org/a/b",
-                "https://github.com/a/b?x=1", "http://github.com/a/b", "https://user@github.com/a/b"):
-        with pytest.raises(ValueError):
-            normalize_github_repo(raw)
-    from knowtree.briefing.sources import build_feed_from_spec
-    release = build_feed_from_spec("github", {"repo":"OpenHands/software-agent-sdk"})
-    assert release.id == "github-openhands-software-agent-sdk-releases"
-    assert release.url == "https://github.com/OpenHands/software-agent-sdk/releases.atom"
-    assert build_feed_from_spec("github", {"repo":"OpenHands/benchmarks", "kind":"issues"}).url.endswith("/github/issue/OpenHands/benchmarks/open")
-    assert build_feed_from_spec("github", {"repo":"OpenHands/software-agent-sdk", "kind":"pulls"}).url.endswith("/github/pull/OpenHands/software-agent-sdk/closed")
-    assert build_feed_from_spec("github", {"repo":"OpenHands/benchmarks", "kind":"issues", "state":"closed", "labels":["bug", "help wanted"],
-                                 "limit":2}, rsshub_base_url="http://127.0.0.1:1201").url == "http://127.0.0.1:1201/github/issue/OpenHands/benchmarks/closed/bug,help%20wanted"
-    for kwargs in ({"kind": "commits"}, {"state": "bad"}, {"limit": True}, {"limit": 0},
-                   {"kind": "issues", "labels": [""]}):
-        with pytest.raises((ValueError, TypeError)):
-            build_feed_from_spec("github", {"repo":"OpenHands/sdk", **kwargs})
-    with pytest.raises(ValueError):
-        build_feed_from_spec("github", {"repo":"OpenHands/sdk", "kind":"issues"}, rsshub_base_url="file:///tmp")
-    data = tmp_path / "data"
-    output = []
-    assert cfg.main(["--data-dir", str(data), "--add-github", "OpenHands/OpenHands:releases",
-                     "--add-github", "OpenHands/benchmarks:issues", "--github-state", "closed",
-                     "--github-labels", "bug,help wanted", "--list"],
-                    output_fn=output.append) == 0
-    feeds = {f.id: f for f in load_feeds(data / "briefings")}
-    assert feeds["github-openhands-benchmarks-issues"].url.endswith("/open")
-    assert feeds["github-openhands-benchmarks-issues_2"].url.endswith("/closed/bug,help%20wanted")
-    assert cfg.main(["--data-dir", str(data), "--disable", "x-elonmusk"], output_fn=output.append) == 0
-    answers = iter(["6", "https://github.com/OpenHands/Other.git:pulls", "", "bug", "0"])
-    assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=output.append) == 0
-    assert any(f.id == "github-openhands-other-pulls" for f in load_feeds(data / "briefings"))
-    assert cfg.main(["--data-dir", str(data), "--add-github", "not-a-repo"], output_fn=output.append) == 1
-
-
-def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_path: Path, monkeypatch) -> None:
-    import pytest
-    from knowtree import agent_runner as agent
-    from knowtree.briefing.feeds import DEFAULT_FEEDS, load_seen, save_feeds_config
-    run = _load_named_script("run_briefing_curate", "run_briefing.py")
-    data = tmp_path / "data"
-    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
-    rss = ('<rss><channel><item><guid>one</guid><title>Keep</title><description>' + 'x' * 2000 +
-           '</description></item><item><guid>two</guid><title>Noise</title></item></channel></rss>').encode()
-    fetched, prompts = [], []
-    def fetch(url, **kwargs):
-        fetched.append(url)
-        return rss
-    def fake_agent(prompt, **kwargs):
-        prompts.append(prompt)
-        assert "x" * 1597 + "..." in prompt
-        import hashlib
-        return 0, json.dumps({"overview": "Harness 精炼概览。", "items": [{
-            "id": hashlib.sha256(b"one").hexdigest()[:16], "title": "中文标题", "summary": "高价值信息",
-            "takeaway": "【设计取舍】机制", "tags": ["Harness", "上下文"],
-        }]}), ""
-    monkeypatch.setattr(agent, "run_agent_prompt", fake_agent)
-    monkeypatch.setattr(agent.subprocess, "Popen", lambda *a, **k: pytest.fail("no real agent"))
-    base = ["--data-dir", str(data), "--json", "--no-auto-start", "--date", "2026-12-17"]
-    output = []
-    html = tmp_path / "dashboard.html"
-    assert run.main([*base, "--dry-run", "--output", str(html)], fetch_fn=fetch, output_fn=output.append) == 0
-    assert json.loads(output[-1])["mode"] == "curated"
-    assert not (data / "briefings" / "seen.json").exists() and not html.exists()
-    assert run.main([*base, "--output", str(html)], fetch_fn=fetch, output_fn=output.append) == 0
-    result = json.loads(output[-1])
-    assert result["ok"] and len(result["items"]) == 1 and result["mode"] == "curated"
-    assert len(load_seen(data / "briefings")["items"]) == 2
-    assert len(fetched) == len(prompts) == 2
-    assert html.exists() and '"as_of_date":"2026-12-17"' in html.read_text()
-    assert [p.name for p in data.iterdir()] == ["briefings"]
-
-    # Rerun with 0 new unread items preserves existing curated report and prints retention hint in text mode
-    text_out: list[str] = []
-    assert run.main(["--data-dir", str(data), "--no-auto-start", "--no-export", "--date", "2026-12-17"],
-                    fetch_fn=fetch, output_fn=text_out.append) == 0
-    assert len(prompts) == 2
-    assert any("已保留当日既有简报" in line for line in text_out)
-    from knowtree.briefing.feeds import load_recent_briefings
-    latest = load_recent_briefings(data / "briefings", limit=1)[0]
-    assert len(latest["items"]) == 1 and latest["items"][0]["title"] == "中文标题"
-    # Explicit --include-seen re-curates and refreshes
-    assert run.main([*base, "--include-seen", "--no-export"], fetch_fn=fetch, output_fn=output.append) == 0
-    assert len(prompts) == 3
-
-
-def test_run_briefing_curation_failure_fallback_no_double_fetch_and_all_failed(tmp_path: Path, monkeypatch) -> None:
-    from knowtree import agent_runner as agent
-    from knowtree.briefing.feeds import DEFAULT_FEEDS, load_seen, save_feeds_config
-    run = _load_named_script("run_briefing_fallback", "run_briefing.py")
-    data = tmp_path / "data"
-    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
-    fetched, agent_calls, output = [], [], []
-    def fetch(url, **kwargs):
-        fetched.append(url)
-        return b'<rss><channel><item><guid>keep</guid><title>Raw retained</title></item></channel></rss>'
-    def failing_agent(*args, **kwargs):
-        agent_calls.append(True)
-        return 1, "", "unavailable"
-    monkeypatch.setattr(agent, "run_agent_prompt", failing_agent)
-    base = ["--data-dir", str(data), "--json", "--no-auto-start", "--no-export", "--date", "2026-12-17"]
-    assert run.main(base, fetch_fn=fetch, output_fn=output.append) == 1
-    assert len(agent_calls) == 2 and not json.loads(output[-1])["ok"]
-    assert not (data / "briefings" / "seen.json").exists()
-    fetched.clear()
-    agent_calls.clear()
-    assert run.main([*base, "--fallback-raw"], fetch_fn=fetch, output_fn=output.append) == 0
-    result = json.loads(output[-1])
-    assert result["mode"] == "raw" and result["items"][0]["title"] == "Raw retained"
-    assert result["curation_error"] and len(fetched) == 1 and len(agent_calls) == 2
-    assert len(load_seen(data / "briefings")["items"]) == 1
-    before = {p: p.read_bytes() for p in (data / "briefings").iterdir() if p.is_file()}
-    assert run.main([*base, "--fallback-raw", "--dry-run", "--include-seen"], fetch_fn=fetch, output_fn=output.append) == 0
-    assert {p: p.read_bytes() for p in before} == before
-    agent_calls.clear()
-    def failed_fetch(*args, **kwargs):
-        raise ValueError("all down")
-    assert run.main([*base, "--fallback-raw"], fetch_fn=failed_fetch, output_fn=output.append) == 1
-    assert not agent_calls and not json.loads(output[-1])["ok"]
-
-
-def test_github_token_detection_and_api_only_hints_in_cli_and_menu(tmp_path: Path) -> None:
-    from knowtree.briefing.feeds import load_feeds
-    cfg = _load_named_script("configure_briefing_github_token", "configure_briefing.py")
-    rsshub = tmp_path / "RSSHub"
-    assert not cfg.has_github_access_token(rsshub)
-    rsshub.mkdir()
-    env = rsshub / ".env"
-    for text in ("# GITHUB_ACCESS_TOKEN=commented\n", "GITHUB_ACCESS_TOKEN=\n", "GITHUB_ACCESS_TOKEN= # comment\n",
-                 "GITHUB_ACCESS_TOKEN='  '\n", 'GITHUB_ACCESS_TOKEN=""\n', "OTHER_GITHUB_ACCESS_TOKEN=wrong\n"):
-        env.write_text(text)
-        assert not cfg.has_github_access_token(rsshub)
-        assert env.read_text() == text
-    for text in ("GITHUB_ACCESS_TOKEN=local-test-token\n", " GITHUB_ACCESS_TOKEN = 'local-test-token' # note\n"):
-        env.write_text(text)
-        assert cfg.has_github_access_token(rsshub)
-        assert env.read_text() == text
-    data = tmp_path / "data"
-    for has_token in (False, True):
-        env.write_text("GITHUB_ACCESS_TOKEN=local-test-token\n" if has_token else "# GITHUB_ACCESS_TOKEN=\n")
-        before = env.read_bytes()
-        for kind in ("releases", "issues", "pulls"):
-            out = []
-            assert cfg.main(["--data-dir", str(data), "--rsshub-dir", str(rsshub),
-                             "--add-github", "openai/codex:" + kind], output_fn=out.append) == 0
-            warnings = [line for line in out if "GITHUB_ACCESS_TOKEN" in line]
-            assert len(warnings) == (0 if has_token or kind == "releases" else 1)
-            out.clear()
-            answers = iter(["6", "OpenHands/sdk:" + kind, "", "", "0"])
-            assert cfg.main(["--data-dir", str(data), "--rsshub-dir", str(rsshub)],
-                            input_fn=lambda _: next(answers), output_fn=out.append) == 0
-            assert sum("GITHUB_ACCESS_TOKEN" in line for line in out) == (0 if has_token or kind == "releases" else 1)
-        assert env.read_bytes() == before
-    out = []
-    assert cfg.main(["--data-dir", str(data), "--reset-default"], output_fn=out.append) == 0
-    assert len(load_feeds(data / "briefings")) == 10
-    assert "十路订阅" in "\n".join(out)
-    answers = iter(["5", "0"])
-    out.clear()
-    assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=out.append) == 0
-    assert "OpenHands / Codex / SWE-bench / MCP / RSI / X" in "\n".join(out)
-    assert len(load_feeds(data / "briefings")) == 10
-
-
-def test_configure_briefing_supports_x_list_urls_and_rejects_invalid_ids(tmp_path: Path) -> None:
-    import pytest
-    from knowtree.briefing.feeds import load_feeds
-
-    cfg = _load_named_script("configure_briefing_x_list", "configure_briefing.py")
-    from knowtree.briefing.sources import extract_x_list_id
-    assert extract_x_list_id("https://x.com/i/lists/1585430245762441216") == "1585430245762441216"
-    assert extract_x_list_id("https://twitter.com/i/lists/1585430245762441216/") == "1585430245762441216"
-    assert extract_x_list_id("x.com/i/lists/1585430245762441216") == "1585430245762441216"
-    assert extract_x_list_id("list:1585430245762441216") == "1585430245762441216"
-    assert extract_x_list_id("@elonmusk") is None
-    for bad in ("https://x.com/i/lists/not-digits", "list:abc", "https://x.com/i/lists/"):
-        with pytest.raises(ValueError):
-            extract_x_list_id(bad)
-
-    data = tmp_path / "data"
-    rsshub = tmp_path / "RSSHub"
-    rsshub.mkdir()
-    (rsshub / ".env").write_text("# TWITTER_AUTH_TOKEN=\n", encoding="utf-8")
-    out: list[str] = []
-    assert cfg.main(
-        ["--data-dir", str(data), "--rsshub-dir", str(rsshub),
-         "--add-x", "https://x.com/i/lists/1585430245762441216"],
-        output_fn=out.append,
-    ) == 0
-    assert "TWITTER_AUTH_TOKEN" in "\n".join(out)
-    feeds = {f.id: f for f in load_feeds(data / "briefings")}
-    assert "x-list-1585430245762441216" in feeds
-    assert feeds["x-list-1585430245762441216"].url == "http://localhost:1200/twitter/list/1585430245762441216"
-    assert feeds["x-list-1585430245762441216"].channel == "x"
-    assert cfg.main(
-        ["--data-dir", str(data), "--rsshub-dir", str(rsshub), "--add-x", "https://x.com/i/lists/abc"],
-        output_fn=out.append,
-    ) == 1
-
-
-def test_run_briefing_since_hours_defaults_to_24_and_can_disable(tmp_path: Path) -> None:
-    from email.utils import format_datetime
-    from datetime import timedelta, timezone
-    from knowtree.briefing.feeds import DEFAULT_FEEDS, save_feeds_config
-    run_mod = _load_named_script("run_briefing_since", "run_briefing.py")
-    data = tmp_path / "data"
-    save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
-    now = __import__("datetime").datetime.now(timezone.utc)
-    fresh_dt = format_datetime(now - timedelta(hours=2))
-    stale_dt = format_datetime(now - timedelta(hours=40))
-    xml = (
-        f'<rss version="2.0"><channel>'
-        f'<item><guid>fresh</guid><title>Fresh</title><pubDate>{fresh_dt}</pubDate></item>'
-        f'<item><guid>stale</guid><title>Stale</title><pubDate>{stale_dt}</pubDate></item>'
-        f'</channel></rss>'
-    ).encode()
-    out: list[str] = []
-    assert run_mod.main(
-        ["--data-dir", str(data), "--raw", "--dry-run", "--no-auto-start", "--json"],
-        output_fn=out.append, fetch_fn=lambda *a, **k: xml,
-    ) == 0
-    assert [i["title"] for i in json.loads(out[-1])["items"]] == ["Fresh"]
-    assert run_mod.main(
-        ["--data-dir", str(data), "--raw", "--dry-run", "--no-auto-start", "--since-hours", "0", "--json"],
-        output_fn=out.append, fetch_fn=lambda *a, **k: xml,
-    ) == 0
-    assert [i["title"] for i in json.loads(out[-1])["items"]] == ["Fresh", "Stale"]
-    assert run_mod.main(
-        ["--data-dir", str(data), "--raw", "--dry-run", "--no-auto-start", "--since-hours", "-3", "--json"],
-        output_fn=out.append, fetch_fn=lambda *a, **k: xml,
-    ) == 1
-
-
-def test_configure_briefing_add_blog_telegram_and_github_discussions(tmp_path: Path) -> None:
-    from knowtree.briefing.sources import SUPPORTED_CHANNELS
-    from knowtree.briefing.feeds import load_feeds
-    cfg = _load_named_script("configure_briefing_all_channels", "configure_briefing.py")
-    output = []
-    data = tmp_path / "data"
-    code = cfg.main(["--data-dir", str(data), "--add-github", "modelcontextprotocol/modelcontextprotocol:discussions",
-                     "--github-state", "answered", "--add-blog", "/cursor/blog",
-                     "--add-telegram", "@mcp_updates"], output_fn=output.append)
-    assert code == 0, output
-    feeds = load_feeds(data / "briefings")
-    added = {feed.id: feed for feed in feeds}
-    discussion = next(feed for feed in feeds if "/github/discussion/" in feed.url)
-    assert discussion.url.endswith("/github/discussion/modelcontextprotocol/modelcontextprotocol/answered")
-    assert any(feed.channel == "blog" and feed.url == "http://localhost:1200/cursor/blog" for feed in feeds)
-    assert any(feed.channel == "telegram" and feed.url.endswith("/telegram/channel/mcp_updates") for feed in feeds)
-    assert set(SUPPORTED_CHANNELS) == {"github", "arxiv", "x", "blog", "telegram"}
-    assert not (data / "briefings" / "seen.json").exists()
