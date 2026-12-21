@@ -21,7 +21,7 @@ for extra_dir in (SRC_DIR, SCRIPTS_DIR):
     if str(extra_dir) not in sys.path:
         sys.path.insert(0, str(extra_dir))
 
-from knowtree.briefings import (FeedConfig, fetch_briefings, init_feeds,
+from knowtree.briefings import (DEFAULT_FETCH_TIMEOUT, FeedConfig, fetch_briefings, init_feeds,
                                save_curated_briefing, save_raw_briefing)  # noqa: E402
 from knowtree.briefing_curator import curate_briefing  # noqa: E402
 from knowtree.curriculum_agent import DEFAULT_PRINT_TIMEOUT  # noqa: E402
@@ -50,7 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", default=None, help="覆盖 KnowTree 数据目录")
     parser.add_argument("--feed", default=None, help="仅抓取指定订阅 ID")
     parser.add_argument("--date", default=None, help="指定简报日期 YYYY-MM-DD（默认当天）")
-    parser.add_argument("--timeout", type=int, default=15, help="单源请求超时秒数（默认 15）")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_FETCH_TIMEOUT,
+                        help=f"单源请求超时秒数（默认 {DEFAULT_FETCH_TIMEOUT}）")
     parser.add_argument("--include-seen", action="store_true", help="包含历史已读条目（便于调试查看）")
     parser.add_argument("--since-hours", type=int, default=24, help="仅保留过去 N 小时内发布的内容（默认 24，传 0 不限时间）")
     parser.add_argument("--raw", action="store_true", help="跳过 AI 精炼，直接保存原始抓取结果")

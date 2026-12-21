@@ -205,6 +205,7 @@ def _date(value: str) -> str:
     return value
 
 
+DEFAULT_FETCH_TIMEOUT = 30
 GITHUB_RATE_LIMIT_MESSAGE = "GitHub API 匿名请求限流（可在 RSSHub/.env 配置可选的 GITHUB_ACCESS_TOKEN 将限额从 60 次/小时提升至 5000 次/小时）"
 
 DEFAULT_FEEDS = (
@@ -232,7 +233,7 @@ DEFAULT_FEEDS = (
 )
 
 
-def fetch_feed_bytes(url: str, *, timeout: int = 15) -> bytes:
+def fetch_feed_bytes(url: str, *, timeout: int = DEFAULT_FETCH_TIMEOUT) -> bytes:
     _integer(timeout, "timeout", minimum=1)
     url = sanitize_http_url(url)
     if not url:
@@ -422,7 +423,7 @@ def _is_within_hours(published_at: str, *, cutoff: datetime) -> bool:
 
 
 def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bool = False,
-                    include_seen: bool = False, timeout: int = 15, date: str | None = None,
+                    include_seen: bool = False, timeout: int = DEFAULT_FETCH_TIMEOUT, date: str | None = None,
                     fetch_fn: Callable[..., bytes] | None = None,
                     max_summary_chars: int = 280,
                     since_hours: int | None = None,
@@ -463,6 +464,10 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
                     error = GITHUB_RATE_LIMIT_MESSAGE
                 else:
                     error = _diagnose_error(body, feed) if body else f"HTTP {exc.code}：{exc.reason}"
+            elif isinstance(exc, TimeoutError) or (
+                isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError)
+            ):
+                error = f"请求超时（超过 {timeout}s）：{exc}；上游可能正在重试或网络较慢，可重跑或调大 --timeout"
             elif isinstance(exc, (URLError, OSError)):
                 error = f"抓取失败：{exc}；请确认本地 RSSHub 是否已启动 http://localhost:1200"
             else:

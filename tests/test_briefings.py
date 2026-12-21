@@ -127,7 +127,7 @@ def test_public_feed_uses_default_opener(monkeypatch):
     monkeypatch.setattr(b, "urlopen", public)
     monkeypatch.setattr(b, "build_opener", MagicMock(side_effect=AssertionError("no proxy override")))
     assert b.fetch_feed_bytes("https://example.org/rss") == ATOM
-    assert public.call_args.kwargs["timeout"] == 15
+    assert public.call_args.kwargs["timeout"] == b.DEFAULT_FETCH_TIMEOUT
 
 
 def test_fetch_source_isolation_dedup_append_and_seen(tmp_path):
@@ -538,3 +538,21 @@ def test_curation_prompt_is_topic_agnostic_and_read_only(tmp_path):
                     "SWE-bench / OpenHands Benchmarks"):
         assert removed not in prompt
     assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize("exc", [TimeoutError("timed out"), URLError(TimeoutError("timed out"))])
+def test_fetch_timeout_reports_timeout_hint_instead_of_down_service(tmp_path, exc):
+    assert b.DEFAULT_FETCH_TIMEOUT == 30
+    feed = b.DEFAULT_FEEDS[0]
+    b.save_feeds_config(tmp_path, [feed])
+
+    def slow_fetch(url, **kwargs):
+        assert kwargs["timeout"] == 30
+        raise exc
+
+    report = b.fetch_briefings(tmp_path, fetch_fn=slow_fetch)
+    status = report.sources_status[0]
+    assert not status.ok
+    assert "请求超时（超过 30s）" in status.error
+    assert "--timeout" in status.error
+    assert "是否已启动" not in status.error

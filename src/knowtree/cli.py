@@ -23,7 +23,7 @@ from knowtree.models import (
 )
 from knowtree.sources import normalize_source_inputs
 from knowtree.briefings import (
-    BriefingReport, fetch_briefings, init_feeds,
+    BriefingReport, DEFAULT_FETCH_TIMEOUT, fetch_briefings, init_feeds,
     load_recent_briefings, save_curated_briefing,
 )
 from knowtree.briefing_curator import build_briefing_curation_prompt, curate_briefing
@@ -744,7 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
                 sub.add_argument("--include-seen", action="store_true")
                 sub.add_argument("--since-hours", type=_parse_int_strict, default=None,
                                  help="仅保留过去 N 小时内发布的内容（0 表示不限）")
-                sub.add_argument("--timeout", type=_parse_int_strict, default=15)
+                sub.add_argument("--timeout", type=_parse_int_strict, default=DEFAULT_FETCH_TIMEOUT)
                 if action == "curate":
                     sub.add_argument("--input")
                     sub.add_argument("--max-items", type=_parse_int_strict, default=8)
