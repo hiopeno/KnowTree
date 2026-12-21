@@ -355,6 +355,18 @@
         "Agent",
         "Engineering"
       ]
+    },
+    {
+      "id": "x-realdonaldtrump",
+      "name": "X · @realDonaldTrump",
+      "channel": "x",
+      "url": "http://localhost:1200/twitter/user/realDonaldTrump",
+      "enabled": false,
+      "limit": 10,
+      "tags": [
+        "X",
+        "realDonaldTrump"
+      ]
     }
   ]
 }
