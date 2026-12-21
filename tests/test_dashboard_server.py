@@ -72,7 +72,8 @@ def wait_job(service, job_id):
 
 def test_host_origin_token_security_body_limit_and_no_token_on_disk(http_service):
     service, server, _ = http_service
-    assert request(service, "/healthz", token=None)[0] == 200
+    status, health = request(service, "/healthz", token=None)
+    assert status == 200 and health["fingerprint"] == service.fingerprint
     assert request(service, "/", token=None)[0] == 200
     assert request(service, "/api/feeds", token=None)[0] == 403
     assert request(service, "/api/feeds", token="wrong")[0] == 403
@@ -81,7 +82,7 @@ def test_host_origin_token_security_body_limit_and_no_token_on_disk(http_service
     service.write_state()
     state = service.state_path.read_text()
     assert "secret-session-token" not in state and "session_token" not in state
-    assert set(json.loads(state)) == {"pid", "port", "data_dir", "rsshub_dir"}
+    assert set(json.loads(state)) == {"pid", "port", "data_dir", "rsshub_dir", "fingerprint"}
     assert json.loads(state)["port"] == service.port
     url = f"http://127.0.0.1:{service.port}/api/feeds"
     req = Request(url, data=b"x" * (ds.MAX_BODY_BYTES + 1), headers={"Host": f"127.0.0.1:{service.port}",
@@ -213,3 +214,47 @@ def test_stop_dashboard_server_cleans_recorded_or_explicit_managed_rsshub_only(t
         stop_rsshub_fn=lambda path: called.append(path) or True,
     ) is False
     assert called == []
+
+
+def test_ensure_dashboard_server_restarts_stale_fingerprint_and_preserves_rsshub_error(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    store = make_store(tmp_path / "data")
+    rsshub_dir = tmp_path / "rsshub"
+    state_path = store.data_dir / ".dashboard_server.json"
+    state_path.write_text(json.dumps({
+        "pid": 1111, "port": 8799, "data_dir": str(store.data_dir.resolve()),
+        "rsshub_dir": str(rsshub_dir),
+    }), encoding="utf-8")
+    killed: list[tuple[int, int]] = []
+    spawned: list[list[str]] = []
+    old_health = {"ok": True, "pid": 1111, "port": 8799, "data_dir": str(store.data_dir.resolve())}
+    new_health = {"ok": True, "pid": 2222, "port": 8800,
+                  "data_dir": str(store.data_dir.resolve()), "fingerprint": "fresh-fp"}
+    checks = iter([old_health, None, new_health])
+
+    def fake_popen(command, **kwargs):
+        spawned.append(command)
+        state_path.write_text(json.dumps({
+            "pid": 2222, "port": 8800, "data_dir": str(store.data_dir.resolve()),
+            "rsshub_dir": str(rsshub_dir), "fingerprint": "fresh-fp",
+        }), encoding="utf-8")
+        return object()
+
+    port = ds.ensure_dashboard_server(
+        store, port=8800, rsshub_dir=rsshub_dir, popen_fn=fake_popen,
+        health_fn=lambda _port: next(checks, None),
+        kill_fn=lambda pid, sig: killed.append((pid, sig)),
+        fingerprint_fn=lambda: "fresh-fp", sleep_fn=lambda _: None,
+    )
+    assert port == 8800
+    assert killed == [(1111, ds.signal.SIGTERM)]
+    assert len(spawned) == 1
+
+    def failing_rsshub(_dir, *, output_fn):
+        output_fn("RSSHub 启动超时（15s 内未响应 /healthz），请查看日志：/tmp/rsshub.log")
+        return 1
+
+    monkeypatch.setattr(ds, "ensure_rsshub_running", failing_rsshub)
+    with pytest.raises(RuntimeError, match="RSSHub 启动超时"):
+        ds._ensure_rsshub(rsshub_dir)

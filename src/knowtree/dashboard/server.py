@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import hashlib
 import hmac
 import json
 import os
@@ -38,6 +39,27 @@ from knowtree.dashboard.render import (
 
 MAX_BODY_BYTES = 256 * 1024
 DEFAULT_PORT = 8765
+_FINGERPRINT_SUFFIXES = {".py", ".html", ".css", ".js"}
+
+
+def compute_server_fingerprint(package_root: Path | None = None) -> str:
+    """Compute a lightweight code fingerprint for auto-restarting stale servers."""
+    root = package_root or Path(__file__).resolve().parents[1]
+    digest = hashlib.sha256()
+    paths = sorted(
+        (
+            path for path in root.rglob("*")
+            if path.is_file()
+            and "__pycache__" not in path.parts
+            and path.suffix in _FINGERPRINT_SUFFIXES
+        ),
+        key=lambda path: path.relative_to(root).as_posix(),
+    )
+    for path in paths:
+        stat = path.stat()
+        rel = path.relative_to(root).as_posix()
+        digest.update(f"{rel}:{stat.st_mtime_ns}:{stat.st_size}\n".encode("utf-8"))
+    return digest.hexdigest()[:16]
 
 
 def _contains_float(value: Any) -> bool:
@@ -100,7 +122,8 @@ class DashboardService:
                  discovery_fn: Callable[..., dict[str, Any]] = discover_briefing_feeds,
                  refresh_fn: Callable[..., Any] | None = None,
                  ensure_rsshub_fn: Callable[..., Any] | None = None,
-                 job_manager: JobManager | None = None) -> None:
+                 job_manager: JobManager | None = None,
+                 fingerprint: str | None = None) -> None:
         self.store = KnowTreeStore(data_dir)
         self.data_dir = self.store.data_dir
         self.port = port
@@ -113,6 +136,7 @@ class DashboardService:
         self.refresh_fn = refresh_fn
         self.ensure_rsshub_fn = ensure_rsshub_fn
         self.jobs = job_manager or JobManager()
+        self.fingerprint = fingerprint or compute_server_fingerprint()
         self.feeds_lock = threading.RLock()
 
     @property
@@ -122,7 +146,8 @@ class DashboardService:
     def write_state(self) -> None:
         atomic_write_json(self.state_path, {"pid": os.getpid(), "port": self.port,
                                             "data_dir": str(self.data_dir.resolve()),
-                                            "rsshub_dir": str(self.rsshub_dir.resolve())})
+                                            "rsshub_dir": str(self.rsshub_dir.resolve()),
+                                            "fingerprint": self.fingerprint})
 
     def feeds_payload(self) -> dict[str, Any]:
         with self.feeds_lock:
@@ -296,7 +321,8 @@ def make_handler(service: DashboardService):
                 if not self._host_ok():
                     return self._send(403, {"ok": False})
                 return self._send(200, {"ok": True, "pid": os.getpid(), "port": service.port,
-                                        "data_dir": str(service.data_dir.resolve())})
+                                        "data_dir": str(service.data_dir.resolve()),
+                                        "fingerprint": service.fingerprint})
             if path == "/":
                 if not self._guard(public=True): return
                 data = build_dashboard_data(service.store, today=service.date_override)
@@ -363,8 +389,12 @@ def make_handler(service: DashboardService):
 
 def _ensure_rsshub(rsshub_dir: Path) -> None:
     """Start RSSHub through its existing manager only when callers need local routes."""
-    result = ensure_rsshub_running(rsshub_dir, output_fn=lambda _line: None)
+    messages: list[str] = []
+    result = ensure_rsshub_running(rsshub_dir, output_fn=messages.append)
     if result != 0:
+        detail = next((line.strip() for line in reversed(messages) if line.strip()), "")
+        if detail:
+            raise RuntimeError(f"无法启动本地 RSSHub：{detail}")
         raise RuntimeError("无法启动本地 RSSHub，请检查 RSSHub 安装与运行状态")
 
 
@@ -410,6 +440,8 @@ def ensure_dashboard_server(
     rsshub_dir: Path = DEFAULT_RSSHUB_DIR,
     popen_fn: Callable[..., Any] = subprocess.Popen,
     health_fn: Callable[[int], dict[str, Any] | None] = check_server_health,
+    kill_fn: Callable[[int, int], None] | None = None,
+    fingerprint_fn: Callable[[], str] = compute_server_fingerprint,
     sleep_fn: Callable[[float], None] = time.sleep,
     timeout: float = 10.0,
 ) -> int:
@@ -417,12 +449,22 @@ def ensure_dashboard_server(
         raise ValueError("端口必须为 1..65535。")
     if not store.is_initialized():
         raise ValueError("KnowTree 尚未初始化，请先运行项目初始化向导。")
+    expected_fingerprint = fingerprint_fn()
     state_path = store.data_dir / ".dashboard_server.json"
     state = read_server_state(store)
     if state:
         health = health_fn(state["port"])
         if _server_state_matches(state, health, store.data_dir):
-            return int(state["port"])
+            if (state.get("fingerprint") == expected_fingerprint
+                    and health.get("fingerprint") == expected_fingerprint):
+                return int(state["port"])
+            try:
+                (kill_fn or os.kill)(state["pid"], signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and health_fn(state["port"]):
+                sleep_fn(0.05)
         state_path.unlink(missing_ok=True)
 
     log_path = store.data_dir / ".dashboard_server.log"
@@ -439,7 +481,9 @@ def ensure_dashboard_server(
         state = read_server_state(store)
         if state:
             health = health_fn(state["port"])
-            if _server_state_matches(state, health, store.data_dir):
+            if (_server_state_matches(state, health, store.data_dir)
+                    and state.get("fingerprint") == expected_fingerprint
+                    and health.get("fingerprint") == expected_fingerprint):
                 return int(state["port"])
         sleep_fn(0.1)
     raise RuntimeError(f"无法启动看板服务，请检查 {log_path}")

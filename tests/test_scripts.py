@@ -963,13 +963,16 @@ def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp
     rsshub_dir = tmp_path / "isolated-rsshub"
     out: list[str] = []
     spawned: list[list[str]] = []
-    health_state = {"ok": True, "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve())}
+    fingerprint = dashboard.compute_server_fingerprint()
+    health_state = {"ok": True, "pid": 456, "port": 9001,
+                    "data_dir": str(data_dir.resolve()), "fingerprint": fingerprint}
     def fake_health(port: int):
         return dict(health_state) if port == 9001 else None
     def fake_popen(command, **kwargs):
         spawned.append(command)
         (data_dir / ".dashboard_server.json").write_text(json.dumps({
-            "pid":456, "port":9001, "data_dir":str(data_dir.resolve()), "rsshub_dir":str(rsshub_dir),
+            "pid":456, "port":9001, "data_dir":str(data_dir.resolve()),
+            "rsshub_dir":str(rsshub_dir), "fingerprint": fingerprint,
         }))
         return object()
     assert wrapper.main(["--data-dir", str(data_dir), "--no-open"], output_fn=out.append) == 1
@@ -985,6 +988,12 @@ def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp
         output_fn=out.append, popen_fn=fake_popen, health_fn=fake_health,
     ) == 0
     assert spawned and spawned[0][1:4] == ["-m", "knowtree.dashboard.server", "--data-dir"]
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--port", "9001", "--rsshub-dir", str(rsshub_dir), "--no-open"],
+        output_fn=out.append,
+        popen_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should reuse matching fingerprint")),
+        health_fn=fake_health,
+    ) == 0
     assert dashboard.run_open_dashboard_cli(
         ["--data-dir", str(data_dir), "--status"], output_fn=out.append,
         health_fn=fake_health, rsshub_status_fn=lambda path: rss_status,
