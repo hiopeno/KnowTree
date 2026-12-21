@@ -1,4 +1,4 @@
-"""Unit and integration tests for `knowtree.viz` and `knowtree export-viz`.
+"""Unit and integration tests for `knowtree.dashboard.render` and `knowtree export-viz`.
 
 Covers static HTML dashboard generation:
 - Empty store export (zero crashes, valid HTML/JSON)
@@ -20,21 +20,23 @@ import subprocess
 from typing import Any, Sequence
 
 from knowtree.cli import main
-from knowtree.briefings import save_curated_briefing
-from knowtree.queries import build_summary_payload
-from knowtree.models import (
+from knowtree.briefing.feeds import save_curated_briefing
+from knowtree.core.queries import build_summary_payload
+from knowtree.core.models import (
     CourseOrigin,
     Signal,
     UserProfile,
 )
-from knowtree.storage import KnowTreeStore
-from knowtree.templates import (
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.templates import (
     OTHER_KNOWLEDGE_TEMPLATES,
     build_course_from_template,
     build_custom_course,
     find_template,
 )
-from knowtree.viz import _HTML_TEMPLATE, export_dashboard
+from knowtree.dashboard.render import export_dashboard, load_dashboard_assets
+
+DASHBOARD_HTML, DASHBOARD_CSS, DASHBOARD_JS = load_dashboard_assets()
 
 JSC_PATH = Path(
     "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
@@ -691,7 +693,7 @@ def test_group_box_aligns_flush_with_sibling_leaf_rows(tmp_path: Path) -> None:
 
 
 def test_research_workspace_styles_preserve_reading_and_responsive_contracts() -> None:
-    css = _HTML_TEMPLATE.split("<style>", 1)[1].split("</style>", 1)[0]
+    css = DASHBOARD_CSS
     assert "width: min(580px, 94vw)" in css
     assert "@media (max-width: 768px)" in css
     assert ":focus-visible" in css
@@ -714,14 +716,14 @@ def test_research_workspace_styles_preserve_reading_and_responsive_contracts() -
         "review-root", "drawer-backdrop", "leaf-drawer", "drawer-breadcrumb",
         "drawer-title", "drawer-close", "drawer-body",
     ):
-        assert _HTML_TEMPLATE.count(f'id="{element_id}"') == 1
+        assert DASHBOARD_HTML.count(f'id="{element_id}"') == 1
 
 
 def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) -> None:
     if not JSC_PATH.is_file():
         import pytest
         pytest.skip("JavaScriptCore jsc is unavailable")
-    from knowtree.briefings import BriefingReport, save_raw_briefing
+    from knowtree.briefing.feeds import BriefingReport, save_raw_briefing
 
     store = KnowTreeStore(tmp_path / "data")
     dangerous = '<script>alert("xss")</script>'
@@ -912,13 +914,13 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
 
 
 def test_briefing_compact_styles_and_controls() -> None:
-    css = _HTML_TEMPLATE.split("<style>", 1)[1].split("</style>", 1)[0]
+    css = DASHBOARD_CSS
     date_rule = re.search(r"\.briefing-date-bar\s*\{([^}]*)\}", css).group(1)
     for rule in ("display: flex", "flex-wrap: nowrap", "overflow-x: auto", "scrollbar-width: thin"):
         assert rule in date_rule
     button_rule = re.search(r"\.briefing-date-bar \.btn\s*\{([^}]*)\}", css).group(1)
     assert "flex-shrink: 0" in button_rule and "white-space: nowrap" in button_rule
-    assert '<div class="briefing-date-bar" id="briefing-date-chips"' in _HTML_TEMPLATE
+    assert '<div class="briefing-date-bar" id="briefing-date-chips"' in DASHBOARD_HTML
     assert ".briefing-status-list" not in css
     assert ".briefing-footer .briefing-meta" not in css
     for key, foreground, background in (("design", "#59a3c5", "#f4f9fc"), ("boundary", "#dca64a", "#fffaf0")):
@@ -932,14 +934,14 @@ def test_briefing_compact_styles_and_controls() -> None:
     assert ".briefing-view-toggle { max-width: 100%;" in mobile
     assert ".briefing-perspectives[hidden] { display: none; }" in css
     for element_id in ("briefing-channel-chips", "briefing-search", "briefing-view-toggle", "briefing-perspective-chips"):
-        assert _HTML_TEMPLATE.count(f'id="{element_id}"') == 1
+        assert DASHBOARD_HTML.count(f'id="{element_id}"') == 1
 
 
 def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(tmp_path: Path) -> None:
     if not JSC_PATH.is_file():
         import pytest
         pytest.skip("JavaScriptCore jsc is unavailable")
-    from knowtree.viz import render_dashboard_html
+    from knowtree.dashboard.render import render_dashboard_html
 
     store = KnowTreeStore(tmp_path / "data")
     html_path, data = export_dashboard(store, tmp_path / "static.html", today="2026-12-21")

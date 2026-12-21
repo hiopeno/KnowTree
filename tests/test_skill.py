@@ -8,9 +8,9 @@ import re
 from typing import Any, Sequence
 
 from knowtree.cli import main
-from knowtree.models import ChangeSource, CourseOrigin, Signal, SkipReason, UpdateStatus, UserProfile
-from knowtree.storage import KnowTreeStore
-from knowtree.templates import build_course_from_template, find_template
+from knowtree.core.models import ChangeSource, CourseOrigin, Signal, SkipReason, UpdateStatus, UserProfile
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.templates import build_course_from_template, find_template
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_MD = REPO_ROOT / "skill" / "knowtree-learning" / "SKILL.md"

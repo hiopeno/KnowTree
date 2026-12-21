@@ -10,11 +10,11 @@ import tomllib
 from types import ModuleType
 from typing import Any, Mapping
 
-from knowtree import curriculum_agent
-from knowtree import integrations
-from knowtree import onboarding
-from knowtree.models import CeilingMode, CourseOrigin, LeafNode
-from knowtree.storage import KnowTreeStore
+from knowtree import agent_runner as curriculum_agent
+from knowtree.setup import integrations
+from knowtree.setup import onboarding
+from knowtree.core.models import CeilingMode, CourseOrigin, LeafNode
+from knowtree.core.storage import KnowTreeStore
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "clean_local_data.py"
 
@@ -47,7 +47,7 @@ def _populate_knowtree_dir(base: Path) -> None:
 
 
 def test_briefings_clean_preserves_feeds_with_keep_config_and_interactions(tmp_path: Path) -> None:
-    from knowtree.briefings import init_feeds
+    from knowtree.briefing.feeds import init_feeds
     clean = _load_clean_script()
     workspace = tmp_path / "workspace"
     data_dir = workspace / "data"
@@ -274,7 +274,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "CS336" in cfg.user.focus_topics
     assert "Learn Claude Code" in cfg.user.focus_topics
     assert "CMU 11-768" in cfg.user.focus_topics
-    from knowtree.templates import OTHER_KNOWLEDGE_COURSE_IDS
+    from knowtree.core.templates import OTHER_KNOWLEDGE_COURSE_IDS
     courses = {c.course_id: c for c in store.list_courses()}
     assert set(courses.keys()) == {
         "math_linear_algebra",
@@ -539,7 +539,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         "probability_statistics.json",
     ]
 
-    from knowtree.templates import OTHER_KNOWLEDGE_COURSE_NAMES
+    from knowtree.core.templates import OTHER_KNOWLEDGE_COURSE_NAMES
     store = KnowTreeStore(data_dir)
     courses = {c.name: c for c in store.list_courses()}
     assert set(courses.keys()) == {
@@ -555,7 +555,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
 
 
 def test_init_skills_always_creates_other_knowledge_fallback(tmp_path: Path) -> None:
-    from knowtree.templates import OTHER_KNOWLEDGE_COURSE_IDS
+    from knowtree.core.templates import OTHER_KNOWLEDGE_COURSE_IDS
     data_dir = tmp_path / "data"
     home = tmp_path / "home"
     home.mkdir()
@@ -980,7 +980,7 @@ def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp
     assert dashboard_mod.main(["--data-dir", str(data_dir), "--port", "9001", "--no-open"],
         output_fn=out.append, open_fn=lambda url: opened.append(url) or True,
         popen_fn=fake_popen, health_fn=fake_health) == 0
-    assert spawned and spawned[0][1:4] == ["-m", "knowtree.dashboard_server", "--data-dir"]
+    assert spawned and spawned[0][1:4] == ["-m", "knowtree.dashboard.server", "--data-dir"]
     assert opened == [] and "http://127.0.0.1:9001/" in out[-1]
     assert dashboard_mod.main(["--data-dir", str(data_dir)], output_fn=out.append,
         open_fn=lambda url: opened.append(url) or True,
@@ -1244,8 +1244,8 @@ def test_remove_empty_installation_returns_without_confirmation(tmp_path: Path) 
 
 
 def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Path) -> None:
-    from knowtree.models import Signal, UserProfile
-    from knowtree.templates import build_custom_course
+    from knowtree.core.models import Signal, UserProfile
+    from knowtree.core.templates import build_custom_course
 
     mod = _load_clean_script()
     fake_home_data = tmp_path / "home_knowtree"
@@ -1526,7 +1526,7 @@ def test_start_rsshub_port_node_probe_status_daemon_and_stop(tmp_path: Path, mon
 
 def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
     cfg_mod = _load_named_script("configure_briefing", "configure_briefing.py")
-    from knowtree.briefings import load_feeds
+    from knowtree.briefing.feeds import load_feeds
 
     data_dir = tmp_path / "data"
     rsshub_dir = tmp_path / "RSSHub"
@@ -1534,7 +1534,7 @@ def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
     (rsshub_dir / ".env").write_text("# TWITTER_AUTH_TOKEN=\n", encoding="utf-8")
     assert not cfg_mod.has_twitter_auth_token(rsshub_dir)
 
-    from knowtree.briefing_sources import build_arxiv_url, normalize_x_handle
+    from knowtree.briefing.sources import build_arxiv_url, normalize_x_handle
     url = build_arxiv_url(
         ["context compression", "KV cache"],
         must_match=["agent", "LLM"],
@@ -1585,13 +1585,13 @@ def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
         output_fn=out.append,
     ) == 0
     reset_feeds = load_feeds(data_dir / "briefings")
-    from knowtree.briefings import DEFAULT_FEEDS
+    from knowtree.briefing.feeds import DEFAULT_FEEDS
     assert [f.id for f in reset_feeds] == [feed.id for feed in DEFAULT_FEEDS]
 
 
 def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -> None:
     run_mod = _load_named_script("run_briefing", "run_briefing.py")
-    from knowtree.briefings import init_feeds, load_seen
+    from knowtree.briefing.feeds import init_feeds, load_seen
 
     data_dir = tmp_path / "data"
     out_html = tmp_path / "dashboard.html"
@@ -1662,10 +1662,10 @@ def test_run_briefing_autostart_dry_run_and_failure_exit_codes(tmp_path: Path) -
 
 def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
     import pytest
-    from knowtree.briefings import load_feeds
+    from knowtree.briefing.feeds import load_feeds
 
     cfg = _load_named_script("configure_briefing_github", "configure_briefing.py")
-    from knowtree.briefing_sources import normalize_github_repo
+    from knowtree.briefing.sources import normalize_github_repo
     for raw in ("OpenHands/software-agent-sdk", "https://github.com/OpenHands/software-agent-sdk.git",
                 "https://github.com/OpenHands/software-agent-sdk/"):
         assert normalize_github_repo(raw) == ("OpenHands", "software-agent-sdk")
@@ -1674,7 +1674,7 @@ def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
                 "https://github.com/a/b?x=1", "http://github.com/a/b", "https://user@github.com/a/b"):
         with pytest.raises(ValueError):
             normalize_github_repo(raw)
-    from knowtree.briefing_sources import build_feed_from_spec
+    from knowtree.briefing.sources import build_feed_from_spec
     release = build_feed_from_spec("github", {"repo":"OpenHands/software-agent-sdk"})
     assert release.id == "github-openhands-software-agent-sdk-releases"
     assert release.url == "https://github.com/OpenHands/software-agent-sdk/releases.atom"
@@ -1706,8 +1706,8 @@ def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
 
 def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_path: Path, monkeypatch) -> None:
     import pytest
-    from knowtree import curriculum_agent as agent
-    from knowtree.briefings import DEFAULT_FEEDS, load_seen, save_feeds_config
+    from knowtree import agent_runner as agent
+    from knowtree.briefing.feeds import DEFAULT_FEEDS, load_seen, save_feeds_config
     run = _load_named_script("run_briefing_curate", "run_briefing.py")
     data = tmp_path / "data"
     save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
@@ -1747,7 +1747,7 @@ def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_pa
                     fetch_fn=fetch, output_fn=text_out.append) == 0
     assert len(prompts) == 2
     assert any("已保留当日既有简报" in line for line in text_out)
-    from knowtree.briefings import load_recent_briefings
+    from knowtree.briefing.feeds import load_recent_briefings
     latest = load_recent_briefings(data / "briefings", limit=1)[0]
     assert len(latest["items"]) == 1 and latest["items"][0]["title"] == "中文标题"
     # Explicit --include-seen re-curates and refreshes
@@ -1756,8 +1756,8 @@ def test_run_briefing_curates_rich_context_all_candidates_seen_and_dryrun(tmp_pa
 
 
 def test_run_briefing_curation_failure_fallback_no_double_fetch_and_all_failed(tmp_path: Path, monkeypatch) -> None:
-    from knowtree import curriculum_agent as agent
-    from knowtree.briefings import DEFAULT_FEEDS, load_seen, save_feeds_config
+    from knowtree import agent_runner as agent
+    from knowtree.briefing.feeds import DEFAULT_FEEDS, load_seen, save_feeds_config
     run = _load_named_script("run_briefing_fallback", "run_briefing.py")
     data = tmp_path / "data"
     save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
@@ -1791,7 +1791,7 @@ def test_run_briefing_curation_failure_fallback_no_double_fetch_and_all_failed(t
 
 
 def test_github_token_detection_and_api_only_hints_in_cli_and_menu(tmp_path: Path) -> None:
-    from knowtree.briefings import load_feeds
+    from knowtree.briefing.feeds import load_feeds
     cfg = _load_named_script("configure_briefing_github_token", "configure_briefing.py")
     rsshub = tmp_path / "RSSHub"
     assert not cfg.has_github_access_token(rsshub)
@@ -1835,10 +1835,10 @@ def test_github_token_detection_and_api_only_hints_in_cli_and_menu(tmp_path: Pat
 
 def test_configure_briefing_supports_x_list_urls_and_rejects_invalid_ids(tmp_path: Path) -> None:
     import pytest
-    from knowtree.briefings import load_feeds
+    from knowtree.briefing.feeds import load_feeds
 
     cfg = _load_named_script("configure_briefing_x_list", "configure_briefing.py")
-    from knowtree.briefing_sources import extract_x_list_id
+    from knowtree.briefing.sources import extract_x_list_id
     assert extract_x_list_id("https://x.com/i/lists/1585430245762441216") == "1585430245762441216"
     assert extract_x_list_id("https://twitter.com/i/lists/1585430245762441216/") == "1585430245762441216"
     assert extract_x_list_id("x.com/i/lists/1585430245762441216") == "1585430245762441216"
@@ -1872,7 +1872,7 @@ def test_configure_briefing_supports_x_list_urls_and_rejects_invalid_ids(tmp_pat
 def test_run_briefing_since_hours_defaults_to_24_and_can_disable(tmp_path: Path) -> None:
     from email.utils import format_datetime
     from datetime import timedelta, timezone
-    from knowtree.briefings import DEFAULT_FEEDS, save_feeds_config
+    from knowtree.briefing.feeds import DEFAULT_FEEDS, save_feeds_config
     run_mod = _load_named_script("run_briefing_since", "run_briefing.py")
     data = tmp_path / "data"
     save_feeds_config(data / "briefings", DEFAULT_FEEDS[:1])
@@ -1903,8 +1903,8 @@ def test_run_briefing_since_hours_defaults_to_24_and_can_disable(tmp_path: Path)
 
 
 def test_configure_briefing_add_blog_telegram_and_github_discussions(tmp_path: Path) -> None:
-    from knowtree.briefing_sources import SUPPORTED_CHANNELS
-    from knowtree.briefings import load_feeds
+    from knowtree.briefing.sources import SUPPORTED_CHANNELS
+    from knowtree.briefing.feeds import load_feeds
     cfg = _load_named_script("configure_briefing_all_channels", "configure_briefing.py")
     output = []
     data = tmp_path / "data"

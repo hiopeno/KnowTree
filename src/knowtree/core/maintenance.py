@@ -7,21 +7,21 @@ import json
 from pathlib import Path
 from typing import Any, Sequence
 
-from knowtree.models import (
+from knowtree.core.models import (
     ChangeSource, ChangelogEntry, CeilingMode, Course, FALLBACK_LEAF_NAME, GroupNode, KnowledgeNode,
     LeafNode, ModuleNode,
 )
-from knowtree.scoring import collect_leaves, initial_ceiling, make_leaf, recompute_course_mastery
-from knowtree.storage import (
+from knowtree.core.scoring import collect_leaves, initial_ceiling, make_leaf, recompute_course_mastery
+from knowtree.core.storage import (
     InvalidPathError, KnowTreeStore, atomic_write_text, parse_path,
 )
-from knowtree.templates import (
+from knowtree.core.templates import (
     build_course_from_template,
     find_other_knowledge_template,
     is_other_knowledge_course,
     validate_and_build_course_spec,
 )
-from knowtree.utils import normalize_key
+from knowtree.core.utils import normalize_key
 
 
 def _spec_matches_course_skeleton(spec_course: Course, current_course: Course) -> bool:

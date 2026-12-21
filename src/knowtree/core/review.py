@@ -10,20 +10,20 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Sequence
 
-from knowtree.models import (
+from knowtree.core.models import (
     Course,
     LeafNode,
     EBBINGHAUS_COOLDOWN_DAYS,
     MAX_MASTERY,
 )
-from knowtree.scoring import (
+from knowtree.core.scoring import (
     get_mastery_label,
     get_mastery_tier,
     get_next_eligible_date,
     is_ebbinghaus_cooldown_ready,
 )
-from knowtree.storage import KnowTreeStore
-from knowtree.utils import iter_course_leaves, resolve_date
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.utils import iter_course_leaves, resolve_date
 
 
 @dataclass(frozen=True)

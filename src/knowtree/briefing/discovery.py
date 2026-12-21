@@ -7,14 +7,14 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from knowtree import curriculum_agent as agent
-from knowtree.briefing_sources import (
+from knowtree import REPO_ROOT, agent_runner as agent
+from knowtree.briefing.sources import (
     DEFAULT_RSSHUB_URL, SUPPORTED_CHANNELS, build_feed_from_spec, list_rsshub_namespaces, probe_feed,
 )
-from knowtree.briefings import FeedConfig, load_feeds
+from knowtree.briefing.feeds import FeedConfig, load_feeds
 
 DISCOVERY_PROTOCOL_VERSION = 1
-DEFAULT_RSSHUB_DIR = agent.DEFAULT_REPO_ROOT / "RSSHub"
+DEFAULT_RSSHUB_DIR = REPO_ROOT / "RSSHub"
 
 
 def build_discovery_prompt(query: str, channels: Sequence[str], briefings_dir: Path, *,

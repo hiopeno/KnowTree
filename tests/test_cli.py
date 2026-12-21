@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 
 from knowtree.cli import build_parser, main
-from knowtree.models import CourseOrigin, Signal, UserProfile
-from knowtree.storage import KnowTreeStore
-from knowtree.templates import build_custom_course
+from knowtree.core.models import CourseOrigin, Signal, UserProfile
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.templates import build_custom_course
 
 
 def run(args: list[str]) -> tuple[int, str, str]:
@@ -48,7 +48,7 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
         calls["count"] += 1
         return original()
     store.list_courses = counting_list
-    from knowtree.queries import build_get_payload
+    from knowtree.core.queries import build_get_payload
     batch = build_get_payload(store, ["课程甲", "课程甲/运行时/REPL", "不存在/模块"])
     assert calls["count"] == 1
     assert batch["count"] == 2 and len(batch["errors"]) == 1

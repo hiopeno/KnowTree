@@ -13,8 +13,8 @@ import tempfile
 from typing import Any, Sequence
 from urllib.parse import quote, urlsplit
 
-from knowtree.models import SourceKind, SourceRef
-from knowtree.utils import format_timestamp_minute
+from knowtree.core.models import SourceKind, SourceRef
+from knowtree.core.utils import format_timestamp_minute
 
 
 def normalize_source_inputs(raw_sources: Any) -> list[dict[str, Any]]:

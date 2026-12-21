@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from knowtree.models import (
+from knowtree.core.models import (
     EBBINGHAUS_COOLDOWN_DAYS,
     CeilingMode,
     ChangeSource,
@@ -25,7 +25,7 @@ from knowtree.models import (
     SkipReason,
     UpdateStatus,
 )
-from knowtree.scoring import (
+from knowtree.core.scoring import (
     apply_manual_set,
     apply_signal,
     compute_discipline_mastery,
@@ -42,7 +42,7 @@ from knowtree.scoring import (
     resolve_initial_rating,
     round_half_up_div,
 )
-from knowtree.templates import build_custom_course
+from knowtree.core.templates import build_custom_course
 
 
 # ---------------------------------------------------------------------------
@@ -416,7 +416,7 @@ class TestThreeSignalsNewAndExisting:
         assert raw["learned_entries"] == []
 
     def test_weak_leaf_uses_misconception_semantics(self) -> None:
-        from knowtree.utils import is_weak_leaf
+        from knowtree.core.utils import is_weak_leaf
 
         unfamiliar = LeafNode(id="u", name="陌生", mastery=30, ceiling=100,
                               evidence_count=1)

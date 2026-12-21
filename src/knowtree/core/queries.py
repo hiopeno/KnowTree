@@ -6,20 +6,20 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal, Sequence
 
-from knowtree.models import (
+from knowtree.core.models import (
     EBBINGHAUS_COOLDOWN_DAYS, CeilingMode, Course, GroupNode, KnowledgeNode,
     LeafNode, ModuleNode,
 )
-from knowtree.review import build_review_report
-from knowtree.scoring import (
+from knowtree.core.review import build_review_report
+from knowtree.core.scoring import (
     collect_leaves, compute_discipline_mastery, get_mastery_label,
     get_mastery_tier, get_next_eligible_date, is_ebbinghaus_cooldown_ready,
 )
-from knowtree.storage import (
+from knowtree.core.storage import (
     KnowTreeError, KnowTreeStore, ResolvedTarget,
     resolve_path_in_courses,
 )
-from knowtree.utils import normalize_key, resolve_date, summarize_changelog
+from knowtree.core.utils import normalize_key, resolve_date, summarize_changelog
 
 
 @dataclass(frozen=True)
@@ -160,7 +160,7 @@ def build_summary_payload(store: KnowTreeStore, *, today: str | None = None) -> 
 
 
 def _select_recent_weak_nodes(courses: Sequence[Course], *, limit: int) -> list[dict[str, Any]]:
-    from knowtree.utils import is_weak_leaf, iter_course_leaves
+    from knowtree.core.utils import is_weak_leaf, iter_course_leaves
     records = [r for course in courses for r in iter_course_leaves(course) if is_weak_leaf(r.leaf)]
     records.sort(key=lambda rec: rec.leaf.mastery)
     records.sort(key=lambda rec: rec.leaf.last_seen_at or "", reverse=True)

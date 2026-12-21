@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 from typing import Any, Callable, Sequence
 
-from knowtree.models import (
+from knowtree.core.models import (
     CeilingMode,
     ChangeSource,
     CourseOrigin,
@@ -21,26 +21,26 @@ from knowtree.models import (
     Signal,
     UpdateStatus,
 )
-from knowtree.sources import normalize_source_inputs
-from knowtree.briefings import (
+from knowtree.core.attachments import normalize_source_inputs
+from knowtree.briefing.feeds import (
     BriefingReport, DEFAULT_FETCH_TIMEOUT, fetch_briefings, init_feeds,
     load_recent_briefings, save_curated_briefing,
 )
-from knowtree.briefing_curator import build_briefing_curation_prompt, curate_briefing
-from knowtree.curriculum_agent import DEFAULT_PRINT_TIMEOUT
-from knowtree.review import build_store_review_report
-from knowtree.scoring import (
+from knowtree.briefing.curator import build_briefing_curation_prompt, curate_briefing
+from knowtree.agent_runner import DEFAULT_PRINT_TIMEOUT
+from knowtree.core.review import build_store_review_report
+from knowtree.core.scoring import (
     collect_leaves,
 )
-from knowtree.storage import (
+from knowtree.core.storage import (
     KnowTreeError,
     KnowTreeStore,
     UpdateOutcome,
 )
-from knowtree.templates import build_course_from_template, find_template
-from knowtree.viz import export_dashboard, open_in_browser
-from knowtree.utils import format_timestamp_minute
-from knowtree.queries import (
+from knowtree.core.templates import build_course_from_template, find_template
+from knowtree.dashboard.render import export_dashboard, open_in_browser
+from knowtree.core.utils import format_timestamp_minute
+from knowtree.core.queries import (
     build_get_payload,
     build_history_payload,
     build_search_payload,

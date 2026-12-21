@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from knowtree.models import (
+from knowtree.core.models import (
     CeilingMode,
     ChangeSource,
     Course,
@@ -29,10 +29,10 @@ from knowtree.models import (
     UpdateStatus,
     UserProfile,
 )
-from knowtree.maintenance import reset_interactions
-from knowtree.queries import search_nodes
-from knowtree.scoring import collect_leaves
-from knowtree.storage import (
+from knowtree.core.maintenance import reset_interactions
+from knowtree.core.queries import search_nodes
+from knowtree.core.scoring import collect_leaves
+from knowtree.core.storage import (
     AlreadyInitializedError,
     ConfigNotFoundError,
     CourseAlreadyExistsError,
@@ -48,7 +48,7 @@ from knowtree.storage import (
     parse_path,
     resolve_data_dir,
 )
-from knowtree.templates import (
+from knowtree.core.templates import (
     OTHER_KNOWLEDGE_COURSE_IDS,
     OTHER_KNOWLEDGE_COURSE_NAMES,
     OTHER_KNOWLEDGE_TEMPLATES,
@@ -534,8 +534,8 @@ class TestDynamicPathGrowthAndMatching:
         self,
         tmp_path: Path,
     ) -> None:
-        from knowtree.models import ERR_MODULE_NOT_FOUND
-        from knowtree.storage import CourseModuleNotFoundError
+        from knowtree.core.models import ERR_MODULE_NOT_FOUND
+        from knowtree.core.storage import CourseModuleNotFoundError
 
         store = _init_os_store(tmp_path, os_rating=30)
         with pytest.raises(CourseModuleNotFoundError) as exc_info:

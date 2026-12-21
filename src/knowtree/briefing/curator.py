@@ -8,12 +8,12 @@ from pathlib import Path
 import sys
 from typing import Any, Callable, Sequence
 
-from knowtree import curriculum_agent as agent
-from knowtree.briefings import (
+from knowtree import agent_runner as agent
+from knowtree.briefing.feeds import (
     BriefingReport, _integer, _object, _strings, _text,
 )
-from knowtree.queries import build_summary_payload
-from knowtree.storage import KnowTreeStore
+from knowtree.core.queries import build_summary_payload
+from knowtree.core.storage import KnowTreeStore
 
 PERSPECTIVES = ("【设计取舍】", "【踩坑与边界】")
 DEFAULT_CURATION_MODEL = agent.DEFAULT_CODEX_MODEL

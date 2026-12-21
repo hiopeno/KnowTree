@@ -4,12 +4,12 @@ import json
 from pathlib import Path
 import socket
 
-from knowtree.briefings import load_feeds
-from knowtree import curriculum_agent as agent
-from knowtree.briefing_discovery import (
+from knowtree.briefing.feeds import load_feeds
+from knowtree import agent_runner as agent
+from knowtree.briefing.discovery import (
     DISCOVERY_PROTOCOL_VERSION, build_discovery_prompt, discover_briefing_feeds,
 )
-from knowtree.briefing_sources import build_feed_from_spec
+from knowtree.briefing.sources import build_feed_from_spec
 
 RSS = b'<rss><channel><item><title>Real result</title><link>https://public.example/item</link></item></channel></rss>'
 
@@ -63,7 +63,7 @@ def test_discovery_constructs_deduplicates_probes_and_never_persists(tmp_path: P
 def test_discovery_marks_existing_subscription_and_skips_invalid_specs(tmp_path: Path):
     directory = tmp_path / "briefings"
     feed = build_feed_from_spec("blog", {"url_or_route":"https://public.example/feed.xml"})
-    from knowtree.briefings import save_feeds_config
+    from knowtree.briefing.feeds import save_feeds_config
     save_feeds_config(directory, [feed])
     def runner(prompt, **kwargs):
         return 0, json.dumps({"summary":"ok", "candidates":[

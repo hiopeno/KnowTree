@@ -10,11 +10,11 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import pytest
 
-from knowtree import dashboard_server as ds
-from knowtree.briefings import BriefingReport
-from knowtree.models import UserProfile
-from knowtree.storage import KnowTreeStore
-from knowtree.templates import build_custom_course
+from knowtree.dashboard import server as ds
+from knowtree.briefing.feeds import BriefingReport
+from knowtree.core.models import UserProfile
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.templates import build_custom_course
 
 
 def make_store(path: Path) -> KnowTreeStore:
@@ -114,7 +114,7 @@ def test_feed_api_preview_add_patch_delete_and_json_invariants(http_service):
 
 def test_add_feed_same_id_different_url_allocates_unique_id(http_service):
     service, _, _ = http_service
-    from knowtree.briefings import FeedConfig
+    from knowtree.briefing.feeds import FeedConfig
     colliding = FeedConfig("x-elonmusk", "Other X source", "x", "http://localhost:1200/twitter/user/another_user")
     result = service.add_feeds({"feeds":[colliding.to_dict()]})
     assert result["added"] == ["x-elonmusk_2"]
@@ -144,7 +144,7 @@ def test_discovery_job_and_refresh_conflict_and_completion(http_service, monkeyp
     discovery = wait_job(service, started["job_id"])
     assert discovery["status"] == "succeeded" and discovery["result"]["query"] == "MCP"
     assert request(service, "/api/jobs/missing")[0] == 404
-    from knowtree.briefings import save_curated_briefing
+    from knowtree.briefing.feeds import save_curated_briefing
     save_curated_briefing(service.store.briefings_dir, {"date":"2026-12-21", "generated_at":"2026-12-21 09:00",
         "overview":"原有概览", "items":[{"id":"old", "feed_id":"old", "feed_name":"Old", "channel":"github", "title":"保留条目"}]})
     fetch_kwargs = []

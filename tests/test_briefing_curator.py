@@ -8,11 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from knowtree import briefings as b, briefing_curator as c, curriculum_agent as agent
+from knowtree.briefing import feeds as b, curator as c
+from knowtree import agent_runner as agent
 from knowtree.cli import main
-from knowtree.models import UserProfile
-from knowtree.storage import KnowTreeStore
-from knowtree.templates import build_custom_course
+from knowtree.core.models import UserProfile
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.templates import build_custom_course
 
 
 @pytest.fixture(autouse=True)

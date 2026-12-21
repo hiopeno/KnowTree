@@ -1,7 +1,7 @@
 """Client integration management: Skill mounting/unmounting, Sticky Rules, and MCP config.
 
 Single source of truth for Codex (`agents`), Antigravity, and Claude Code integrations
-used by `knowtree.onboarding`, `scripts/init_skills.py`, and `scripts/remove_skills.py`.
+used by `knowtree.setup.onboarding`, `scripts/init_skills.py`, and `scripts/remove_skills.py`.
 """
 
 from __future__ import annotations
@@ -16,10 +16,11 @@ import shutil
 import tomllib
 from typing import Any, Callable, Sequence
 
-from knowtree.storage import atomic_write_json, atomic_write_text
-from knowtree.utils import split_csv_tokens
+from knowtree import REPO_ROOT
+from knowtree.core.storage import atomic_write_json, atomic_write_text
+from knowtree.core.utils import split_csv_tokens
 
-DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+DEFAULT_REPO_ROOT = REPO_ROOT
 DEFAULT_SKILLS_SOURCE_DIR = DEFAULT_REPO_ROOT / "skill"
 
 @dataclass(frozen=True)

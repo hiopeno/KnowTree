@@ -17,12 +17,12 @@ if sys.version_info < (3, 11) and VENV_PYTHON.exists():
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from knowtree.briefing_sources import (
+from knowtree.briefing.sources import (
     DEFAULT_RSSHUB_URL, FeedConfig, build_arxiv_feed, build_feed_from_spec,
     build_x_feed, has_github_access_token, has_twitter_auth_token, split_terms,
 )
-from knowtree.briefings import init_feeds, save_feeds_config  # noqa: E402
-from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
+from knowtree.briefing.feeds import init_feeds, save_feeds_config  # noqa: E402
+from knowtree.core.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 
 DEFAULT_RSSHUB_DIR = REPO_ROOT / "RSSHub"
 def _upsert_feed(feeds: list[FeedConfig], new_feed: FeedConfig) -> tuple[list[FeedConfig], str]:

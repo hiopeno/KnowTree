@@ -16,7 +16,8 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None  # type: ignore[assignment]
 
-from knowtree.models import (
+from knowtree import REPO_ROOT
+from knowtree.core.models import (
     CeilingMode,
     ChangeSource,
     ChangelogEntry,
@@ -46,8 +47,8 @@ from knowtree.models import (
     UpdateStatus,
     UserProfile,
 )
-from knowtree.sources import SourceArchive, SourceStageSession
-from knowtree.scoring import (
+from knowtree.core.attachments import SourceArchive, SourceStageSession
+from knowtree.core.scoring import (
     apply_manual_set,
     apply_signal,
     collect_leaves,
@@ -55,7 +56,7 @@ from knowtree.scoring import (
     make_leaf,
     recompute_course_mastery,
 )
-from knowtree.templates import (
+from knowtree.core.templates import (
     OTHER_KNOWLEDGE_COURSE_NAMES,
     OTHER_KNOWLEDGE_DISCIPLINE,
     build_course_from_template,
@@ -64,13 +65,13 @@ from knowtree.templates import (
     is_other_knowledge_course,
     validate_and_build_course_spec,
 )
-from knowtree.utils import (
+from knowtree.core.utils import (
     make_unique_id, normalize_key, resolve_date, resolve_date_and_timestamp,
     slugify_id,
 )
 
 ENV_KNOWTREE_HOME: str = "KNOWTREE_HOME"
-DEFAULT_DATA_DIR: Path = Path(__file__).resolve().parent.parent.parent / "data"
+DEFAULT_DATA_DIR: Path = REPO_ROOT / "data"
 
 
 # ---------------------------------------------------------------------------

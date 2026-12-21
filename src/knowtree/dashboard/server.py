@@ -14,19 +14,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import unquote, urlsplit
 
-from knowtree.briefing_curator import curate_briefing
-from knowtree.briefing_discovery import discover_briefing_feeds
-from knowtree.briefing_sources import (
+from knowtree import REPO_ROOT
+from knowtree.briefing.curator import curate_briefing
+from knowtree.briefing.discovery import discover_briefing_feeds
+from knowtree.briefing.sources import (
     DEFAULT_RSSHUB_URL, SUPPORTED_CHANNELS, build_feed_from_spec, has_github_access_token,
     has_twitter_auth_token, probe_feed, validate_probe_url,
 )
-from knowtree.briefings import (
+from knowtree.briefing.feeds import (
     fetch_briefings, init_feeds, load_feeds,
     save_curated_briefing, save_feeds_config, save_raw_briefing,
 )
-from knowtree.storage import KnowTreeStore, atomic_write_json
-from knowtree.utils import make_unique_id
-from knowtree.viz import build_dashboard_data, render_dashboard_html
+from knowtree.core.storage import KnowTreeStore, atomic_write_json
+from knowtree.core.utils import make_unique_id
+from knowtree.dashboard.render import build_dashboard_data, render_dashboard_html
 
 MAX_BODY_BYTES = 256 * 1024
 DEFAULT_PORT = 8765
@@ -97,7 +98,7 @@ class DashboardService:
         self.data_dir = self.store.data_dir
         self.port = port
         self.date_override = date_override
-        self.rsshub_dir = rsshub_dir or (Path(__file__).resolve().parents[2] / "RSSHub")
+        self.rsshub_dir = rsshub_dir or (REPO_ROOT / "RSSHub")
         self.rsshub_base_url = rsshub_base_url
         self.session_token = session_token or secrets.token_urlsafe(32)
         self.probe_fn = probe_fn
@@ -139,7 +140,7 @@ class DashboardService:
         validate_probe_url(feed.url, rsshub_base_url=self.rsshub_base_url)
         result = self.probe_fn(feed, rsshub_base_url=self.rsshub_base_url, rsshub_dir=self.rsshub_dir)
         if result.get("resolved_url"):
-            from knowtree.briefings import FeedConfig
+            from knowtree.briefing.feeds import FeedConfig
             feed = FeedConfig(feed.id, feed.name, feed.channel, result["resolved_url"], feed.enabled, feed.limit, feed.tags)
         with self.feeds_lock:
             existing = load_feeds(self.store.briefings_dir) if (self.store.briefings_dir / "feeds.json").exists() else []
@@ -156,7 +157,7 @@ class DashboardService:
             known_ids = {feed.id for feed in feeds}
             added, skipped = [], []
             for raw in incoming:
-                from knowtree.briefings import FeedConfig
+                from knowtree.briefing.feeds import FeedConfig
                 feed = FeedConfig.from_dict(raw)
                 validate_probe_url(feed.url, rsshub_base_url=self.rsshub_base_url)
                 if feed.url in known:
@@ -183,7 +184,7 @@ class DashboardService:
                 if feed.id == feed_id:
                     updated = feed.to_dict()
                     updated.update(body)
-                    from knowtree.briefings import FeedConfig
+                    from knowtree.briefing.feeds import FeedConfig
                     feeds[index] = FeedConfig.from_dict(updated)
                     save_feeds_config(self.store.briefings_dir, feeds)
                     return {"ok": True, "feed": feeds[index].to_dict()}
@@ -366,7 +367,7 @@ def make_handler(service: DashboardService):
 
 def _ensure_rsshub(rsshub_dir: Path) -> None:
     """Start RSSHub through its existing manager only when callers need local routes."""
-    script = Path(__file__).resolve().parents[2] / "scripts" / "rsshub_start.py"
+    script = REPO_ROOT / "scripts" / "rsshub_start.py"
     import subprocess
     result = subprocess.run([sys.executable, str(script), "--rsshub-dir", str(rsshub_dir), "--daemon"],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -402,7 +403,7 @@ def serve(data_dir: Path | str, *, port: int = DEFAULT_PORT, date_override: str 
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
-    parser = argparse.ArgumentParser(prog="python -m knowtree.dashboard_server")
+    parser = argparse.ArgumentParser(prog="python -m knowtree.dashboard.server")
     parser.add_argument("--data-dir", required=True)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--date")

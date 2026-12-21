@@ -5,9 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-from knowtree.models import CourseOrigin, UserProfile
-from knowtree.storage import KnowTreeStore
-from knowtree.templates import build_custom_course
+from knowtree.core.models import CourseOrigin, UserProfile
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.templates import build_custom_course
 
 
 def _store(path: Path) -> KnowTreeStore:
@@ -49,7 +49,7 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     update_tool = next(tool for tool in tools if tool["name"] == "knowtree_update")
     for category in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济", "哲学"):
         assert category in update_tool["description"]
-    from knowtree.models import SourceKind
+    from knowtree.core.models import SourceKind
     source_schema = update_tool["inputSchema"]["properties"]["events"]["items"]["properties"]["sources"]
     assert source_schema["items"]["properties"]["kind"]["enum"] == [kind.value for kind in SourceKind]
 

@@ -23,7 +23,7 @@ def _bootstrap() -> None:
 
 _bootstrap()
 
-from knowtree.integrations import (  # noqa: E402
+from knowtree.setup.integrations import (  # noqa: E402
     CLIENT_SPECS,
     DEFAULT_SKILLS_SOURCE_DIR,
     collect_removal_candidates,
@@ -35,7 +35,7 @@ from knowtree.integrations import (  # noqa: E402
     resolve_clients_for_targets,
     resolve_target_dirs,
 )
-from knowtree.utils import split_csv_tokens  # noqa: E402
+from knowtree.core.utils import split_csv_tokens  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -21,12 +21,12 @@ for extra_dir in (SRC_DIR, SCRIPTS_DIR):
     if str(extra_dir) not in sys.path:
         sys.path.insert(0, str(extra_dir))
 
-from knowtree.briefings import (DEFAULT_FETCH_TIMEOUT, FeedConfig, fetch_briefings, init_feeds,
+from knowtree.briefing.feeds import (DEFAULT_FETCH_TIMEOUT, FeedConfig, fetch_briefings, init_feeds,
                                save_curated_briefing, save_raw_briefing)  # noqa: E402
-from knowtree.briefing_curator import curate_briefing  # noqa: E402
-from knowtree.curriculum_agent import DEFAULT_PRINT_TIMEOUT  # noqa: E402
-from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
-from knowtree.viz import export_dashboard, open_in_browser  # noqa: E402
+from knowtree.briefing.curator import curate_briefing  # noqa: E402
+from knowtree.agent_runner import DEFAULT_PRINT_TIMEOUT  # noqa: E402
+from knowtree.core.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
+from knowtree.dashboard.render import export_dashboard, open_in_browser  # noqa: E402
 from rsshub_start import DEFAULT_RSSHUB_DIR, ensure_rsshub_running  # noqa: E402
 
 DEFAULT_OUTPUT_PATH = REPO_ROOT / "dashboard.html"

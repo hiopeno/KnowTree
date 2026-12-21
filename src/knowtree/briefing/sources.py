@@ -11,10 +11,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, quote_plus, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from knowtree.briefings import (
+from knowtree.briefing.feeds import (
     FeedConfig, _diagnose_error, parse_feed, sanitize_http_url,
 )
-from knowtree.utils import make_unique_id, slugify_id
+from knowtree.core.utils import make_unique_id, slugify_id
 
 DEFAULT_RSSHUB_URL = "http://localhost:1200"
 SUPPORTED_CHANNELS = ("github", "arxiv", "x", "blog", "telegram")

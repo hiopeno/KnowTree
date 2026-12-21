@@ -25,8 +25,8 @@ def _bootstrap() -> None:
 
 _bootstrap()
 
-from knowtree.maintenance import reset_interactions  # noqa: E402
-from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
+from knowtree.core.maintenance import reset_interactions  # noqa: E402
+from knowtree.core.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
 
 # 仅允许在数据目录内清理的 KnowTree 已知产物名称（all 模式）
 KNOWN_DATA_FILES: tuple[str, ...] = (

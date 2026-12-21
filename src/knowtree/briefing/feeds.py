@@ -17,7 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 import xml.etree.ElementTree as ET
 
-from knowtree.storage import atomic_write_json
+from knowtree.core.storage import atomic_write_json
 
 
 def _text(value: Any, name: str, *, required: bool = False) -> str:

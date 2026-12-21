@@ -4,7 +4,7 @@ Coordinates:
 - Discovering and mounting local `skill/*/SKILL.md` bundles into Agent clients
 - Idempotent course imports based on files already present on disk
 - Interactive, non-interactive, and config-driven course plan construction
-- Per-course loading via Agent retrieval (`knowtree.curriculum_agent`),
+- Per-course loading via Agent retrieval (`knowtree.agent_runner`),
   built-in templates, or local Spec JSON files
 - Status reporting and optional static dashboard export
 """
@@ -17,12 +17,11 @@ from pathlib import Path
 import shutil
 from typing import Any, Callable, Mapping, Sequence
 
-from knowtree.curriculum_agent import (
+from knowtree.agent_runner import (
     AgentRunner,
     DEFAULT_MAX_RETRIES,
     DEFAULT_PRINT_TIMEOUT,
     DEFAULT_REPO_ROOT,
-    build_curriculum_prompt,
     default_output,
     extract_json_object_from_text,
     find_agy_binary,
@@ -30,7 +29,7 @@ from knowtree.curriculum_agent import (
     make_custom_cmd_runner,
     resolve_default_model,
 )
-from knowtree.integrations import (
+from knowtree.setup.integrations import (
     CLIENT_SPECS,
     DEFAULT_SKILLS_SOURCE_DIR,
     discover_skills,
@@ -43,22 +42,23 @@ from knowtree.integrations import (
     resolve_mcp_clients,
     resolve_target_dirs,
 )
-from knowtree.models import (
+from knowtree.setup.curriculum import build_curriculum_prompt
+from knowtree.core.models import (
     CeilingMode,
     Course,
     CourseOrigin,
     UserProfile,
 )
-from knowtree.scoring import (
+from knowtree.core.scoring import (
     collect_leaves,
     resolve_initial_rating,
 )
-from knowtree.storage import (
+from knowtree.core.storage import (
     KnowTreeStore,
     atomic_write_json,
     resolve_data_dir,
 )
-from knowtree.templates import (
+from knowtree.core.templates import (
     CourseTemplate,
     OTHER_KNOWLEDGE_TEMPLATES,
     build_course_from_template,
@@ -68,8 +68,8 @@ from knowtree.templates import (
     list_builtin_templates,
     validate_and_build_course_spec,
 )
-from knowtree.utils import normalize_key, resolve_date_and_timestamp, slugify_id, split_csv_tokens
-from knowtree.viz import export_dashboard
+from knowtree.core.utils import normalize_key, resolve_date_and_timestamp, slugify_id, split_csv_tokens
+from knowtree.dashboard.render import export_dashboard
 
 DEFAULT_SPECS_DIR = DEFAULT_REPO_ROOT / "data" / "specs"
 DEFAULT_SOURCE_DIR = DEFAULT_REPO_ROOT / "data" / "chat_file_source"

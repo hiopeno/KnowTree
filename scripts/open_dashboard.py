@@ -23,9 +23,9 @@ for path in (SRC_DIR, SCRIPTS_DIR):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from knowtree.dashboard_server import DEFAULT_PORT  # noqa: E402
-from knowtree.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
-from knowtree.viz import open_url_in_browser  # noqa: E402
+from knowtree.dashboard.server import DEFAULT_PORT  # noqa: E402
+from knowtree.core.storage import KnowTreeStore, resolve_data_dir  # noqa: E402
+from knowtree.dashboard.render import open_url_in_browser  # noqa: E402
 
 DEFAULT_RSSHUB_DIR = REPO_ROOT / "RSSHub"
 
@@ -123,7 +123,7 @@ def main(argv: Sequence[str] | None = None, *, output_fn: Callable[[str], None] 
     if state is None:
         log_path = store.data_dir / ".dashboard_server.log"
         with log_path.open("ab") as log_file:
-            popen_fn([sys.executable, "-m", "knowtree.dashboard_server", "--data-dir", str(store.data_dir),
+            popen_fn([sys.executable, "-m", "knowtree.dashboard.server", "--data-dir", str(store.data_dir),
                       "--port", str(args.port), "--rsshub-dir", str(Path(args.rsshub_dir).expanduser()),
                       *( ["--date", args.date] if args.date else [])],
                      cwd=str(REPO_ROOT), stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT,

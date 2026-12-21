@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Sequence
 
-from knowtree.models import (
+from knowtree.core.models import (
     CeilingMode,
     ChangeSource,
     Course,
@@ -43,7 +43,7 @@ from knowtree.models import (
     validate_mastery,
     validate_non_negative_int,
 )
-from knowtree.utils import format_timestamp_minute, resolve_date, resolve_date_and_timestamp
+from knowtree.core.utils import format_timestamp_minute, resolve_date, resolve_date_and_timestamp
 
 STEP_UP: int = 10
 MISCONCEPTION_PENALTY: int = 20

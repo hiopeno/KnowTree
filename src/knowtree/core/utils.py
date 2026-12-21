@@ -16,7 +16,7 @@ import hashlib
 import re
 from typing import Any, Sequence
 
-from knowtree.models import (
+from knowtree.core.models import (
     ChangeSource,
     ChangelogEntry,
     Course,

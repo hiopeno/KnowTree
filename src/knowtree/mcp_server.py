@@ -8,12 +8,12 @@ import sys
 from typing import Any
 
 from knowtree import __version__
-from knowtree.integrations import COMPANION_PROTOCOL_INSTRUCTIONS
-from knowtree.models import ERR_INVALID_ARGUMENT, NonLeafPolicy, Signal, SourceKind
-from knowtree.queries import build_get_payload, build_history_payload, build_search_payload, build_summary_payload
-from knowtree.review import build_store_review_report
-from knowtree.storage import KnowTreeError, KnowTreeStore
-from knowtree.sources import normalize_source_inputs
+from knowtree.setup.integrations import COMPANION_PROTOCOL_INSTRUCTIONS
+from knowtree.core.models import ERR_INVALID_ARGUMENT, NonLeafPolicy, Signal, SourceKind
+from knowtree.core.queries import build_get_payload, build_history_payload, build_search_payload, build_summary_payload
+from knowtree.core.review import build_store_review_report
+from knowtree.core.storage import KnowTreeError, KnowTreeStore
+from knowtree.core.attachments import normalize_source_inputs
 
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 

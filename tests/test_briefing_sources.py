@@ -5,7 +5,7 @@ import socket
 
 import pytest
 
-from knowtree.briefing_sources import (
+from knowtree.briefing.sources import (
     SUPPORTED_CHANNELS, build_feed_from_spec, discover_rss_url_from_html,
     has_github_access_token, has_twitter_auth_token, list_rsshub_namespaces,
     probe_feed, validate_probe_url,
@@ -74,7 +74,7 @@ def test_blog_html_rss_sniff_and_single_probe_resolves_url():
 
 
 def test_redirect_hop_revalidates_destination():
-    from knowtree.briefing_sources import _CheckedRedirectHandler
+    from knowtree.briefing.sources import _CheckedRedirectHandler
     handler = _CheckedRedirectHandler(base_url="http://localhost:1200", resolver_fn=resolver_private)
     with pytest.raises(ValueError, match="非公网"):
         handler.redirect_request(None, None, 302, "Found", {}, "https://redirect.example/private")
@@ -97,7 +97,7 @@ def test_rsshub_namespaces_and_token_booleans_without_secret_exposure(tmp_path: 
 
 
 def test_external_probe_keeps_default_proxy_but_loopback_disables_it(monkeypatch):
-    import knowtree.briefing_sources as sources
+    import knowtree.briefing.sources as sources
     class Response:
         def __enter__(self): return self
         def __exit__(self, *args): return False

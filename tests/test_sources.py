@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from knowtree.models import CourseOrigin, LearningEntry, SourceKind, SourceRef, UserProfile
-from knowtree.scoring import collect_leaves
-from knowtree.sources import SourceArchive, normalize_source_inputs
-from knowtree.storage import KnowTreeStore
-from knowtree.templates import build_custom_course
+from knowtree.core.models import CourseOrigin, LearningEntry, SourceKind, SourceRef, UserProfile
+from knowtree.core.scoring import collect_leaves
+from knowtree.core.attachments import SourceArchive, normalize_source_inputs
+from knowtree.core.storage import KnowTreeStore
+from knowtree.core.templates import build_custom_course
 
 
 def _store(root: Path, source_dir: Path) -> KnowTreeStore:

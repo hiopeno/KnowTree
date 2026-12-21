@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""KnowTree 一体化初始化入口脚本（直接调用 `knowtree.onboarding.run_onboarding`）。
+"""KnowTree 一体化初始化入口脚本（直接调用 `knowtree.setup.onboarding.run_onboarding`）。
 
 常用示例：
   python3 scripts/init_skills.py
@@ -34,6 +34,6 @@ def _bootstrap() -> None:
 
 if __name__ == "__main__":
     _bootstrap()
-    from knowtree.onboarding import run_onboarding
+    from knowtree.setup.onboarding import run_onboarding
 
     raise SystemExit(run_onboarding())

@@ -9,15 +9,15 @@ from pathlib import Path
 import re
 from typing import Any, Mapping, Sequence
 
-from knowtree.models import (
+from knowtree.core.models import (
     CeilingMode,
     Course,
     CourseOrigin,
     LeafNode,
     ModuleNode,
 )
-from knowtree.scoring import make_leaf, resolve_initial_rating
-from knowtree.utils import make_unique_id, normalize_key, slugify_id
+from knowtree.core.scoring import make_leaf, resolve_initial_rating
+from knowtree.core.utils import make_unique_id, normalize_key, slugify_id
 
 MAX_SPEC_MODULES: int = 30
 MAX_CONCEPTS_PER_MODULE: int = 12

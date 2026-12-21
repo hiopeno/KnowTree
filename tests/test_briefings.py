@@ -12,9 +12,9 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from knowtree import briefings as b
+from knowtree.briefing import feeds as b
 from knowtree.cli import main
-from knowtree.storage import KnowTreeStore, atomic_write_json
+from knowtree.core.storage import KnowTreeStore, atomic_write_json
 
 RSS = b'''<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><item><title>Context &amp; Memory</title><guid>paper-1</guid><link>https://example.org/1</link>
@@ -528,7 +528,7 @@ def test_ten_default_sources_ids_urls_tags_and_safe_roundtrip():
 
 
 def test_curation_prompt_is_topic_agnostic_and_read_only(tmp_path):
-    from knowtree.briefing_curator import build_briefing_curation_prompt
+    from knowtree.briefing.curator import build_briefing_curation_prompt
     prompt = build_briefing_curation_prompt(
         b.BriefingReport("2026-12-19", "2026-12-19 10:00"), KnowTreeStore(tmp_path / "data"),
     )
