@@ -210,6 +210,14 @@ def test_shared_runner_commands_timeout_quoting_and_temp_cleanup(tmp_path, monke
     assert "-s" in cmd and cmd[cmd.index("-s") + 1] == "read-only"
     assert "--ephemeral" in cmd and "--skip-git-repo-check" in cmd
     assert kwargs["timeout_sec"] == 180 and kwargs["parse_stream_json"] is False
+    agent.run_agent_prompt("Search prompt", model="gpt-6.1-sol", data_dir=tmp_path,
+                           backend="codex", enable_search=True, cwd=tmp_path, print_timeout="3m")
+    search_cmd = observed[-1][0]
+    assert search_cmd[:4] == ["/mock/bin/codex", "--search", "exec", "--model"]
+    agent.run_agent_prompt("No search", model="gpt-6.1-sol", data_dir=tmp_path,
+                           backend="codex", enable_search=False, cwd=tmp_path, print_timeout="3m")
+    no_search_cmd = observed[-1][0]
+    assert no_search_cmd[:2] == ["/mock/bin/codex", "exec"] and "--search" not in no_search_cmd
     monkeypatch.setattr(agent, "find_codex_binary", lambda: None)
     with pytest.raises(ValueError, match="codex"):
         agent.run_agent_prompt("p", model="gpt-6.1-sol", data_dir=tmp_path, backend="codex")

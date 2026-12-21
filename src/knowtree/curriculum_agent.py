@@ -248,6 +248,7 @@ def run_agent_prompt(prompt: str, *, model: str, data_dir: Path,
                      agent_cmd: str | None = None, agy_bin: str | None = None,
                      codex_bin: str | None = None, backend: str = "agy",
                      reasoning_effort: str | None = None,
+                     enable_search: bool = False,
                      print_timeout: str = DEFAULT_PRINT_TIMEOUT,
                      cwd: Path = DEFAULT_REPO_ROOT, task_name: str = "前沿简报",
                      heartbeat_label: str = "正在精炼前沿简报…",
@@ -264,7 +265,7 @@ def run_agent_prompt(prompt: str, *, model: str, data_dir: Path,
         with TemporaryDirectory(prefix="knowtree-codex-") as temp_dir:
             output_file = Path(temp_dir) / "last_message.txt"
             cmd = [
-                binary, "exec",
+                binary, *(["--search"] if enable_search else []), "exec",
                 "--model", model,
                 "-c", f"model_reasoning_effort={json.dumps(effort)}",
                 "-c", 'approval_policy="never"',

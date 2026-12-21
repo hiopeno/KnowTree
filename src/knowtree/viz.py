@@ -575,6 +575,23 @@ aside.drawer.open { transform: translateX(0); }
 .source-link { color: inherit; font-size: inherit; text-decoration: underline; text-decoration-color: rgba(37, 99, 235, 0.45); text-underline-offset: 3px; overflow-wrap: anywhere; }
 .source-link:hover { color: var(--accent); text-decoration-color: currentColor; }
 .source-missing { color: var(--text-subtle); }
+.briefing-server-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.briefing-job-banner { margin: 0 0 12px; padding: 9px 12px; color: var(--text-muted); background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px; }
+.feed-manager-drawer { width: min(700px, 96vw); }
+.feed-manager-mode { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.feed-form { display: grid; gap: 9px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-alt); }
+.feed-form label { display: grid; gap: 3px; font-size: 12px; color: var(--text-muted); }
+.feed-form input, .feed-form select { width: 100%; min-width: 0; height: 35px; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: white; color: var(--text); }
+.feed-actions, .feed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.feed-row { justify-content: space-between; padding: 10px; margin-bottom: 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.feed-row-main { min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.feed-row-url { display: block; font-size: 11px; color: var(--text-subtle); overflow-wrap: anywhere; }
+.feed-manager-candidate { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px; border-bottom: 1px solid var(--border); }
+.feed-manager-candidate label { display: block; margin: 3px 0; font-size: 11px; color: var(--text-subtle); }
+.feed-manager-candidate input:not([type="checkbox"]) { width: 100%; min-width: 0; height: 30px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 5px; }
+.feed-discovery-group h3 { margin: 12px 0 4px; font-size: 13px; }
+.feed-manager-candidate small { display: block; color: var(--text-subtle); overflow-wrap: anywhere; }
+.feed-manager-drawer[hidden], .feed-manager-candidate[hidden] { display: none; }
 .briefing-date-bar { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding-bottom: 6px; margin-bottom: 14px; scrollbar-width: thin; }
 .briefing-date-bar .btn { flex-shrink: 0; white-space: nowrap; }
 .briefing-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
@@ -721,8 +738,13 @@ aside.drawer.open { transform: translateX(0); }
       <div class="filter-chips" id="briefing-channel-chips"></div>
       <div class="search-wrap"><svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" class="search-input" id="briefing-search" aria-label="搜索前沿简报" placeholder="搜索标题、摘要、看点、作者、标签或关联模块"></div>
       <div class="briefing-view-toggle" id="briefing-view-toggle" role="group" aria-label="简报视图"></div>
+      <div id="briefing-server-actions" class="briefing-server-actions" hidden>
+        <button class="btn" id="feed-manager-open">管理订阅源</button>
+        <button class="btn" id="briefing-refresh">立即拉取并精炼</button>
+      </div>
     </div>
     <div class="filter-chips briefing-perspectives" id="briefing-perspective-chips" hidden></div>
+    <div id="briefing-job-banner" class="briefing-job-banner" hidden aria-live="polite"></div>
     <div id="briefing-source-status"></div>
     <div id="briefing-overview"></div>
     <div id="briefing-root"></div>
@@ -741,12 +763,24 @@ aside.drawer.open { transform: translateX(0); }
   </div>
   <div class="drawer-body" id="drawer-body"></div>
 </aside>
+<div class="drawer-backdrop" id="feed-manager-backdrop"></div>
+<aside class="drawer feed-manager-drawer" id="feed-manager-drawer" aria-hidden="true" aria-label="管理订阅源">
+  <div class="drawer-head"><div><div id="feed-manager-kicker">前沿简报</div><h2 id="feed-manager-title">管理订阅源</h2></div><button class="drawer-close" id="feed-manager-close" aria-label="关闭">&times;</button></div>
+  <div class="drawer-body">
+    <div class="filter-chips" id="feed-manager-channel-tabs"></div>
+    <div class="feed-manager-mode"><button class="btn active" data-feed-mode="exact">精确添加</button><button class="btn" data-feed-mode="discover">AI 模糊发现（Codex 联网）</button></div>
+    <div id="feed-manager-exact"></div><div id="feed-manager-discover" hidden></div>
+    <div id="feed-manager-token-hint"></div>
+    <div class="drawer-section"><h3>当前渠道订阅</h3><div id="feed-manager-list"></div></div>
+  </div>
+</aside>
 
 <script id="knowtree-data" type="application/json">__KNOWTREE_DATA_JSON__</script>
 <script>
+window.__KNOWTREE_SERVER__ = __KNOWTREE_SERVER_JSON__;
 (function () {
   "use strict";
-  const DATA = JSON.parse(document.getElementById("knowtree-data").textContent);
+  let DATA = JSON.parse(document.getElementById("knowtree-data").textContent);
 
   const TIER_META = [
     { key: "NONE", label: "没有印象", range: "0", color: "#94a3b8" },
@@ -1479,6 +1513,7 @@ aside.drawer.open { transform: translateX(0); }
 
   // ---- View 5: Frontier Briefings ----
   const briefingState = { date: "", channel: "ALL", perspective: "ALL", query: "", view: "grouped" };
+  const feedManagerState = { channel: "github", mode: "exact", feeds: [], tokens: {}, formChannel: "" };
   const BRIEFING_SECTIONS = [
     { key: "harness", label: "Harness 底座与协议" },
     { key: "eval", label: "评测基准与勘误" },
@@ -1689,6 +1724,251 @@ aside.drawer.open { transform: translateX(0); }
     setTimeout(() => { button.textContent = "复制导读提示词"; }, 1800);
   });
 
+  async function serverRequest(path, options) {
+    const server = window.__KNOWTREE_SERVER__;
+    if (!server) throw new Error("本地服务不可用");
+    const config = Object.assign({method:"GET", headers:{}}, options || {});
+    config.headers = Object.assign({}, config.headers, {"X-KnowTree-Token": server.token});
+    if (config.body && typeof config.body !== "string") {
+      config.headers["Content-Type"] = "application/json";
+      config.body = JSON.stringify(config.body);
+    }
+    const response = await fetch(server.apiBase + path, config);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+    return data;
+  }
+
+  function closeFeedManager() {
+    document.getElementById("feed-manager-backdrop").classList.remove("open");
+    const drawer = document.getElementById("feed-manager-drawer");
+    drawer.classList.remove("open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
+
+  function renderFeedManager() {
+    const channels = ["github", "arxiv", "x", "blog", "telegram"];
+    const titles = {github:"GitHub", arxiv:"arXiv", x:"X", blog:"Blog", telegram:"Telegram"};
+    document.getElementById("feed-manager-channel-tabs").innerHTML = channels.map(channel => {
+      const entries = feedManagerState.feeds.filter(feed => feed.channel === channel);
+      const enabled = entries.filter(feed => feed.enabled).length;
+      return '<button class="btn' + (feedManagerState.channel === channel ? " active" : "") +
+        '" data-feed-channel="' + channel + '">' + titles[channel] + " (" + enabled + "/" + entries.length + ")</button>";
+    }).join("");
+    document.getElementById("feed-manager-exact").hidden = feedManagerState.mode !== "exact";
+    document.getElementById("feed-manager-discover").hidden = feedManagerState.mode !== "discover";
+    document.getElementById("feed-manager-open").textContent = "管理订阅源 (" + feedManagerState.feeds.length + ")";
+    document.querySelectorAll("[data-feed-mode]").forEach(button => button.classList.toggle("active", button.dataset.feedMode === feedManagerState.mode));
+    const hints = [];
+    if (feedManagerState.channel === "github" && !feedManagerState.tokens.has_github_token) hints.push("RSSHub/.env 尚无 GITHUB_ACCESS_TOKEN，匿名 API 请求限额较低。");
+    if (feedManagerState.channel === "x" && !feedManagerState.tokens.has_twitter_token) hints.push("RSSHub/.env 尚无 TWITTER_AUTH_TOKEN，部分 X 源可能不可用。");
+    document.getElementById("feed-manager-token-hint").innerHTML = hints.map(text => '<div class="drawer-callout">' + esc(text) + "</div>").join("");
+    document.getElementById("feed-manager-list").innerHTML = feedManagerState.feeds.filter(feed => feed.channel === feedManagerState.channel).map(feed =>
+      '<div class="feed-row"><div class="feed-row-main"><label><input type="checkbox" data-feed-enabled="' + esc(feed.id) + '"' + (feed.enabled ? " checked" : "") + '> ' +
+      esc(feed.name) + '</label><span class="feed-row-url">' + esc(feed.url) + " · limit " + esc(feed.limit) +
+      '</span><span data-feed-probe="' + esc(feed.id) + '"></span></div><div class="feed-actions"><button class="btn" data-feed-probe-button="' + esc(feed.id) + '">测通</button>' +
+      '<button class="btn" data-feed-delete="' + esc(feed.id) + '">删除</button></div></div>'
+    ).join("") || '<div class="drawer-empty">当前类别暂无订阅源。</div>';
+    if (feedManagerState.formChannel !== feedManagerState.channel) renderExactForm();
+  }
+
+  function renderExactForm() {
+    const defaultLimit = feedManagerState.channel === "telegram" ? 20 : 10;
+    const common = '<label>每次最多条数<input name="limit" type="number" min="1" max="100" value="' + defaultLimit + '"></label>';
+    const fields = {
+      github: '<label>仓库 owner/repo<input name="repo" placeholder="openai/codex"></label><label>类型<select name="kind"><option>releases</option><option>issues</option><option>pulls</option><option>discussions</option></select></label><label>状态<input name="state" placeholder="open / closed / answered"></label><label>标签或讨论分类<input name="labels" placeholder="bug,help wanted"></label>' + common,
+      arxiv: '<label>显示名称<input name="name" placeholder="Agent 运行时"></label><label>关键词（OR）<input name="keywords" placeholder="agent harness,tool sandbox"></label><label>必含词（AND）<input name="must_match"></label><label>分类<input name="categories" placeholder="cs.AI,cs.CL"></label>' + common,
+      x: '<label>@handle / X List URL<input name="target" placeholder="@handle 或 https://x.com/i/lists/123"></label>' + common,
+      blog: '<label>RSS URL / RSSHub 路由 / 博客首页<input name="url_or_route" placeholder="https://example.org/blog"></label><label>显示名称<input name="name"></label>' + common,
+      telegram: '<label>@username / t.me 链接<input name="target" placeholder="@channelname"></label><label>显示名称<input name="name"></label>' + common
+    };
+    document.getElementById("feed-manager-exact").innerHTML = '<form class="feed-form" id="feed-exact-form">' + fields[feedManagerState.channel] +
+      '<div class="feed-actions"><button type="button" class="btn" id="feed-preview">测通预览</button><button type="button" class="btn" id="feed-add" disabled>确认添加</button></div><div id="feed-preview-result"></div></form>';
+    document.getElementById("feed-preview").addEventListener("click", previewExactFeed);
+    document.getElementById("feed-add").addEventListener("click", addExactFeed);
+    feedManagerState.formChannel = feedManagerState.channel;
+    window.__KNOWTREE_PREVIEWED_FEED__ = null;
+  }
+
+  function readExactSpec() {
+    const form = document.getElementById("feed-exact-form");
+    const value = name => form.elements[name] ? form.elements[name].value.trim() : "";
+    const spec = {limit: Number(value("limit")) || 10};
+    for (const key of ["repo", "kind", "state", "target", "url_or_route", "name", "categories"]) if (value(key)) spec[key] = value(key);
+    if (value("labels")) spec.labels = value("labels").split(",").map(item => item.trim()).filter(Boolean);
+    if (value("keywords")) spec.keywords = value("keywords").split(",").map(item => item.trim()).filter(Boolean);
+    if (value("must_match")) spec.must_match = value("must_match").split(",").map(item => item.trim()).filter(Boolean);
+    if (value("categories")) spec.categories = value("categories").split(",").map(item => item.trim()).filter(Boolean);
+    if (spec.kind === "discussions" && value("labels")) { spec.category = value("labels"); delete spec.labels; }
+    return spec;
+  }
+
+  async function previewExactFeed() {
+    const resultEl = document.getElementById("feed-preview-result");
+    const add = document.getElementById("feed-add");
+    add.disabled = true;
+    try {
+      const data = await serverRequest("/api/feeds/preview", {method:"POST", body:{channel:feedManagerState.channel, spec:readExactSpec()}});
+      window.__KNOWTREE_PREVIEWED_FEED__ = data.feed;
+      add.disabled = !data.probe.ok || data.already_subscribed;
+      resultEl.innerHTML = '<div class="drawer-callout">' + (data.probe.ok ? "可用 · " + esc(data.probe.item_count) + " 条" : "不可用 · " + esc(data.probe.error)) +
+        (data.probe.resolved_url ? '<br><a class="source-link" href="' + (safeSourceHref(data.probe.resolved_url) ? esc(data.probe.resolved_url) : "#") + '" target="_blank" rel="noopener noreferrer">' + esc(data.probe.resolved_url) + "</a>" : "") +
+        (data.probe.needs_token ? '<br>需要配置 ' + esc(data.probe.needs_token) : "") +
+        (data.already_subscribed ? "<br>该地址已订阅" : "") + (data.probe.sample_titles || []).map(title => "<br>· " + esc(title)).join("") + "</div>";
+    } catch (error) { resultEl.innerHTML = '<div class="drawer-callout">' + esc(error.message) + "</div>"; }
+  }
+
+  async function addExactFeed() {
+    const feed = window.__KNOWTREE_PREVIEWED_FEED__;
+    if (!feed) return;
+    try { await serverRequest("/api/feeds", {method:"POST", body:{feeds:[feed]}}); await loadFeedManager(); }
+    catch (error) { document.getElementById("feed-preview-result").innerHTML = '<div class="drawer-callout">' + esc(error.message) + "</div>"; }
+  }
+
+  async function loadFeedManager() {
+    try {
+      const data = await serverRequest("/api/feeds");
+      feedManagerState.feeds = data.feeds;
+      feedManagerState.tokens = data.tokens;
+      renderFeedManager();
+    } catch (error) { document.getElementById("feed-manager-list").innerHTML = '<div class="drawer-callout">' + esc(error.message) + "</div>"; }
+  }
+
+  async function pollBriefingJob(jobId, discover) {
+    const banner = document.getElementById(discover ? "feed-discovery-results" : "briefing-job-banner");
+    if (!discover) banner.hidden = false;
+    for (;;) {
+      const data = await serverRequest("/api/jobs/" + encodeURIComponent(jobId));
+      const job = data.job;
+      if (discover) banner.innerHTML = '<div class="drawer-callout">' + esc(job.progress || job.status) + "</div>";
+      else banner.textContent = job.progress || job.status;
+      if (job.status === "succeeded") {
+        if (!discover) {
+          const dashboard = await serverRequest("/api/dashboard");
+          DATA = dashboard;
+          renderBriefings();
+          banner.hidden = true;
+        }
+        return job.result;
+      }
+      if (job.status === "failed") throw new Error(job.error || "任务失败");
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  }
+
+  async function startDiscovery() {
+    const input = document.getElementById("feed-discovery-query");
+    const channels = Array.from(document.querySelectorAll("[data-discovery-channel]:checked")).map(item => item.value);
+    const status = document.getElementById("feed-discovery-results");
+    try {
+      status.innerHTML = '<div class="drawer-callout">正在创建联网发现任务…</div>';
+      const task = await serverRequest("/api/feeds/discover", {method:"POST", body:{query:input.value.trim(), channels}});
+      const result = await pollBriefingJob(task.job_id, true);
+      const labels = {github:"GitHub", arxiv:"arXiv", x:"X", blog:"Blog", telegram:"Telegram"};
+      const cardsFor = channel => result.candidates.map((candidate, index) => ({candidate, index}))
+        .filter(row => row.candidate.feed.channel === channel).map(({candidate, index}) => {
+          const feed = candidate.feed, probe = candidate.probe;
+          const checked = probe.ok && !candidate.already_subscribed ? " checked" : "";
+          return '<div class="feed-manager-candidate"><input type="checkbox" data-discovery-index="' + index + '"' + checked + '><div>' +
+            '<label>显示名称<input data-discovery-name="' + index + '" value="' + esc(feed.name) + '"></label>' +
+            '<label>订阅 URL<input data-discovery-url="' + index + '" value="' + esc(feed.url) + '"></label>' +
+            '<label>条数<input type="number" min="1" max="100" data-discovery-limit="' + index + '" value="' + esc(feed.limit) + '"></label>' +
+            '<small>' + esc(candidate.reason) + " · " + (probe.ok ? "可用 · " + esc(probe.item_count) + " 条" : "不可用 · " + esc(probe.error)) +
+            (probe.needs_token ? " · 需要 " + esc(probe.needs_token) : "") + (candidate.already_subscribed ? " · 已订阅" : "") + "</small>" +
+            (probe.sample_titles || []).map(title => "<small>· " + esc(title) + "</small>").join("") + "</div></div>";
+        }).join("");
+      status.innerHTML = '<div class="drawer-callout">' + esc(result.summary) + "</div>" +
+        ["github", "arxiv", "x", "blog", "telegram"].map(channel => {
+          const cards = cardsFor(channel);
+          return cards ? '<section class="feed-discovery-group"><h3>' + labels[channel] + '</h3>' + cards + "</section>" : "";
+        }).join("") + '<button class="btn" id="feed-discovery-add">加入选中源</button>';
+      window.__KNOWTREE_DISCOVERY_CANDIDATES__ = result.candidates;
+      document.getElementById("feed-discovery-add").addEventListener("click", async () => {
+        const selected = Array.from(document.querySelectorAll("[data-discovery-index]:checked")).map(box => {
+          const index = Number(box.dataset.discoveryIndex);
+          const original = result.candidates[index].feed;
+          const name = document.querySelector('[data-discovery-name="' + index + '"]').value.trim();
+          const url = document.querySelector('[data-discovery-url="' + index + '"]').value.trim();
+          const limit = Number(document.querySelector('[data-discovery-limit="' + index + '"]').value);
+          if (!name || !/^https?:\\/\\//i.test(url) || !safeSourceHref(url) || !Number.isInteger(limit) || limit < 1 || limit > 100) return null;
+          return Object.assign({}, original, {name, url, limit});
+        }).filter(Boolean);
+        if (selected.length) { await serverRequest("/api/feeds", {method:"POST", body:{feeds:selected}}); await loadFeedManager(); }
+      });
+    } catch (error) { status.innerHTML = '<div class="drawer-callout">' + esc(error.message) + "</div>"; }
+  }
+
+  function setupFeedManager() {
+    const server = window.__KNOWTREE_SERVER__;
+    const actions = document.getElementById("briefing-server-actions");
+    if (!server) { actions.hidden = true; return; }
+    actions.hidden = false;
+    document.getElementById("feed-manager-open").addEventListener("click", async () => {
+      document.getElementById("feed-manager-backdrop").classList.add("open");
+      document.getElementById("feed-manager-drawer").classList.add("open");
+      document.getElementById("feed-manager-drawer").setAttribute("aria-hidden", "false");
+      await loadFeedManager();
+    });
+    document.getElementById("feed-manager-close").addEventListener("click", closeFeedManager);
+    document.getElementById("feed-manager-backdrop").addEventListener("click", closeFeedManager);
+    document.getElementById("feed-manager-channel-tabs").addEventListener("click", event => {
+      const button = event.target.closest("[data-feed-channel]"); if (!button) return;
+      feedManagerState.channel = button.dataset.feedChannel; renderFeedManager();
+    });
+    const discoveryPanel = document.getElementById("feed-manager-discover");
+    discoveryPanel.innerHTML = '<div class="feed-form"><label>自然语言主题<input id="feed-discovery-query" placeholder="GPU 算子优化与 Triton"></label><div class="feed-actions">' +
+      ["github", "arxiv", "x", "blog", "telegram"].map(channel => '<label><input type="checkbox" data-discovery-channel value="' + channel + '" checked> ' + esc(briefingChannelLabel(channel)) + "</label>").join("") +
+      '</div><button class="btn" id="feed-discovery-start">Codex 联网发现并实测</button><div id="feed-discovery-results"></div></div>';
+    document.getElementById("feed-discovery-start").addEventListener("click", startDiscovery);
+    document.querySelectorAll("[data-feed-mode]").forEach(button => button.addEventListener("click", () => {
+      feedManagerState.mode = button.dataset.feedMode;
+      renderFeedManager();
+    }));
+    for (const eventName of ["input", "change"]) {
+      document.getElementById("feed-manager-exact").addEventListener(eventName, event => {
+        if (!event.target.closest("#feed-exact-form")) return;
+        window.__KNOWTREE_PREVIEWED_FEED__ = null;
+        const addButton = document.getElementById("feed-add");
+        if (addButton) addButton.disabled = true;
+      });
+    }
+    document.getElementById("feed-manager-list").addEventListener("change", async event => {
+      const box = event.target.closest("[data-feed-enabled]"); if (!box) return;
+      try { await serverRequest("/api/feeds/" + encodeURIComponent(box.dataset.feedEnabled), {method:"PATCH", body:{enabled:box.checked}}); await loadFeedManager(); }
+      catch (error) { box.checked = !box.checked; alert(error.message); }
+    });
+    document.getElementById("feed-manager-list").addEventListener("click", async event => {
+      const remove = event.target.closest("[data-feed-delete]");
+      const probe = event.target.closest("[data-feed-probe-button]");
+      if (remove && confirm("确定删除这个订阅源？")) {
+        try {
+          await serverRequest("/api/feeds/" + encodeURIComponent(remove.dataset.feedDelete), {method:"DELETE"});
+          await loadFeedManager();
+        } catch (error) { alert("删除失败：" + error.message); }
+      }
+      if (probe) {
+        const feed = feedManagerState.feeds.find(item => item.id === probe.dataset.feedProbeButton);
+        const output = Array.from(document.querySelectorAll("[data-feed-probe]"))
+          .find(element => element.dataset.feedProbe === feed.id);
+        if (!output) return;
+        output.textContent = "正在测通…";
+        try {
+          const result = await serverRequest("/api/feeds/preview", {method:"POST", body:{feed_id:feed.id}});
+          output.textContent = result.probe.ok
+            ? "可用 · " + result.probe.item_count + " 条 · " + (result.probe.sample_titles || []).join(" / ")
+            : result.probe.error;
+        } catch (error) { output.textContent = error.message; }
+      }
+    });
+    document.getElementById("briefing-refresh").addEventListener("click", async event => {
+      const button = event.currentTarget; button.disabled = true;
+      try { const task = await serverRequest("/api/briefings/refresh", {method:"POST", body:{}}); await pollBriefingJob(task.job_id, false); }
+      catch (error) { const banner = document.getElementById("briefing-job-banner"); banner.hidden = false; banner.textContent = error.message; }
+      finally { button.disabled = false; }
+    });
+    document.addEventListener("keydown", event => { if (event.key === "Escape") closeFeedManager(); });
+  }
+
   // Initial render
   renderOverview();
   renderTierChips();
@@ -1697,6 +1977,7 @@ aside.drawer.open { transform: translateX(0); }
   renderTimeline();
   renderReviewQueue();
   renderBriefings();
+  setupFeedManager();
 })();
 </script>
 </body>
@@ -1704,10 +1985,12 @@ aside.drawer.open { transform: translateX(0); }
 """
 
 
-def render_dashboard_html(data: dict[str, Any]) -> str:
-    """Render a self-contained static HTML dashboard embedding `data`."""
+def render_dashboard_html(data: dict[str, Any], *, server_config: dict[str, Any] | None = None) -> str:
+    """Render the static dashboard; controls activate only with an in-memory server config."""
     safe_json = _safe_json_for_script(data)
-    return _HTML_TEMPLATE.replace("__KNOWTREE_DATA_JSON__", safe_json, 1)
+    server_json = _safe_json_for_script(server_config) if server_config is not None else "null"
+    return (_HTML_TEMPLATE.replace("__KNOWTREE_DATA_JSON__", safe_json, 1)
+            .replace("__KNOWTREE_SERVER_JSON__", server_json, 1))
 
 
 def export_dashboard(
@@ -1730,13 +2013,23 @@ def export_dashboard(
     return target, data
 
 
-def open_in_browser(path: Path) -> bool:
-    """Open a generated dashboard with the platform browser launcher."""
-    resolved = path.resolve()
+def _launch_browser(target: str) -> bool:
     if sys.platform == "darwin":
-        if subprocess.run(["open", str(resolved)], check=False).returncode == 0:
+        if subprocess.run(["open", target], check=False).returncode == 0:
             return True
     elif sys.platform.startswith("linux"):
-        if subprocess.run(["xdg-open", str(resolved)], check=False).returncode == 0:
+        if subprocess.run(["xdg-open", target], check=False).returncode == 0:
             return True
-    return bool(webbrowser.open(resolved.as_uri()))
+    return bool(webbrowser.open(target))
+
+
+def open_in_browser(path: Path) -> bool:
+    """Open a generated static dashboard."""
+    return _launch_browser(path.resolve().as_uri())
+
+
+def open_url_in_browser(url: str) -> bool:
+    """Open a local dashboard HTTP URL."""
+    if not url.startswith("http://127.0.0.1:"):
+        raise ValueError("dashboard browser URL must be a loopback HTTP URL")
+    return _launch_browser(url)

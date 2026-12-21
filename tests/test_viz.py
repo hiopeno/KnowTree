@@ -933,3 +933,146 @@ def test_briefing_compact_styles_and_controls() -> None:
     assert ".briefing-perspectives[hidden] { display: none; }" in css
     for element_id in ("briefing-channel-chips", "briefing-search", "briefing-view-toggle", "briefing-perspective-chips"):
         assert _HTML_TEMPLATE.count(f'id="{element_id}"') == 1
+
+
+def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(tmp_path: Path) -> None:
+    if not JSC_PATH.is_file():
+        import pytest
+        pytest.skip("JavaScriptCore jsc is unavailable")
+    from knowtree.viz import render_dashboard_html
+
+    store = KnowTreeStore(tmp_path / "data")
+    html_path, data = export_dashboard(store, tmp_path / "static.html", today="2026-12-21")
+    static = html_path.read_text()
+    assert "window.__KNOWTREE_SERVER__ = null;" in static
+    assert 'id="briefing-server-actions" class="briefing-server-actions" hidden' in static
+    server_html = render_dashboard_html(data, server_config={"token":"js-test-token", "apiBase":""})
+    assert 'window.__KNOWTREE_SERVER__ = {"token":"js-test-token","apiBase":""};' in server_html
+    assert "js-test-token" not in json.dumps(data)
+    embedded, blocks = _extract_and_validate_html(server_html)
+    inline = blocks[0]
+    functions = (
+        _js_section(inline, "  function esc(val)", "  // ---- View 1:") +
+        _js_section(inline, "  // ---- View 5: Frontier Briefings ----", "  // Initial render")
+    )
+    script = tmp_path / "server_ui.js"
+    script.write_text("let DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
+      const calls = [];
+      const elements = {};
+      const listeners = {};
+      const probeOutput = {dataset:{feedProbe:"github-openai-codex-releases"},textContent:""};
+      const modeButtons = [
+        {dataset:{feedMode:"exact"},handlers:{},classList:{toggle(){}},addEventListener(name,fn){this.handlers[name]=fn}},
+        {dataset:{feedMode:"discover"},handlers:{},classList:{toggle(){}},addEventListener(name,fn){this.handlers[name]=fn}}
+      ];
+      const window = {__KNOWTREE_SERVER__:{token:"js-test-token",apiBase:""}};
+      const alerts = [];
+      function alert(message) { alerts.push(message); }
+      function confirm() { return true; }
+      const document = {
+        getElementById(id) {
+          if (!elements[id]) elements[id] = {innerHTML:"",textContent:"",value:"",hidden:false,disabled:false,
+            handlers:{},attrs:{},classList:{add(){},remove(){}},addEventListener(name,fn){this.handlers[name]=fn},setAttribute(k,v){this.attrs[k]=v}};
+          return elements[id];
+        },
+        querySelectorAll(selector) {
+          if (selector === "[data-feed-mode]") return modeButtons;
+          if (selector === "[data-discovery-channel]:checked") return [{value:"github"},{value:"blog"}];
+          if (selector === "[data-discovery-index]:checked") return [{dataset:{discoveryIndex:"0"}}];
+          if (selector === "[data-feed-probe]") return [probeOutput];
+          return [];
+        },
+        addEventListener(name,fn){listeners[name]=fn},
+        querySelector(selector) {
+          if (selector.includes("data-discovery-name")) return {value:"Edited candidate"};
+          if (selector.includes("data-discovery-url")) return {value:"http://localhost:1200/github/discussion/openai/codex/answered"};
+          if (selector.includes("data-discovery-limit")) return {value:"7"};
+          return null;
+        }
+      };
+      const elementsProxy = document.getElementById;
+      const feedForm = {elements:{limit:{value:"10"},repo:{value:"openai/codex"},kind:{value:"releases"},state:{value:""},labels:{value:""}}};
+      document.getElementById = function(id) { return id === "feed-exact-form" ? feedForm : elementsProxy.call(document,id); };
+      const feed = {id:"github-openai-codex-releases",name:"<img src=x onerror=bad()>",channel:"github",url:"http://localhost:1200/github/discussion/openai/codex/answered",enabled:true,limit:10,tags:[]};
+      const candidate = {feed:Object.assign({},feed,{id:"github-discovered",name:"<script>candidate</script>"}),reason:"<script>reason</script>",already_subscribed:false,
+        probe:{ok:true,item_count:2,sample_titles:["<img src=x>"],needs_token:"",error:"",resolved_url:feed.url}};
+      let jobPoll = 0;
+      let refreshPoll = 0;
+      async function fetch(url, options) {
+        calls.push({url,options});
+        if (url === "/api/feeds" && (!options || options.method === "GET")) return {ok:true,json:async()=>({feeds:[feed],tokens:{has_github_token:false,has_twitter_token:true}})};
+        if (url === "/api/feeds/preview") return {ok:true,json:async()=>({ok:true,feed,already_subscribed:false,probe:{ok:true,item_count:2,sample_titles:["one","<script>two</script>"],resolved_url:feed.url,needs_token:"",error:""}})};
+        if (url === "/api/feeds" && options.method === "POST") return {ok:true,json:async()=>({ok:true,added:[feed.id],skipped:[]})};
+        if (url === "/api/feeds/" + feed.id && options.method === "DELETE") return {ok:false,json:async()=>({error:"feed is locked"})};
+        if (url === "/api/feeds/discover") return {ok:true,json:async()=>({job_id:"discover-job"})};
+        if (url === "/api/briefings/refresh") return {ok:true,json:async()=>({job_id:"refresh-job"})};
+        if (url.startsWith("/api/jobs/")) {
+          jobPoll++;
+          const isDiscover = url.endsWith("discover-job");
+          const done = isDiscover || ++refreshPoll > 1;
+          return {ok:true,json:async()=>({job:{status:done?"succeeded":"running",progress:done?"完成":"正在处理",result:isDiscover?{summary:"<script>summary</script>",candidates:[candidate]}:{}}})};
+        }
+        if (url === "/api/dashboard") return {ok:true,json:async()=>({briefings:[],tree:[],timeline:[],stats:{},review_queue:{},meta:{}})};
+        return {ok:true,json:async()=>({ok:true})};
+      }
+      const setTimeout = (callback) => { callback(); return 0; };
+      function assert(ok, message) { if (!ok) throw Error(message); }
+    """ + functions + """
+      (async function(){
+        setupFeedManager();
+        assert(!elements["briefing-server-actions"].hidden, "server actions should be visible in service mode");
+        await loadFeedManager();
+        const tabs = elements["feed-manager-channel-tabs"].innerHTML;
+        for (const channel of ["GitHub", "arXiv", "X", "Blog", "Telegram"]) assert(tabs.includes(channel), "missing channel tab " + channel);
+        assert(elements["feed-manager-token-hint"].innerHTML.includes("GITHUB_ACCESS_TOKEN"), "GitHub token hint missing");
+        assert(elements["feed-manager-open"].textContent === "管理订阅源 (1)", "subscription count missing");
+        feedManagerState.channel = "github"; renderExactForm();
+        const originalForm = elements["feed-manager-exact"].innerHTML;
+        modeButtons[1].handlers.click();
+        assert(elements["feed-manager-exact"].hidden && !elements["feed-manager-discover"].hidden, "mode switch must only toggle panels");
+        assert(elements["feed-manager-exact"].innerHTML === originalForm, "mode switch rebuilt exact form");
+        modeButtons[0].handlers.click();
+        assert(!elements["feed-manager-exact"].hidden && elements["feed-manager-discover"].hidden, "exact mode was not restored");
+        window.__KNOWTREE_PREVIEWED_FEED__ = feed;
+        elements["feed-add"] = {disabled:false};
+        elements["feed-manager-exact"].handlers.input({target:{closest(selector){return selector === "#feed-exact-form" ? {} : null;}}});
+        assert(window.__KNOWTREE_PREVIEWED_FEED__ === null && elements["feed-add"].disabled, "editing exact form must invalidate preview");
+        const previewButton = elements["feed-preview"];
+        await previewExactFeed();
+        assert(!elements["feed-add"].disabled && elements["feed-preview-result"].innerHTML.includes("one"), "preview must show sample and enable add");
+        assert(!elements["feed-preview-result"].innerHTML.includes("<script>two</script>"), "preview XSS not escaped");
+        await addExactFeed();
+        assert(calls.some(call => call.url === "/api/feeds" && call.options.headers["X-KnowTree-Token"] === "js-test-token"), "authenticated add request missing");
+        assert(calls.find(call => call.url === "/api/feeds/preview").options.method === "POST", "preview route missing");
+        modeButtons[1].handlers.click();
+        elements["feed-discovery-query"] = {value:""};
+        elements["feed-discovery-results"] = {innerHTML:""};
+        document.getElementById("briefing-job-banner").hidden = true;
+        elements["feed-discovery-query"].value = "MCP and agent tools";
+        const discovery = await startDiscovery();
+        const discoveryHtml = elements["feed-discovery-results"].innerHTML;
+        assert(elements["briefing-job-banner"].innerHTML === "" && elements["briefing-job-banner"].hidden, "discovery progress leaked into main banner");
+        assert(discoveryHtml.includes("MCP and agent tools") === false, "query must not be injected into discovery result");
+        assert(discoveryHtml.includes("加入选中源") && discoveryHtml.includes("<script>candidate</script>") === false, "candidate escaped UI missing: " + discoveryHtml);
+        assert(window.__KNOWTREE_DISCOVERY_CANDIDATES__.length === 1, "discovery candidates retained");
+        await elements["feed-discovery-add"].handlers.click();
+        const batch = calls.filter(call => call.url === "/api/feeds" && call.options.method === "POST").slice(-1)[0];
+        const batchBody = JSON.parse(batch.options.body);
+        assert(batchBody.feeds[0].name === "Edited candidate" && batchBody.feeds[0].limit === 7, "editable candidate batch add missing");
+        await elements["feed-manager-list"].handlers.click({target:{closest(selector){return selector === "[data-feed-probe-button]" ? {dataset:{feedProbeButton:feed.id}} : null;}}});
+        assert(document.querySelectorAll("[data-feed-probe]")[0].textContent.includes("one / <script>two</script>"), "row probe sample titles missing: " + document.querySelectorAll("[data-feed-probe]")[0].textContent);
+        await elements["feed-manager-list"].handlers.click({target:{closest(selector){return selector === "[data-feed-delete]" ? {dataset:{feedDelete:feed.id}} : null;}}});
+        assert(alerts.some(message => message.includes("删除失败")), "row deletion errors were not shown");
+        await elements["briefing-refresh"].handlers.click({currentTarget:elements["briefing-refresh"]});
+        assert(DATA.briefings.length === 0 && elements["briefing-refresh"].disabled === false, "refresh should reload and re-enable button");
+        assert(jobPoll >= 3, "job polling did not run");
+        assert(calls.every(call => !call.options || call.options.headers["X-KnowTree-Token"] === "js-test-token"), "request omitted session token");
+        assert(JSON.stringify(DATA) === JSON.stringify({briefings:[],tree:[],timeline:[],stats:{},review_queue:{},meta:{}}), "dashboard reload assigned data");
+        closeFeedManager();
+        assert(elements["feed-manager-drawer"].attrs["aria-hidden"] === "true", "drawer did not close");
+        print("jsc server feed manager OK");
+      })().catch(error => print("SERVER_UI_ERROR " + error.stack));
+    """, encoding="utf-8")
+    result = subprocess.run([str(JSC_PATH), str(script)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "jsc server feed manager OK" in result.stdout

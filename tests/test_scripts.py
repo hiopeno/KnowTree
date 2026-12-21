@@ -953,69 +953,53 @@ def _load_open_dashboard_script() -> ModuleType:
     return module
 
 
-def test_open_dashboard_script_generates_and_opens_html(tmp_path: Path) -> None:
+def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp_path: Path, monkeypatch: Any) -> None:
     init_mod = onboarding
-    viz_mod = _load_open_dashboard_script()
-
-    fake_home = tmp_path / "home"
-    fake_home.mkdir()
+    dashboard_mod = _load_open_dashboard_script()
+    home = tmp_path / "home"
+    home.mkdir()
     data_dir = tmp_path / "kt_data"
-    out_html = tmp_path / "dashboard.html"
-
-    # 1. Uninitialized data dir returns 1 with helpful hint
     out: list[str] = []
-    opened: list[Path] = []
-    code = viz_mod.main(
-        ["--data-dir", str(data_dir), "--output", str(out_html)],
-        output_fn=out.append,
-        open_fn=lambda p: (opened.append(p) or True),
-    )
-    assert code == 1
-    assert "尚未初始化" in "\n".join(out)
-    assert not out_html.exists()
-    assert opened == []
+    opened: list[str] = []
+    spawned: list[list[str]] = []
+    health_state = {"ok": True, "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve())}
+    def fake_health(port: int):
+        return dict(health_state) if port == 9001 else None
+    def fake_popen(command, **kwargs):
+        spawned.append(command)
+        (data_dir / ".dashboard_server.json").write_text(json.dumps({
+            "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve()),
+        }))
+        return object()
+    assert dashboard_mod.main(["--data-dir", str(data_dir), "--no-open"], output_fn=out.append,
+                              popen_fn=fake_popen, health_fn=fake_health) == 1
+    assert "尚未初始化" in out[-1] and not spawned
+    assert init_mod.run_onboarding(["--non-interactive", "--use-builtin", "--skip-skills",
+        "--data-dir", str(data_dir), "--date", "2026-12-12"], home_dir=home,
+        output_fn=lambda _: None) == 0
+    assert dashboard_mod.main(["--data-dir", str(data_dir), "--port", "9001", "--no-open"],
+        output_fn=out.append, open_fn=lambda url: opened.append(url) or True,
+        popen_fn=fake_popen, health_fn=fake_health) == 0
+    assert spawned and spawned[0][1:4] == ["-m", "knowtree.dashboard_server", "--data-dir"]
+    assert opened == [] and "http://127.0.0.1:9001/" in out[-1]
+    assert dashboard_mod.main(["--data-dir", str(data_dir)], output_fn=out.append,
+        open_fn=lambda url: opened.append(url) or True,
+        popen_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should reuse")),
+        health_fn=fake_health) == 0
+    assert opened == ["http://127.0.0.1:9001/"]
+    assert dashboard_mod.main(["--data-dir", str(data_dir), "--status"], output_fn=out.append,
+                              health_fn=fake_health) == 0
+    assert "运行中" in out[-1]
+    monkeypatch.setattr(dashboard_mod.os, "kill", lambda pid, sig: None)
+    assert (data_dir / ".dashboard_server.json").is_file()
+    assert json.loads((data_dir / ".dashboard_server.json").read_text())["port"] == 9001
+    responses = iter([dict(health_state), None])
+    assert dashboard_mod.main(["--data-dir", str(data_dir), "--stop"], output_fn=out.append,
+                              health_fn=lambda port: next(responses, None), sleep_fn=lambda _: None) == 0
+    assert not (data_dir / ".dashboard_server.json").exists()
+    assert "file://" not in "\n".join(out)
 
-    # 2. Initialize via builtin mode, then generate & open dashboard
-    assert (
-        init_mod.run_onboarding(
-            [
-                "--non-interactive",
-                "--use-builtin",
-                "--skip-skills",
-                "--data-dir",
-                str(data_dir),
-                "--date",
-                "2026-12-12",
-            ],
-            home_dir=fake_home,
-            output_fn=lambda _: None,
-        )
-        == 0
-    )
 
-    out.clear()
-    code = viz_mod.main(
-        ["--data-dir", str(data_dir), "--output", str(out_html), "--date", "2026-12-12"],
-        output_fn=out.append,
-        open_fn=lambda p: (opened.append(p) or True),
-    )
-    assert code == 0, "\n".join(out)
-    assert out_html.is_file()
-    assert opened == [out_html.resolve()]
-    joined = "\n".join(out)
-    assert "17 门课程" in joined
-    assert "已在默认浏览器中打开看板" in joined
-
-    # 3. --no-open refreshes HTML without invoking browser
-    opened.clear()
-    out.clear()
-    code = viz_mod.main(
-        ["--data-dir", str(data_dir), "--output", str(out_html), "--no-open"],
-        output_fn=out.append,
-        open_fn=lambda p: (opened.append(p) or True),
-    )
-    assert code == 0
-    assert opened == []
 def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_data(tmp_path: Path) -> None:
     home = tmp_path / "home"
     codex = home / ".codex" / "AGENTS.md"
@@ -1550,7 +1534,8 @@ def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
     (rsshub_dir / ".env").write_text("# TWITTER_AUTH_TOKEN=\n", encoding="utf-8")
     assert not cfg_mod.has_twitter_auth_token(rsshub_dir)
 
-    url = cfg_mod.build_arxiv_url(
+    from knowtree.briefing_sources import build_arxiv_url, normalize_x_handle
+    url = build_arxiv_url(
         ["context compression", "KV cache"],
         must_match=["agent", "LLM"],
         categories=["cs.AI", "cs.CL"],
@@ -1559,11 +1544,11 @@ def test_configure_briefing_cli_and_interactive_flows(tmp_path: Path) -> None:
     assert "all:(%22context+compression%22+OR+%22KV+cache%22)+AND+all:(agent+OR+LLM)" in url
     assert "(cat:cs.AI+OR+cat:cs.CL)" in url and "max_results=15" in url
     assert " " not in url
-    assert cfg_mod.normalize_x_handle("https://x.com/karpathy/status/123") == "karpathy"
-    assert cfg_mod.normalize_x_handle("@OpenAI") == "OpenAI"
+    assert normalize_x_handle("https://x.com/karpathy/status/123") == "karpathy"
+    assert normalize_x_handle("@OpenAI") == "OpenAI"
     import pytest
     with pytest.raises(ValueError):
-        cfg_mod.normalize_x_handle("bad handle!")
+        normalize_x_handle("bad handle!")
 
     out: list[str] = []
     # CLI mode: add arXiv + X + disable + enable + remove + list
@@ -1680,25 +1665,29 @@ def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
     from knowtree.briefings import load_feeds
 
     cfg = _load_named_script("configure_briefing_github", "configure_briefing.py")
+    from knowtree.briefing_sources import normalize_github_repo
     for raw in ("OpenHands/software-agent-sdk", "https://github.com/OpenHands/software-agent-sdk.git",
                 "https://github.com/OpenHands/software-agent-sdk/"):
-        assert cfg.normalize_github_repo(raw) == ("OpenHands", "software-agent-sdk")
+        assert normalize_github_repo(raw) == ("OpenHands", "software-agent-sdk")
     for raw in ("OpenHands", "OpenHands/sdk/issues", "a/..", "-a/repo", "a--b/repo", "a/b c",
                 "https://evil.org/OpenHands/sdk", "https://github.com.evil.org/a/b",
                 "https://github.com/a/b?x=1", "http://github.com/a/b", "https://user@github.com/a/b"):
         with pytest.raises(ValueError):
-            cfg.normalize_github_repo(raw)
-    release = cfg.build_github_feed("OpenHands/software-agent-sdk")
+            normalize_github_repo(raw)
+    from knowtree.briefing_sources import build_feed_from_spec
+    release = build_feed_from_spec("github", {"repo":"OpenHands/software-agent-sdk"})
     assert release.id == "github-openhands-software-agent-sdk-releases"
     assert release.url == "https://github.com/OpenHands/software-agent-sdk/releases.atom"
-    assert cfg.build_github_feed("OpenHands/benchmarks", "issues").url.endswith("/github/issue/OpenHands/benchmarks/open")
-    assert cfg.build_github_feed("OpenHands/software-agent-sdk", "pulls").url.endswith("/github/pull/OpenHands/software-agent-sdk/closed")
-    assert cfg.build_github_feed("OpenHands/benchmarks", "issues", state="closed", labels=["bug", "help wanted"],
-                                 limit=2, base_url="http://127.0.0.1:1201").url == "http://127.0.0.1:1201/github/issue/OpenHands/benchmarks/closed/bug,help%20wanted"
+    assert build_feed_from_spec("github", {"repo":"OpenHands/benchmarks", "kind":"issues"}).url.endswith("/github/issue/OpenHands/benchmarks/open")
+    assert build_feed_from_spec("github", {"repo":"OpenHands/software-agent-sdk", "kind":"pulls"}).url.endswith("/github/pull/OpenHands/software-agent-sdk/closed")
+    assert build_feed_from_spec("github", {"repo":"OpenHands/benchmarks", "kind":"issues", "state":"closed", "labels":["bug", "help wanted"],
+                                 "limit":2}, rsshub_base_url="http://127.0.0.1:1201").url == "http://127.0.0.1:1201/github/issue/OpenHands/benchmarks/closed/bug,help%20wanted"
     for kwargs in ({"kind": "commits"}, {"state": "bad"}, {"limit": True}, {"limit": 0},
-                   {"kind": "issues", "labels": [""]}, {"kind": "pulls", "base_url": "file:///tmp"}):
+                   {"kind": "issues", "labels": [""]}):
         with pytest.raises((ValueError, TypeError)):
-            cfg.build_github_feed("OpenHands/sdk", **kwargs)
+            build_feed_from_spec("github", {"repo":"OpenHands/sdk", **kwargs})
+    with pytest.raises(ValueError):
+        build_feed_from_spec("github", {"repo":"OpenHands/sdk", "kind":"issues"}, rsshub_base_url="file:///tmp")
     data = tmp_path / "data"
     output = []
     assert cfg.main(["--data-dir", str(data), "--add-github", "OpenHands/OpenHands:releases",
@@ -1706,7 +1695,8 @@ def test_configure_github_routes_and_validation(tmp_path: Path) -> None:
                      "--github-labels", "bug,help wanted", "--list"],
                     output_fn=output.append) == 0
     feeds = {f.id: f for f in load_feeds(data / "briefings")}
-    assert feeds["github-openhands-benchmarks-issues"].url.endswith("/closed/bug,help%20wanted")
+    assert feeds["github-openhands-benchmarks-issues"].url.endswith("/open")
+    assert feeds["github-openhands-benchmarks-issues_2"].url.endswith("/closed/bug,help%20wanted")
     assert cfg.main(["--data-dir", str(data), "--disable", "x-elonmusk"], output_fn=output.append) == 0
     answers = iter(["6", "https://github.com/OpenHands/Other.git:pulls", "", "bug", "0"])
     assert cfg.main(["--data-dir", str(data)], input_fn=lambda _: next(answers), output_fn=output.append) == 0
@@ -1848,14 +1838,15 @@ def test_configure_briefing_supports_x_list_urls_and_rejects_invalid_ids(tmp_pat
     from knowtree.briefings import load_feeds
 
     cfg = _load_named_script("configure_briefing_x_list", "configure_briefing.py")
-    assert cfg.extract_x_list_id("https://x.com/i/lists/1585430245762441216") == "1585430245762441216"
-    assert cfg.extract_x_list_id("https://twitter.com/i/lists/1585430245762441216/") == "1585430245762441216"
-    assert cfg.extract_x_list_id("x.com/i/lists/1585430245762441216") == "1585430245762441216"
-    assert cfg.extract_x_list_id("list:1585430245762441216") == "1585430245762441216"
-    assert cfg.extract_x_list_id("@elonmusk") is None
+    from knowtree.briefing_sources import extract_x_list_id
+    assert extract_x_list_id("https://x.com/i/lists/1585430245762441216") == "1585430245762441216"
+    assert extract_x_list_id("https://twitter.com/i/lists/1585430245762441216/") == "1585430245762441216"
+    assert extract_x_list_id("x.com/i/lists/1585430245762441216") == "1585430245762441216"
+    assert extract_x_list_id("list:1585430245762441216") == "1585430245762441216"
+    assert extract_x_list_id("@elonmusk") is None
     for bad in ("https://x.com/i/lists/not-digits", "list:abc", "https://x.com/i/lists/"):
         with pytest.raises(ValueError):
-            cfg.extract_x_list_id(bad)
+            extract_x_list_id(bad)
 
     data = tmp_path / "data"
     rsshub = tmp_path / "RSSHub"
@@ -1909,3 +1900,23 @@ def test_run_briefing_since_hours_defaults_to_24_and_can_disable(tmp_path: Path)
         ["--data-dir", str(data), "--raw", "--dry-run", "--no-auto-start", "--since-hours", "-3", "--json"],
         output_fn=out.append, fetch_fn=lambda *a, **k: xml,
     ) == 1
+
+
+def test_configure_briefing_add_blog_telegram_and_github_discussions(tmp_path: Path) -> None:
+    from knowtree.briefing_sources import SUPPORTED_CHANNELS
+    from knowtree.briefings import load_feeds
+    cfg = _load_named_script("configure_briefing_all_channels", "configure_briefing.py")
+    output = []
+    data = tmp_path / "data"
+    code = cfg.main(["--data-dir", str(data), "--add-github", "modelcontextprotocol/modelcontextprotocol:discussions",
+                     "--github-state", "answered", "--add-blog", "/cursor/blog",
+                     "--add-telegram", "@mcp_updates"], output_fn=output.append)
+    assert code == 0, output
+    feeds = load_feeds(data / "briefings")
+    added = {feed.id: feed for feed in feeds}
+    discussion = next(feed for feed in feeds if "/github/discussion/" in feed.url)
+    assert discussion.url.endswith("/github/discussion/modelcontextprotocol/modelcontextprotocol/answered")
+    assert any(feed.channel == "blog" and feed.url == "http://localhost:1200/cursor/blog" for feed in feeds)
+    assert any(feed.channel == "telegram" and feed.url.endswith("/telegram/channel/mcp_updates") for feed in feeds)
+    assert set(SUPPORTED_CHANNELS) == {"github", "arxiv", "x", "blog", "telegram"}
+    assert not (data / "briefings" / "seen.json").exists()
