@@ -609,6 +609,7 @@ aside.drawer.open { transform: translateX(0); }
 .briefing-channel-badge.ch-arxiv { background: #fdf5f4; color: #a34c45; }
 .briefing-channel-badge.ch-x { background: #f1f4f7; color: #526174; }
 .briefing-channel-badge.ch-blog { background: #f1f6f3; color: #466858; }
+.briefing-channel-badge.ch-telegram { background: #eef6fb; color: #347096; }
 .briefing-published { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
 .briefing-card h3 { margin: 0 0 10px; font-size: 17px; line-height: 1.5; }
 .briefing-title-link { color: var(--text); text-decoration: none; }
@@ -1494,6 +1495,7 @@ aside.drawer.open { transform: translateX(0); }
     if (channel === "arxiv") return "arXiv";
     if (channel === "x") return "X";
     if (channel === "blog") return "Blog";
+    if (channel === "telegram") return "Telegram";
     return channel;
   }
 
@@ -1512,7 +1514,7 @@ aside.drawer.open { transform: translateX(0); }
   }
 
   function formatBriefingSourceName(item) {
-    const name = String(item.feed_name || "").replace(/^(?:(?:GitHub|arXiv|X|Blog)\\s*·\\s*)+/i, "").trim();
+    const name = String(item.feed_name || "").replace(/^(?:(?:GitHub|arXiv|X|Blog|Telegram)\\s*·\\s*)+/i, "").trim();
     return name.toLowerCase() === String(briefingChannelLabel(item.channel)).toLowerCase() ? "" : name;
   }
 
@@ -1545,7 +1547,7 @@ aside.drawer.open { transform: translateX(0); }
       ? '<a class="briefing-title-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + title + "</a>"
       : '<span class="briefing-title-link">' + title + "</span>";
     const perspective = parseBriefingPerspective(item.takeaway);
-    const channelClass = ["github", "arxiv", "x", "blog"].includes(item.channel) ? item.channel : "other";
+    const channelClass = ["github", "arxiv", "x", "blog", "telegram"].includes(item.channel) ? item.channel : "other";
     const sourceParts = [formatBriefingSourceName(item), item.author].filter(Boolean);
     return '<article class="briefing-card"><div class="briefing-card-head"><div class="briefing-source">' +
       '<span class="briefing-channel-badge ch-' + channelClass + '">' + esc(briefingChannelLabel(item.channel)) + "</span>" +

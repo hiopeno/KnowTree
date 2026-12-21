@@ -891,6 +891,8 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       assert(formatBriefingSourceName({feed_name:"X · @elonmusk",channel:"x"}) === "@elonmusk", "X prefix");
       assert(briefingChannelLabel("blog") === "Blog", "blog label");
       assert(formatBriefingSourceName({feed_name:"Blog · Anthropic · Engineering",channel:"blog"}) === "Anthropic · Engineering", "blog prefix");
+      assert(briefingChannelLabel("telegram") === "Telegram", "telegram label");
+      assert(formatBriefingSourceName({feed_name:"Telegram · @habr_ai",channel:"telegram"}) === "@habr_ai", "telegram prefix");
       const evil = renderBriefingCard({id:'x" onclick="bad()',channel:'<script>bad()</script>',feed_name:'<img src=x onerror=bad()>',
         author:'<script>bad()</script>',published_at:'<svg onload=bad()>',title:'<script>bad()</script>',
         takeaway:'【踩坑与边界】<script>bad()</script>',url:'javascript:bad()'}, "");
