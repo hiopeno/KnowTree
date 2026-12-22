@@ -733,7 +733,7 @@
 
   // ---- View 5: Frontier Briefings ----
   const briefingState = { date: "", channel: "ALL", perspective: "ALL", query: "", view: "grouped" };
-  const feedManagerState = { channel: "github", mode: "exact", feeds: [], tokens: {}, formChannel: "" };
+  const feedManagerState = { channel: "github", mode: "exact", feeds: [], tokens: {}, formChannel: "", query: "" };
   const BRIEFING_SECTIONS = [
     { key: "harness", label: "Harness 底座与协议" },
     { key: "eval", label: "评测基准与勘误" },
@@ -812,9 +812,9 @@
       (item.takeaway ? '<div class="briefing-takeaway' + (perspective ? " perspective-" + perspective.key : "") + '">' +
         highlightText(item.takeaway, query) + "</div>" : "") +
       '<div class="briefing-footer"><div class="briefing-footnotes">' +
-      (item.tags && item.tags.length ? '<div class="briefing-tags">' + item.tags.map(tag => highlightText(tag, query)).join(" · ") + "</div>" : "") +
+      (item.tags && item.tags.length ? '<div class="briefing-tags">' + item.tags.map(tag => '<span class="briefing-tag-pill">' + highlightText(tag, query) + "</span>").join("") + "</div>" : "") +
       (item.related_modules && item.related_modules.length ? '<div class="briefing-related">关联模块：' +
-        item.related_modules.map(mod => highlightText(mod, query)).join(" · ") + "</div>" : "") +
+        item.related_modules.map(mod => '<span class="briefing-module-pill">' + highlightText(mod, query) + "</span>").join("") + "</div>" : "") +
       '</div><button class="btn" data-briefing-copy="' + esc(item.id) + '">复制导读提示词</button></div></article>';
   }
 
@@ -938,10 +938,11 @@
         }
       }
       button.textContent = "已复制";
+      if (button.classList && typeof button.classList.add === "function") button.classList.add("is-copied");
     } catch (_) {
       button.textContent = "复制失败，请手动复制标题链接";
     }
-    setTimeout(() => { button.textContent = "复制导读提示词"; }, 1800);
+    setTimeout(() => { button.textContent = "复制导读提示词"; if (button.classList && typeof button.classList.remove === "function") button.classList.remove("is-copied"); }, 1800);
   });
 
   async function serverRequest(path, options) {
@@ -969,11 +970,14 @@
   function renderFeedManager() {
     const channels = ["github", "arxiv", "x", "blog", "telegram"];
     const titles = {github:"GitHub", arxiv:"arXiv", x:"X", blog:"Blog", telegram:"Telegram"};
+    const enabledTotal = feedManagerState.feeds.filter(feed => feed.enabled).length;
+    const summary = document.getElementById("feed-manager-summary");
+    if (summary) summary.textContent = "已启用 " + enabledTotal + " / 共 " + feedManagerState.feeds.length + " 路订阅";
     document.getElementById("feed-manager-channel-tabs").innerHTML = channels.map(channel => {
       const entries = feedManagerState.feeds.filter(feed => feed.channel === channel);
       const enabled = entries.filter(feed => feed.enabled).length;
-      return '<button class="btn' + (feedManagerState.channel === channel ? " active" : "") +
-        '" data-feed-channel="' + channel + '">' + titles[channel] + " (" + enabled + "/" + entries.length + ")</button>";
+      return '<button class="btn channel-tab' + (feedManagerState.channel === channel ? " active" : "") + '" data-feed-channel="' + channel + '">' +
+        '<span class="channel-dot ch-' + channel + '"></span>' + titles[channel] + " (" + enabled + "/" + entries.length + ")</button>";
     }).join("");
     document.getElementById("feed-manager-exact").hidden = feedManagerState.mode !== "exact";
     document.getElementById("feed-manager-discover").hidden = feedManagerState.mode !== "discover";
@@ -982,30 +986,45 @@
     const hints = [];
     if (feedManagerState.channel === "github" && !feedManagerState.tokens.has_github_token) hints.push("RSSHub/.env 尚无 GITHUB_ACCESS_TOKEN，匿名 API 请求限额较低。");
     if (feedManagerState.channel === "x" && !feedManagerState.tokens.has_twitter_token) hints.push("RSSHub/.env 尚无 TWITTER_AUTH_TOKEN，部分 X 源可能不可用。");
-    document.getElementById("feed-manager-token-hint").innerHTML = hints.map(text => '<div class="drawer-callout">' + esc(text) + "</div>").join("");
-    document.getElementById("feed-manager-list").innerHTML = feedManagerState.feeds.filter(feed => feed.channel === feedManagerState.channel).map(feed =>
-      '<div class="feed-row"><div class="feed-row-main"><label><input type="checkbox" data-feed-enabled="' + esc(feed.id) + '"' + (feed.enabled ? " checked" : "") + '> ' +
-      esc(feed.name) + '</label><span class="feed-row-url">' + esc(feed.url) + " · limit " + esc(feed.limit) +
-      '</span><span data-feed-probe="' + esc(feed.id) + '"></span></div><div class="feed-actions"><button class="btn" data-feed-probe-button="' + esc(feed.id) + '">测通</button>' +
-      '<button class="btn" data-feed-delete="' + esc(feed.id) + '">删除</button></div></div>'
-    ).join("") || '<div class="drawer-empty">当前类别暂无订阅源。</div>';
+    document.getElementById("feed-manager-token-hint").innerHTML = hints.map(text => '<div class="token-callout"><span aria-hidden="true">⚠</span> ' + esc(text) + "</div>").join("");
+    const query = feedManagerState.query.toLowerCase();
+    const rows = feedManagerState.feeds.filter(feed => feed.channel === feedManagerState.channel &&
+      (!query || (feed.name + " " + feed.url).toLowerCase().includes(query)));
+    document.getElementById("feed-manager-list").innerHTML = rows.map(feed =>
+      '<div class="feed-row' + (feed.enabled ? "" : " is-disabled") + '"><div class="feed-row-main"><div class="feed-row-title"><input type="checkbox" class="feed-switch" role="switch" aria-label="启用 ' + esc(feed.name) + '" data-feed-enabled="' + esc(feed.id) + '"' + (feed.enabled ? " checked" : "") + '> ' +
+      '<strong>' + esc(feed.name) + '</strong><span class="feed-limit-pill">limit ' + esc(feed.limit) + '</span></div><span class="feed-row-url" title="' + esc(feed.url) + '">' + esc(feed.url) +
+      '</span><div class="feed-probe-status" data-feed-probe="' + esc(feed.id) + '"></div></div><div class="feed-actions"><button class="btn btn-sm" data-feed-probe-button="' + esc(feed.id) + '">测通</button>' +
+      '<button class="btn btn-sm btn-danger-ghost" data-feed-delete="' + esc(feed.id) + '">删除</button></div></div>'
+    ).join("") || '<div class="drawer-empty">' + (query ? "没有匹配的订阅源。" : "当前类别暂无订阅源。") + "</div>";
     if (feedManagerState.formChannel !== feedManagerState.channel) renderExactForm();
   }
 
   function renderExactForm() {
     const defaultLimit = feedManagerState.channel === "telegram" ? 20 : 10;
-    const common = '<label>每次最多条数<input name="limit" type="number" min="1" max="100" value="' + defaultLimit + '"></label>';
+    const field = (name, label, control, full) => '<label' + (full ? ' class="field-full"' : "") + '>' + label + control + '</label>';
+    const input = (name, attrs) => '<input name="' + name + '" ' + attrs + '>';
+    const common = field("limit", "每次最多条数", input("limit", 'type="number" min="1" max="100" value="' + defaultLimit + '"'));
     const fields = {
-      github: '<label>仓库 owner/repo<input name="repo" placeholder="openai/codex"></label><label>类型<select name="kind"><option>releases</option><option>issues</option><option>pulls</option><option>discussions</option></select></label><label>状态<input name="state" placeholder="open / closed / answered"></label><label>标签或讨论分类<input name="labels" placeholder="bug,help wanted"></label>' + common,
-      arxiv: '<label>显示名称<input name="name" placeholder="Agent 运行时"></label><label>关键词（OR）<input name="keywords" placeholder="agent harness,tool sandbox"></label><label>必含词（AND）<input name="must_match"></label><label>分类<input name="categories" placeholder="cs.AI,cs.CL"></label>' + common,
-      x: '<label>@handle / X List URL<input name="target" placeholder="@handle 或 https://x.com/i/lists/123"></label>' + common,
-      blog: '<label>RSS URL / RSSHub 路由 / 博客首页<input name="url_or_route" placeholder="https://example.org/blog"></label><label>显示名称<input name="name"></label>' + common,
-      telegram: '<label>@username / t.me 链接<input name="target" placeholder="@channelname"></label><label>显示名称<input name="name"></label>' + common
+      github: field("repo", "仓库 owner/repo", input("repo", 'placeholder="openai/codex"'), true) +
+        field("kind", "类型", '<select name="kind"><option>releases</option><option>issues</option><option>pulls</option><option>discussions</option></select>') +
+        field("state", "状态", input("state", 'placeholder="open / closed / answered"')) +
+        field("labels", "标签或讨论分类", input("labels", 'placeholder="bug,help wanted"')) + common,
+      arxiv: field("name", "显示名称", input("name", 'placeholder="Agent 运行时"')) + common +
+        field("keywords", "关键词（OR）", input("keywords", 'placeholder="agent harness,tool sandbox"'), true) +
+        field("must_match", "必含词（AND）", input("must_match", '')) +
+        field("categories", "分类", input("categories", 'placeholder="cs.AI,cs.CL"')),
+      x: field("target", "@handle / X List URL", input("target", 'placeholder="@handle 或 https://x.com/i/lists/123"'), true) + common,
+      blog: field("url_or_route", "RSS URL / RSSHub 路由 / 博客首页", input("url_or_route", 'placeholder="https://example.org/blog"'), true) +
+        field("name", "显示名称", input("name", '')) + common,
+      telegram: field("target", "@username / t.me 链接", input("target", 'placeholder="@channelname"'), true) +
+        field("name", "显示名称", input("name", '')) + common
     };
     document.getElementById("feed-manager-exact").innerHTML = '<form class="feed-form" id="feed-exact-form">' + fields[feedManagerState.channel] +
-      '<div class="feed-actions"><button type="button" class="btn" id="feed-preview">测通预览</button><button type="button" class="btn" id="feed-add" disabled>确认添加</button></div><div id="feed-preview-result"></div></form>';
-    document.getElementById("feed-preview").addEventListener("click", previewExactFeed);
-    document.getElementById("feed-add").addEventListener("click", addExactFeed);
+      '<div class="feed-actions field-full"><button type="button" class="btn btn-sm" id="feed-preview">测通预览</button><button type="button" class="btn btn-sm btn-primary" id="feed-add" disabled>确认添加</button></div><div class="field-full" id="feed-preview-result"></div></form>';
+    const preview = document.getElementById("feed-preview");
+    const add = document.getElementById("feed-add");
+    if (preview) preview.addEventListener("click", previewExactFeed);
+    if (add) add.addEventListener("click", addExactFeed);
     feedManagerState.formChannel = feedManagerState.channel;
     window.__KNOWTREE_PREVIEWED_FEED__ = null;
   }
@@ -1023,19 +1042,29 @@
     return spec;
   }
 
+  function renderProbeCard(probe, alreadySubscribed) {
+    const ok = !!probe.ok;
+    const samples = (probe.sample_titles || []).slice(0, 3);
+    return '<div class="probe-card ' + (ok ? 'is-ok' : 'is-fail') + '"><div class="probe-card-head"><span class="probe-state">' +
+      (ok ? '可用' : '不可用') + '</span>' + (ok ? '<span>' + esc(probe.item_count || 0) + ' 条</span>' : '<span>' + esc(probe.error || '测通失败') + '</span>') +
+      (alreadySubscribed ? '<span class="probe-already">已订阅</span>' : '') + '</div>' +
+      (probe.resolved_url ? '<a class="probe-url source-link" href="' + (safeSourceHref(probe.resolved_url) ? esc(probe.resolved_url) : '#') +
+        '" target="_blank" rel="noopener noreferrer">' + esc(probe.resolved_url) + '</a>' : '') +
+      (probe.needs_token ? '<div class="probe-token">需要配置 ' + esc(probe.needs_token) + '</div>' : '') +
+      (samples.length ? '<ul class="probe-samples">' + samples.map(title => '<li>' + esc(title) + '</li>').join('') + '</ul>' : '') + '</div>';
+  }
+
   async function previewExactFeed() {
     const resultEl = document.getElementById("feed-preview-result");
     const add = document.getElementById("feed-add");
+    if (!resultEl || !add) return;
     add.disabled = true;
     try {
       const data = await serverRequest("/api/feeds/preview", {method:"POST", body:{channel:feedManagerState.channel, spec:readExactSpec()}});
       window.__KNOWTREE_PREVIEWED_FEED__ = data.feed;
       add.disabled = !data.probe.ok || data.already_subscribed;
-      resultEl.innerHTML = '<div class="drawer-callout">' + (data.probe.ok ? "可用 · " + esc(data.probe.item_count) + " 条" : "不可用 · " + esc(data.probe.error)) +
-        (data.probe.resolved_url ? '<br><a class="source-link" href="' + (safeSourceHref(data.probe.resolved_url) ? esc(data.probe.resolved_url) : "#") + '" target="_blank" rel="noopener noreferrer">' + esc(data.probe.resolved_url) + "</a>" : "") +
-        (data.probe.needs_token ? '<br>需要配置 ' + esc(data.probe.needs_token) : "") +
-        (data.already_subscribed ? "<br>该地址已订阅" : "") + (data.probe.sample_titles || []).map(title => "<br>· " + esc(title)).join("") + "</div>";
-    } catch (error) { resultEl.innerHTML = '<div class="drawer-callout">' + esc(error.message) + "</div>"; }
+      resultEl.innerHTML = renderProbeCard(data.probe, data.already_subscribed);
+    } catch (error) { resultEl.innerHTML = '<div class="probe-card is-fail"><div class="probe-card-head"><span class="probe-state">不可用</span><span>' + esc(error.message) + '</span></div></div>'; }
   }
 
   async function addExactFeed() {
@@ -1149,19 +1178,22 @@
         .filter(row => row.candidate.feed.channel === channel).map(({candidate, index}) => {
           const feed = candidate.feed, probe = candidate.probe;
           const checked = probe.ok && !candidate.already_subscribed ? " checked" : "";
-          return '<div class="feed-manager-candidate"><input type="checkbox" data-discovery-index="' + index + '"' + checked + '><div>' +
-            '<label>显示名称<input data-discovery-name="' + index + '" value="' + esc(feed.name) + '"></label>' +
-            '<label>订阅 URL<input data-discovery-url="' + index + '" value="' + esc(feed.url) + '"></label>' +
+          return '<div class="feed-manager-candidate"><div class="candidate-top"><input type="checkbox" data-discovery-index="' + index + '"' + checked + '>' +
+            '<span class="briefing-channel-badge ch-' + esc(feed.channel) + '">' + esc(briefingChannelLabel(feed.channel)) + '</span>' +
+            '<span class="candidate-status ' + (probe.ok ? 'is-ok' : 'is-fail') + '">' + (probe.ok ? '可用' : '不可用') + '</span>' +
+            (probe.needs_token ? '<span class="candidate-status is-token">需 Token</span>' : '') +
+            (candidate.already_subscribed ? '<span class="candidate-status is-token">已订阅</span>' : '') + '</div>' +
+            '<div class="feed-discovery-grid"><label>显示名称<input data-discovery-name="' + index + '" value="' + esc(feed.name) + '"></label>' +
             '<label>条数<input type="number" min="1" max="100" data-discovery-limit="' + index + '" value="' + esc(feed.limit) + '"></label>' +
-            '<small>' + esc(candidate.reason) + " · " + (probe.ok ? "可用 · " + esc(probe.item_count) + " 条" : "不可用 · " + esc(probe.error)) +
-            (probe.needs_token ? " · 需要 " + esc(probe.needs_token) : "") + (candidate.already_subscribed ? " · 已订阅" : "") + "</small>" +
-            (probe.sample_titles || []).map(title => "<small>· " + esc(title) + "</small>").join("") + "</div></div>";
+            '<label class="field-full">订阅 URL<input data-discovery-url="' + index + '" value="' + esc(feed.url) + '"></label></div>' +
+            '<div class="candidate-foot"><small>' + esc(candidate.reason) + '</small>' +
+            (probe.sample_titles || []).slice(0, 3).map(title => '<small>· ' + esc(title) + '</small>').join('') + '</div></div>';
         }).join("");
       status.innerHTML = '<div class="drawer-callout">' + esc(result.summary) + "</div>" +
         ["github", "arxiv", "x", "blog", "telegram"].map(channel => {
           const cards = cardsFor(channel);
           return cards ? '<section class="feed-discovery-group"><h3>' + labels[channel] + '</h3>' + cards + "</section>" : "";
-        }).join("") + '<button class="btn" id="feed-discovery-add">加入选中源</button>';
+        }).join("") + '<div class="feed-discovery-footer"><button class="btn btn-primary" id="feed-discovery-add">加入选中源</button></div>';
       window.__KNOWTREE_DISCOVERY_CANDIDATES__ = result.candidates;
       document.getElementById("feed-discovery-add").addEventListener("click", async () => {
         const selected = Array.from(document.querySelectorAll("[data-discovery-index]:checked")).map(box => {
@@ -1192,13 +1224,21 @@
     document.getElementById("feed-manager-close").addEventListener("click", closeFeedManager);
     document.getElementById("feed-manager-backdrop").addEventListener("click", closeFeedManager);
     document.getElementById("feed-manager-channel-tabs").addEventListener("click", event => {
-      const button = event.target.closest("[data-feed-channel]"); if (!button) return;
-      feedManagerState.channel = button.dataset.feedChannel; renderFeedManager();
+      const button = event.target && typeof event.target.closest === "function" ? event.target.closest("[data-feed-channel]") : null;
+      if (!button) return;
+      feedManagerState.channel = button.dataset.feedChannel;
+      feedManagerState.query = "";
+      const search = document.getElementById("feed-manager-search"); if (search) search.value = "";
+      renderFeedManager();
+    });
+    document.getElementById("feed-manager-search").addEventListener("input", event => {
+      feedManagerState.query = event.target.value || "";
+      renderFeedManager();
     });
     const discoveryPanel = document.getElementById("feed-manager-discover");
-    discoveryPanel.innerHTML = '<div class="feed-form"><label>自然语言主题<input id="feed-discovery-query" placeholder="GPU 算子优化与 Triton"></label><div class="feed-actions">' +
-      ["github", "arxiv", "x", "blog", "telegram"].map(channel => '<label><input type="checkbox" data-discovery-channel value="' + channel + '" checked> ' + esc(briefingChannelLabel(channel)) + "</label>").join("") +
-      '</div><button class="btn" id="feed-discovery-start">Codex 联网发现并实测</button><div id="feed-discovery-results"></div></div>';
+    discoveryPanel.innerHTML = '<div class="feed-form"><label class="field-full">自然语言主题<input id="feed-discovery-query" placeholder="GPU 算子优化与 Triton"></label><div class="channel-check-group field-full">' +
+      ["github", "arxiv", "x", "blog", "telegram"].map(channel => '<label class="channel-check-pill"><input type="checkbox" data-discovery-channel value="' + channel + '" checked> ' + esc(briefingChannelLabel(channel)) + "</label>").join("") +
+      '</div><button class="btn btn-primary field-full" id="feed-discovery-start">Codex 联网发现并实测</button><div class="field-full" id="feed-discovery-results"></div></div>';
     document.getElementById("feed-discovery-start").addEventListener("click", startDiscovery);
     document.querySelectorAll("[data-feed-mode]").forEach(button => button.addEventListener("click", () => {
       feedManagerState.mode = button.dataset.feedMode;
@@ -1218,8 +1258,9 @@
       catch (error) { box.checked = !box.checked; alert(error.message); }
     });
     document.getElementById("feed-manager-list").addEventListener("click", async event => {
-      const remove = event.target.closest("[data-feed-delete]");
-      const probe = event.target.closest("[data-feed-probe-button]");
+      const target = event.target;
+      const remove = target && typeof target.closest === "function" ? target.closest("[data-feed-delete]") : null;
+      const probe = target && typeof target.closest === "function" ? target.closest("[data-feed-probe-button]") : null;
       if (remove && confirm("确定删除这个订阅源？")) {
         try {
           await serverRequest("/api/feeds/" + encodeURIComponent(remove.dataset.feedDelete), {method:"DELETE"});
@@ -1228,16 +1269,21 @@
       }
       if (probe) {
         const feed = feedManagerState.feeds.find(item => item.id === probe.dataset.feedProbeButton);
-        const output = Array.from(document.querySelectorAll("[data-feed-probe]"))
-          .find(element => element.dataset.feedProbe === feed.id);
+        if (!feed) return;
+        const outputs = Array.from(document.querySelectorAll("[data-feed-probe]"));
+        const output = outputs.find(element => element.dataset.feedProbe === feed.id);
         if (!output) return;
-        output.textContent = "正在测通…";
+        output.className = "feed-probe-status is-loading";
+        output.innerHTML = "正在测通…";
         try {
           const result = await serverRequest("/api/feeds/preview", {method:"POST", body:{feed_id:feed.id}});
-          output.textContent = result.probe.ok
-            ? "可用 · " + result.probe.item_count + " 条 · " + (result.probe.sample_titles || []).join(" / ")
-            : result.probe.error;
-        } catch (error) { output.textContent = error.message; }
+          const ok = !!result.probe.ok;
+          output.className = "feed-probe-status " + (ok ? "is-ok" : "is-fail");
+          output.innerHTML = renderProbeCard(result.probe, result.already_subscribed);
+        } catch (error) {
+          output.className = "feed-probe-status is-fail";
+          output.innerHTML = '<div class="probe-card is-fail"><div class="probe-card-head"><span class="probe-state">不可用</span><span>' + esc(error.message) + '</span></div></div>';
+        }
       }
     });
     document.getElementById("briefing-refresh").addEventListener("click", async event => {

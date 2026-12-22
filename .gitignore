@@ -11,6 +11,6 @@ data/*
 !data/briefings/
 data/briefings/*
 !data/briefings/feeds.json
-dashboard.html
+/dashboard.html
 我的信息.md
 RSSHub/

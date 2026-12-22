@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KnowTree · 个人动态知识树看板</title>
+<style>
+__KNOWTREE_STYLE_CSS__
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="topbar">
+    <div class="brand">
+      <h1><svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 6v6M5 18v-6h14v6M12 12v6"/><circle cx="12" cy="4" r="2"/><circle cx="5" cy="20" r="2"/><circle cx="12" cy="20" r="2"/><circle cx="19" cy="20" r="2"/></svg>KnowTree <span class="brand-badge">个人动态知识树</span></h1>
+      <div class="user-meta" id="user-meta"></div>
+    </div>
+    <div class="legend-bar" id="legend-bar"></div>
+  </header>
+
+  <section class="kpi-grid" id="kpi-grid"></section>
+  <div class="dist-bar" id="dist-bar" title="已实测叶子六档分布"></div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="tree">知识树热力图<span class="tab-count" id="tab-count-tree">0</span></button>
+    <button class="tab-btn" data-tab="trend">每日演化与变更轴<span class="tab-count" id="tab-count-trend">0</span></button>
+    <button class="tab-btn" data-tab="review">待巩固与到期解锁<span class="tab-count" id="tab-count-review">0</span></button>
+    <button class="tab-btn" data-tab="briefing">前沿简报<span class="tab-count" id="tab-count-briefing">0</span></button>
+  </nav>
+
+  <section class="panel active" id="panel-tree">
+    <div class="toolbar">
+      <div class="search-wrap"><svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" id="tree-search" class="search-input" aria-label="搜索知识树" placeholder="搜索知识点、误区、学习背景、附件或网址..."></div>
+      <label class="toggle-label"><input type="checkbox" id="only-measured"> 仅看已实测分支</label>
+      <button class="btn" id="btn-expand-all">全部展开</button>
+      <button class="btn" id="btn-collapse-all">全部折叠</button>
+    </div>
+    <div class="filter-chips" id="tier-filter-chips"></div>
+    <div class="tree-root" id="tree-root"></div>
+  </section>
+
+  <section class="panel" id="panel-trend">
+    <div class="card-section">
+      <h2>每日学习演化趋势</h2>
+      <div class="chart-legend">
+        <span><i class="legend-swatch" style="background:#59a3c5"></i>新增叶子</span>
+        <span><i class="legend-swatch" style="background:#52a88b"></i>提分（applied）</span>
+        <span><i class="legend-swatch" style="background:#8490b2"></i>导读涉猎（exposed）</span>
+        <span><i class="legend-swatch" style="background:#dd7670"></i>暴露误区 / 陌生</span>
+      </div>
+      <div class="chart-wrap" id="trend-chart"></div>
+    </div>
+    <div class="card-section">
+      <h2>按天变更日志时间轴</h2>
+      <div class="filter-chips" id="timeline-filter-chips"></div>
+      <div id="timeline-root"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-review">
+    <div class="card-section">
+      <h2>待巩固薄弱点与遗忘曲线到期解锁清单</h2>
+      <div class="filter-chips" id="review-filter-chips"></div>
+      <div class="review-list" id="review-root"></div>
+    </div>
+  </section>
+  <section class="panel" id="panel-briefing">
+  <div class="card-section">
+    <div class="briefing-head"><h2>前沿简报</h2>
+      <div id="briefing-server-actions" class="briefing-server-actions" hidden>
+        <button class="btn" id="feed-manager-open">管理订阅源</button>
+        <button class="btn btn-primary" id="briefing-refresh">立即拉取并精炼</button>
+      </div>
+    </div>
+    <div class="briefing-date-bar" id="briefing-date-chips" aria-label="简报期数"></div>
+    <div class="briefing-toolbar">
+      <div class="filter-chips" id="briefing-channel-chips"></div>
+      <div class="search-wrap"><svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" class="search-input" id="briefing-search" aria-label="搜索前沿简报" placeholder="搜索标题、摘要、看点、作者、标签或关联模块"></div>
+      <div class="briefing-view-toggle" id="briefing-view-toggle" role="group" aria-label="简报视图"></div>
+    </div>
+    <div class="filter-chips briefing-perspectives" id="briefing-perspective-chips" hidden></div>
+    <div id="briefing-job-banner" class="briefing-job-banner" hidden aria-live="polite"></div>
+    <div id="briefing-source-status"></div>
+    <div id="briefing-overview"></div>
+    <div id="briefing-root"></div>
+  </div>
+  </section>
+</div>
+
+<div class="drawer-backdrop" id="drawer-backdrop"></div>
+<aside class="drawer" id="leaf-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <div id="drawer-breadcrumb"></div>
+      <h2 id="drawer-title"></h2>
+    </div>
+    <button class="drawer-close" id="drawer-close" aria-label="关闭">&times;</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+<div class="drawer-backdrop" id="feed-manager-backdrop"></div>
+<aside class="drawer feed-manager-drawer" id="feed-manager-drawer" aria-hidden="true" aria-label="管理订阅源">
+  <div class="drawer-head"><div><div id="feed-manager-kicker">前沿简报 / 设置</div><h2 id="feed-manager-title">管理订阅源 <span id="feed-manager-summary" class="feed-manager-summary"></span></h2></div><button class="drawer-close" id="feed-manager-close" aria-label="关闭">&times;</button></div>
+  <div class="drawer-body">
+    <div class="filter-chips feed-manager-channel-tabs" id="feed-manager-channel-tabs"></div>
+    <div class="feed-manager-mode"><button class="btn active" data-feed-mode="exact">精确添加</button><button class="btn" data-feed-mode="discover">AI 模糊发现（Codex 联网）</button></div>
+    <div id="feed-manager-exact"></div><div id="feed-manager-discover" hidden></div>
+    <div id="feed-manager-token-hint"></div>
+    <div class="drawer-section"><div class="feed-list-head"><h3>当前渠道订阅</h3><input type="search" id="feed-manager-search" class="feed-search-input" placeholder="筛选名称或 URL…" aria-label="筛选当前渠道订阅"></div><div id="feed-manager-list"></div></div>
+  </div>
+</aside>
+
+<script id="knowtree-data" type="application/json">__KNOWTREE_DATA_JSON__</script>
+<script>
+window.__KNOWTREE_SERVER__ = __KNOWTREE_SERVER_JSON__;
+__KNOWTREE_APP_JS__
+</script>
+</body>
+</html>

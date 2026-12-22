@@ -933,6 +933,25 @@ def test_briefing_compact_styles_and_controls() -> None:
     assert ".briefing-toolbar .search-wrap { flex-basis: 100%;" in mobile
     assert ".briefing-view-toggle { max-width: 100%;" in mobile
     assert ".briefing-perspectives[hidden] { display: none; }" in css
+    for required in (".btn-primary", ".btn-danger-ghost", ".feed-switch", ".probe-card",
+                     ".briefing-head", "button:disabled"):
+        assert required in css
+    form_rule = re.search(r"\.feed-form\s*\{([^}]*)\}", css).group(1)
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in form_rule
+    assert 'id="briefing-server-actions" class="briefing-server-actions" hidden' in DASHBOARD_HTML
+    assert '<div class="briefing-head"><h2>前沿简报</h2>' in DASHBOARD_HTML
+    assert 'class="filter-chips feed-manager-channel-tabs" id="feed-manager-channel-tabs"' in DASHBOARD_HTML
+    assert 'id="feed-manager-summary" class="feed-manager-summary"' in DASHBOARD_HTML
+    assert 'id="feed-manager-search"' in DASHBOARD_HTML
+    assert 'id="feed-manager-open">管理订阅源</button>' in DASHBOARD_HTML
+    assert ".filter-chips .channel-tab.active" in css
+    assert '.feed-form input:not([type="checkbox"])' in css
+    assert 'class="channel-check-pill"' in DASHBOARD_JS
+    assert 'class="probe-card ' in DASHBOARD_JS
+    media = css.split("@media (max-width: 768px)")[1].split("@media")[0]
+    for responsive in (".feed-form { grid-template-columns: 1fr;", ".feed-discovery-grid { grid-template-columns: 1fr;",
+                       ".feed-list-head { flex-direction: column; align-items: stretch;", ".feed-search-input { width: 100%;"):
+        assert responsive in media
     for element_id in ("briefing-channel-chips", "briefing-search", "briefing-view-toggle", "briefing-perspective-chips"):
         assert DASHBOARD_HTML.count(f'id="{element_id}"') == 1
 
@@ -962,7 +981,8 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
       const calls = [];
       const elements = {};
       const listeners = {};
-      const probeOutput = {dataset:{feedProbe:"github-openai-codex-releases"},textContent:""};
+      let activeProbeId = "github-openai-codex-releases";
+      const probeOutput = {dataset:{get feedProbe(){return activeProbeId;}},textContent:"",innerHTML:"",className:""};
       const modeButtons = [
         {dataset:{feedMode:"exact"},handlers:{},classList:{toggle(){}},addEventListener(name,fn){this.handlers[name]=fn}},
         {dataset:{feedMode:"discover"},handlers:{},classList:{toggle(){}},addEventListener(name,fn){this.handlers[name]=fn}}
@@ -1002,8 +1022,14 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
       let refreshPoll = 0;
       async function fetch(url, options) {
         calls.push({url,options});
-        if (url === "/api/feeds" && (!options || options.method === "GET")) return {ok:true,json:async()=>({feeds:[feed],tokens:{has_github_token:false,has_twitter_token:true}})};
-        if (url === "/api/feeds/preview") return {ok:true,json:async()=>({ok:true,feed,already_subscribed:false,probe:{ok:true,item_count:2,sample_titles:["one","<script>two</script>"],resolved_url:feed.url,needs_token:"",error:""}})};
+        if (url === "/api/feeds" && (!options || options.method === "GET")) return {ok:true,json:async()=>({feeds:[feed,Object.assign({},feed,{id:"github-disabled",name:"Disabled source",enabled:false,url:"http://localhost:1200/github/issue/other/repo/open"})],tokens:{has_github_token:false,has_twitter_token:true}})};
+        if (url === "/api/feeds/preview") {
+          const failed = options.body.includes("github-disabled");
+          const probe = failed
+            ? {ok:false,item_count:0,sample_titles:["<img src=x>"],resolved_url:"",needs_token:"",error:"<script>offline</script>"}
+            : {ok:true,item_count:2,sample_titles:["one","<script>two</script>"],resolved_url:feed.url,needs_token:"",error:""};
+          return {ok:true,json:async()=>({ok:true,feed,already_subscribed:false,probe})};
+        }
         if (url === "/api/feeds" && options.method === "POST") return {ok:true,json:async()=>({ok:true,added:[feed.id],skipped:[]})};
         if (url === "/api/feeds/" + feed.id && options.method === "DELETE") return {ok:false,json:async()=>({error:"feed is locked"})};
         if (url === "/api/feeds/discover") return {ok:true,json:async()=>({job_id:"discover-job"})};
@@ -1032,7 +1058,26 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         const tabs = elements["feed-manager-channel-tabs"].innerHTML;
         for (const channel of ["GitHub", "arXiv", "X", "Blog", "Telegram"]) assert(tabs.includes(channel), "missing channel tab " + channel);
         assert(elements["feed-manager-token-hint"].innerHTML.includes("GITHUB_ACCESS_TOKEN"), "GitHub token hint missing");
-        assert(elements["feed-manager-open"].textContent === "管理订阅源 (1)", "subscription count missing");
+        assert(elements["feed-manager-open"].textContent === "管理订阅源 (2)", "subscription count missing");
+        assert(elements["feed-manager-summary"].textContent === "已启用 1 / 共 2 路订阅", "drawer subscription summary missing");
+        assert(elements["feed-manager-list"].innerHTML.includes("feed-row is-disabled"), "disabled feed style missing");
+        elements["feed-manager-search"].value = "no matching source";
+        elements["feed-manager-search"].handlers.input({target:elements["feed-manager-search"]});
+        assert(elements["feed-manager-list"].innerHTML.includes("没有匹配的订阅源"), "feed quick search did not filter list");
+        elements["feed-manager-search"].value = "";
+        elements["feed-manager-search"].handlers.input({target:elements["feed-manager-search"]});
+        assert(elements["feed-manager-list"].innerHTML.includes('title="http://localhost:1200/github/discussion/openai/codex/answered"'), "full URL tooltip missing");
+        elements["feed-manager-search"].value = "disabled";
+        elements["feed-manager-search"].handlers.input({target:elements["feed-manager-search"]});
+        assert(elements["feed-manager-list"].innerHTML.includes("Disabled source") && !elements["feed-manager-list"].innerHTML.includes("OpenAI"), "search must match source name only");
+        elements["feed-manager-search"].value = "answered";
+        elements["feed-manager-search"].handlers.input({target:elements["feed-manager-search"]});
+        assert(elements["feed-manager-list"].innerHTML.includes("github-openai-codex-releases") && !elements["feed-manager-list"].innerHTML.includes("github-disabled"), "search must match URL");
+        elements["feed-manager-search"].value = "reset on category change";
+        elements["feed-manager-search"].handlers.input({target:elements["feed-manager-search"]});
+        elements["feed-manager-channel-tabs"].handlers.click({target:{closest(selector){return selector === "[data-feed-channel]" ? {dataset:{feedChannel:"arxiv"}} : null;}}});
+        assert(feedManagerState.query === "" && elements["feed-manager-search"].value === "", "channel switch should clear quick search");
+        elements["feed-manager-channel-tabs"].handlers.click({target:{closest(selector){return selector === "[data-feed-channel]" ? {dataset:{feedChannel:"github"}} : null;}}});
         feedManagerState.channel = "github"; renderExactForm();
         const originalForm = elements["feed-manager-exact"].innerHTML;
         modeButtons[1].handlers.click();
@@ -1079,7 +1124,12 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         const batchBody = JSON.parse(batch.options.body);
         assert(batchBody.feeds[0].name === "Edited candidate" && batchBody.feeds[0].limit === 7, "editable candidate batch add missing");
         await elements["feed-manager-list"].handlers.click({target:{closest(selector){return selector === "[data-feed-probe-button]" ? {dataset:{feedProbeButton:feed.id}} : null;}}});
-        assert(document.querySelectorAll("[data-feed-probe]")[0].textContent.includes("one / <script>two</script>"), "row probe sample titles missing: " + document.querySelectorAll("[data-feed-probe]")[0].textContent);
+        assert(document.querySelectorAll("[data-feed-probe]")[0].innerHTML.includes("probe-card is-ok"), "row probe success card missing");
+        assert(document.querySelectorAll("[data-feed-probe]")[0].innerHTML.includes("&lt;script&gt;two&lt;/script&gt;"), "row probe sample XSS was not escaped");
+        activeProbeId = "github-disabled";
+        await elements["feed-manager-list"].handlers.click({target:{closest(selector){return selector === "[data-feed-probe-button]" ? {dataset:{feedProbeButton:"github-disabled"}} : null;}}});
+        assert(document.querySelectorAll("[data-feed-probe]")[0].className.includes("is-fail"), "row probe failure state missing");
+        assert(document.querySelectorAll("[data-feed-probe]")[0].innerHTML.includes("&lt;script&gt;offline&lt;/script&gt;"), "probe failure XSS was not escaped");
         await elements["feed-manager-list"].handlers.click({target:{closest(selector){return selector === "[data-feed-delete]" ? {dataset:{feedDelete:feed.id}} : null;}}});
         assert(alerts.some(message => message.includes("删除失败")), "row deletion errors were not shown");
         await elements["briefing-refresh"].handlers.click({currentTarget:elements["briefing-refresh"]});
