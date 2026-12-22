@@ -108,7 +108,7 @@ knowtree import-course --spec data/specs/cs336_llm_scratch.json   # 校验并导
 knowtree review                                                        # 生成 Markdown 遗忘曲线到期解锁清单
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
 knowtree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板
-python3 scripts/open_dashboard.py                                      # 启动本地交互看板，按需自动拉起 RSSHub，并随看板停止托管 RSSHub
+python3 scripts/open_dashboard.py                                      # 前台运行本地交互看板（输出实时日志，按 Ctrl+C 停止看板与托管 RSSHub）
 python3 scripts/open_dashboard.py --status                             # 查看本地看板与 RSSHub 状态
 python3 scripts/open_dashboard.py --stop                               # 停止看板并清理其托管 RSSHub
 python3 scripts/clean_local_data.py                                    # 交互式选择：仅清理交互痕迹（保留初始化知识图）或清理全部本地数据

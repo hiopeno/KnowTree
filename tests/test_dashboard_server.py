@@ -72,8 +72,7 @@ def wait_job(service, job_id):
 
 def test_host_origin_token_security_body_limit_and_no_token_on_disk(http_service):
     service, server, _ = http_service
-    status, health = request(service, "/healthz", token=None)
-    assert status == 200 and health["fingerprint"] == service.fingerprint
+    assert request(service, "/healthz", token=None)[0] == 200
     assert request(service, "/", token=None)[0] == 200
     assert request(service, "/api/feeds", token=None)[0] == 403
     assert request(service, "/api/feeds", token="wrong")[0] == 403
@@ -82,7 +81,7 @@ def test_host_origin_token_security_body_limit_and_no_token_on_disk(http_service
     service.write_state()
     state = service.state_path.read_text()
     assert "secret-session-token" not in state and "session_token" not in state
-    assert set(json.loads(state)) == {"pid", "port", "data_dir", "rsshub_dir", "fingerprint"}
+    assert set(json.loads(state)) == {"pid", "port", "data_dir", "rsshub_dir"}
     assert json.loads(state)["port"] == service.port
     url = f"http://127.0.0.1:{service.port}/api/feeds"
     req = Request(url, data=b"x" * (ds.MAX_BODY_BYTES + 1), headers={"Host": f"127.0.0.1:{service.port}",
@@ -177,20 +176,27 @@ def test_discovery_job_and_refresh_conflict_and_completion(http_service, monkeyp
 def test_serve_stops_managed_rsshub_on_graceful_shutdown(tmp_path: Path, monkeypatch) -> None:
     root = tmp_path / "rsshub"
     stopped: list[Path] = []
+    logs: list[str] = []
 
     class Server:
         server_port = 8777
         def __init__(self, address, handler): pass
-        def serve_forever(self): pass
+        def serve_forever(self, poll_interval=0.2): raise KeyboardInterrupt
         def server_close(self): pass
 
-    monkeypatch.setattr(ds, "ThreadingHTTPServer", Server)
+    monkeypatch.setattr(ds, "_ReusableThreadingHTTPServer", Server)
     ready = []
     ds.serve(tmp_path / "data", port=0, rsshub_dir=root,
-             ready_fn=ready.append, stop_rsshub_fn=lambda path: stopped.append(path) or True)
+             ready_fn=ready.append, stop_rsshub_fn=lambda path: stopped.append(path) or True,
+             output_fn=logs.append)
     assert ready == [8777]
     assert stopped == [root]
     assert not (tmp_path / "data" / ".dashboard_server.json").exists()
+    joined = "\n".join(logs)
+    assert "http://127.0.0.1:8777/" in joined
+    assert "Ctrl+C" in joined
+    assert "已停止托管 RSSHub" in joined
+    assert "KnowTree 看板已停止。" in joined
 
 
 def test_stop_dashboard_server_cleans_recorded_or_explicit_managed_rsshub_only(tmp_path: Path) -> None:
@@ -216,45 +222,49 @@ def test_stop_dashboard_server_cleans_recorded_or_explicit_managed_rsshub_only(t
     assert called == []
 
 
-def test_ensure_dashboard_server_restarts_stale_fingerprint_and_preserves_rsshub_error(
+def test_ensure_rsshub_streams_logs_and_preserves_error_and_job_logs(
     tmp_path: Path, monkeypatch,
 ) -> None:
-    store = make_store(tmp_path / "data")
     rsshub_dir = tmp_path / "rsshub"
-    state_path = store.data_dir / ".dashboard_server.json"
-    state_path.write_text(json.dumps({
-        "pid": 1111, "port": 8799, "data_dir": str(store.data_dir.resolve()),
-        "rsshub_dir": str(rsshub_dir),
-    }), encoding="utf-8")
-    killed: list[tuple[int, int]] = []
-    spawned: list[list[str]] = []
-    old_health = {"ok": True, "pid": 1111, "port": 8799, "data_dir": str(store.data_dir.resolve())}
-    new_health = {"ok": True, "pid": 2222, "port": 8800,
-                  "data_dir": str(store.data_dir.resolve()), "fingerprint": "fresh-fp"}
-    checks = iter([old_health, None, new_health])
-
-    def fake_popen(command, **kwargs):
-        spawned.append(command)
-        state_path.write_text(json.dumps({
-            "pid": 2222, "port": 8800, "data_dir": str(store.data_dir.resolve()),
-            "rsshub_dir": str(rsshub_dir), "fingerprint": "fresh-fp",
-        }), encoding="utf-8")
-        return object()
-
-    port = ds.ensure_dashboard_server(
-        store, port=8800, rsshub_dir=rsshub_dir, popen_fn=fake_popen,
-        health_fn=lambda _port: next(checks, None),
-        kill_fn=lambda pid, sig: killed.append((pid, sig)),
-        fingerprint_fn=lambda: "fresh-fp", sleep_fn=lambda _: None,
-    )
-    assert port == 8800
-    assert killed == [(1111, ds.signal.SIGTERM)]
-    assert len(spawned) == 1
+    streamed: list[str] = []
 
     def failing_rsshub(_dir, *, output_fn):
+        output_fn("正在检查 Node 环境...")
         output_fn("RSSHub 启动超时（15s 内未响应 /healthz），请查看日志：/tmp/rsshub.log")
         return 1
 
     monkeypatch.setattr(ds, "ensure_rsshub_running", failing_rsshub)
     with pytest.raises(RuntimeError, match="RSSHub 启动超时"):
-        ds._ensure_rsshub(rsshub_dir)
+        ds._ensure_rsshub(rsshub_dir, log_fn=streamed.append)
+    assert any("[RSSHub] 正在检查 Node 环境..." in line for line in streamed)
+    assert any("RSSHub 启动超时" in line for line in streamed)
+
+    job_logs: list[str] = []
+    manager = ds.JobManager(log_fn=job_logs.append)
+    def worker(progress):
+        progress("抓取订阅源")
+        progress("抓取订阅源")
+        progress("精炼简报")
+        return {"ok": True}
+    job_id = manager.create("refresh", worker)
+    for _ in range(100):
+        job = manager.get(job_id)
+        if job and job["status"] != "running":
+            break
+        time.sleep(0.01)
+    assert job_logs == [
+        "[refresh] 任务已启动",
+        "[refresh] 抓取订阅源",
+        "[refresh] 精炼简报",
+        "[refresh] 任务完成",
+    ]
+
+    fail_logs: list[str] = []
+    fail_manager = ds.JobManager(log_fn=fail_logs.append)
+    fail_id = fail_manager.create("discover", lambda _p: (_ for _ in ()).throw(RuntimeError("boom")))
+    for _ in range(100):
+        job = fail_manager.get(fail_id)
+        if job and job["status"] != "running":
+            break
+        time.sleep(0.01)
+    assert fail_logs == ["[discover] 任务已启动", "[discover] 任务失败：boom"]

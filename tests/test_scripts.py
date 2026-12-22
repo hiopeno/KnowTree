@@ -953,7 +953,7 @@ def _load_open_dashboard_script() -> ModuleType:
     return module
 
 
-def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp_path: Path, monkeypatch: Any) -> None:
+def test_open_dashboard_script_runs_foreground_statuses_and_stops(tmp_path: Path, monkeypatch: Any) -> None:
     from knowtree.dashboard import server as dashboard
     init_mod = onboarding
     wrapper = _load_open_dashboard_script()
@@ -962,44 +962,78 @@ def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp
     data_dir = tmp_path / "kt_data"
     rsshub_dir = tmp_path / "isolated-rsshub"
     out: list[str] = []
-    spawned: list[list[str]] = []
-    fingerprint = dashboard.compute_server_fingerprint()
-    health_state = {"ok": True, "pid": 456, "port": 9001,
-                    "data_dir": str(data_dir.resolve()), "fingerprint": fingerprint}
-    def fake_health(port: int):
-        return dict(health_state) if port == 9001 else None
-    def fake_popen(command, **kwargs):
-        spawned.append(command)
-        (data_dir / ".dashboard_server.json").write_text(json.dumps({
-            "pid":456, "port":9001, "data_dir":str(data_dir.resolve()),
-            "rsshub_dir":str(rsshub_dir), "fingerprint": fingerprint,
-        }))
-        return object()
+    served: list[dict[str, Any]] = []
+    opened: list[str] = []
     assert wrapper.main(["--data-dir", str(data_dir), "--no-open"], output_fn=out.append) == 1
-    assert "尚未初始化" in out[-1] and not spawned
+    assert "尚未初始化" in out[-1]
     assert init_mod.run_onboarding(["--non-interactive", "--use-builtin", "--skip-skills",
         "--data-dir", str(data_dir), "--date", "2026-12-12"], home_dir=home,
         output_fn=lambda _: None) == 0
 
-    rss_status = {"running":True, "port":1200, "pid":789, "managed":True}
-    stopped_rss: list[Path] = []
+    def fake_serve(serve_data_dir, **kwargs):
+        served.append({"data_dir": serve_data_dir, **kwargs})
+        kwargs["ready_fn"](kwargs["port"])
+
+    # Pre-existing stale server is terminated before foreground bind
+    (data_dir / ".dashboard_server.json").write_text(json.dumps({
+        "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve()),
+        "rsshub_dir": str(rsshub_dir),
+    }))
+    health_state = {"ok": True, "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve())}
+    stale_checks = iter([dict(health_state), None])
+    killed: list[tuple[int, int]] = []
     assert dashboard.run_open_dashboard_cli(
-        ["--data-dir", str(data_dir), "--port", "9001", "--rsshub-dir", str(rsshub_dir), "--no-open"],
-        output_fn=out.append, popen_fn=fake_popen, health_fn=fake_health,
-    ) == 0
-    assert spawned and spawned[0][1:4] == ["-m", "knowtree.dashboard.server", "--data-dir"]
-    assert dashboard.run_open_dashboard_cli(
-        ["--data-dir", str(data_dir), "--port", "9001", "--rsshub-dir", str(rsshub_dir), "--no-open"],
+        ["--data-dir", str(data_dir), "--port", "9001", "--rsshub-dir", str(rsshub_dir)],
         output_fn=out.append,
-        popen_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should reuse matching fingerprint")),
-        health_fn=fake_health,
+        open_fn=lambda url: opened.append(url) or True,
+        serve_fn=fake_serve,
+        health_fn=lambda _port: next(stale_checks, None),
+        kill_fn=lambda pid, sig: killed.append((pid, sig)),
+        sleep_fn=lambda _: None,
     ) == 0
+    assert killed == [(456, dashboard.signal.SIGTERM)]
+    assert len(served) == 1 and served[0]["rsshub_dir"] == rsshub_dir
+    assert served[0]["output_fn"] == out.append
+    assert opened == ["http://127.0.0.1:9001/"]
+    assert not (data_dir / ".dashboard_server.json").exists()
+
+    # --no-open skips browser launch; bind OSError returns 1
+    opened.clear()
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--port", "9002", "--no-open"],
+        output_fn=out.append,
+        open_fn=lambda url: opened.append(url) or True,
+        serve_fn=fake_serve,
+        health_fn=lambda _port: None,
+    ) == 0
+    assert opened == []
+
+    def busy_serve(*_args, **_kwargs):
+        raise OSError("Address already in use")
+
+    assert dashboard.run_open_dashboard_cli(
+        ["--data-dir", str(data_dir), "--port", "9002", "--no-open"],
+        output_fn=out.append,
+        serve_fn=busy_serve,
+        health_fn=lambda _port: None,
+    ) == 1
+    assert "9002" in out[-1]
+
+    # --status reports both dashboard and RSSHub statuses
+    (data_dir / ".dashboard_server.json").write_text(json.dumps({
+        "pid": 456, "port": 9001, "data_dir": str(data_dir.resolve()),
+        "rsshub_dir": str(rsshub_dir),
+    }))
+    rss_status = {"running": True, "port": 1200, "pid": 789, "managed": True}
     assert dashboard.run_open_dashboard_cli(
         ["--data-dir", str(data_dir), "--status"], output_fn=out.append,
-        health_fn=fake_health, rsshub_status_fn=lambda path: rss_status,
+        health_fn=lambda port: dict(health_state) if port == 9001 else None,
+        rsshub_status_fn=lambda path: rss_status,
     ) == 0
     assert "看板服务：运行中" in out[-2] and "RSSHub：运行中" in out[-1]
 
+    # --stop stops both dashboard and managed RSSHub
+    stopped_rss: list[Path] = []
     monkeypatch.setattr(dashboard.os, "kill", lambda pid, sig: None)
     responses = iter([dict(health_state), None])
     assert dashboard.run_open_dashboard_cli(
@@ -1010,17 +1044,7 @@ def test_open_dashboard_script_starts_reuses_statuses_and_stops_http_service(tmp
     assert stopped_rss == [rsshub_dir] and "托管 RSSHub" in out[-1]
     assert not (data_dir / ".dashboard_server.json").exists()
 
-    (data_dir / ".dashboard_server.json").write_text(json.dumps({
-        "pid":456, "port":9001, "data_dir":str(data_dir.resolve()), "rsshub_dir":str(rsshub_dir),
-    }))
-    assert dashboard.run_open_dashboard_cli(
-        ["--data-dir", str(data_dir), "--stop"], output_fn=out.append,
-        health_fn=lambda _port: None, stop_rsshub_fn=lambda path: stopped_rss.append(path) or True,
-    ) == 0
-    assert stopped_rss == [rsshub_dir, rsshub_dir]
-    assert "残留托管 RSSHub" in out[-1]
-    assert not (data_dir / ".dashboard_server.json").exists()
-
+    # --stop cleans orphaned default RSSHub when state file is absent
     fallback_stopped: list[Path] = []
     assert dashboard.run_open_dashboard_cli(
         ["--data-dir", str(data_dir), "--stop"], output_fn=out.append,
