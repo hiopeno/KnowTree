@@ -7,6 +7,8 @@ import hashlib
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
+import threading
+import time
 from unittest.mock import MagicMock
 from urllib.error import HTTPError, URLError
 
@@ -44,6 +46,53 @@ def assert_no_floats(value):
     elif isinstance(value, list):
         for item in value:
             assert_no_floats(item)
+
+
+def test_fetch_briefings_concurrent_per_channel_limit_order_and_progress_events(tmp_path: Path) -> None:
+    directory = tmp_path / "briefings"
+    feeds = [b.FeedConfig(f"g{i}", f"GitHub {i}", "github", f"https://example.test/g{i}")
+             for i in range(4)]
+    feeds.extend(b.FeedConfig(channel, f"{channel} feed", channel, f"https://example.test/{channel}")
+                 for channel in ("arxiv", "x", "blog", "telegram"))
+    b.save_feeds_config(directory, feeds)
+    lock = threading.Lock()
+    active_by_channel: dict[str, int] = {}
+    max_by_channel: dict[str, int] = {}
+    max_global = 0
+    events: list[dict] = []
+    completion_order: list[str] = []
+
+    def fetch(url: str, *, timeout: int) -> bytes:
+        nonlocal max_global
+        feed_key = url.rsplit("/", 1)[-1]
+        channel = "github" if feed_key.startswith("g") else feed_key
+        with lock:
+            active_by_channel[channel] = active_by_channel.get(channel, 0) + 1
+            max_by_channel[channel] = max(max_by_channel.get(channel, 0), active_by_channel[channel])
+            max_global = max(max_global, sum(active_by_channel.values()))
+        time.sleep(0.08 if feed_key in {"g0", "g2"} else 0.01)
+        body = f"<rss><channel><item><guid>{feed_key}</guid><title>{feed_key}</title></item></channel></rss>".encode()
+        with lock:
+            active_by_channel[channel] -= 1
+            completion_order.append(feed_key)
+        return body
+
+    report = b.fetch_briefings(directory, fetch_fn=fetch, per_channel_concurrency=2,
+                               progress_fn=events.append)
+    assert max_by_channel["github"] <= 2
+    assert max_global > 2
+    assert completion_order.index("g1") < completion_order.index("g0")
+    assert [status.feed_id for status in report.sources_status] == [feed.id for feed in feeds]
+    expected_ids = [hashlib.sha256(value.encode()).hexdigest()[:16]
+                    for value in ("g0", "g1", "g2", "g3", "arxiv", "x", "blog", "telegram")]
+    assert [item.id for item in report.items] == expected_ids
+    assert [event["event"] for event in events].count("fetch_start") == 1
+    assert [event["event"] for event in events].count("feed_start") == len(feeds)
+    done = [event for event in events if event["event"] == "feed_done"]
+    assert sorted(event["completed"] for event in done) == list(range(1, len(feeds) + 1))
+    assert events[-1]["event"] == "fetch_done" and events[-1]["ok_count"] == len(feeds)
+    for event in events:
+        assert_no_floats(event)
 
 
 def report_payload(day="2026-12-17"):

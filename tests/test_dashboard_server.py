@@ -222,6 +222,52 @@ def test_stop_dashboard_server_cleans_recorded_or_explicit_managed_rsshub_only(t
     assert called == []
 
 
+def test_refresh_job_reports_structured_meta_and_terminal_logs(tmp_path: Path, monkeypatch) -> None:
+    from knowtree.briefing import curator as c
+    logs: list[str] = []
+    service_store = make_store(tmp_path / "data")
+    manager = ds.JobManager(log_fn=logs.append)
+    service = ds.DashboardService(service_store.data_dir, job_manager=manager)
+    report = BriefingReport("2026-12-21", "2026-12-21 10:00", mode="raw", items=[], sources_status=[
+        {"feed_id":"one", "feed_name":"Source One", "channel":"github", "ok":True,
+         "fetched_count":3, "new_count":2},
+        {"feed_id":"two", "feed_name":"Slow <source>", "channel":"blog", "ok":False,
+         "error":"offline"},
+    ])
+
+    def fake_fetch(directory, *, progress_fn, **kwargs):
+        progress_fn({"event":"fetch_start", "total":2, "channels":["github", "blog"], "since_hours":24})
+        progress_fn({"event":"feed_start", "feed_id":"one", "feed_name":"Source One",
+                     "channel":"github", "index":1, "total":2})
+        progress_fn({"event":"feed_done", "feed_id":"one", "feed_name":"Source One",
+                     "channel":"github", "index":1, "completed":1, "total":2, "ok":True,
+                     "fetched_count":3, "new_count":2, "error":"", "duration_ms":15})
+        progress_fn({"event":"feed_start", "feed_id":"two", "feed_name":"Slow <source>",
+                     "channel":"blog", "index":2, "total":2})
+        progress_fn({"event":"feed_done", "feed_id":"two", "feed_name":"Slow <source>",
+                     "channel":"blog", "index":2, "completed":2, "total":2, "ok":False,
+                     "fetched_count":0, "new_count":0, "error":"offline", "duration_ms":25})
+        progress_fn({"event":"fetch_done", "total":2, "ok_count":1, "fail_count":1,
+                     "fetched_total":3, "new_total":2, "duration_ms":30})
+        return report
+
+    monkeypatch.setattr(c, "fetch_briefings", fake_fetch)
+    job_id = service.refresh({"raw":True, "since_hours":24})
+    job = wait_job(service, job_id)
+    assert job["status"] == "succeeded" and job["meta"]["stage"] == "done"
+    assert job["meta"]["total"] == 2 and job["meta"]["ok_count"] == 1
+    assert job["meta"]["fail_count"] == 1 and job["meta"]["new_count"] == 2
+    assert any("[1/2] OK" in line for line in logs)
+    assert any("[2/2] FAIL" in line for line in logs)
+    assert any("抓取完成：1/2 成功" in line for line in logs)
+    def no_float(value):
+        if isinstance(value, float): return False
+        if isinstance(value, dict): return all(no_float(v) for v in value.values())
+        if isinstance(value, list): return all(no_float(v) for v in value)
+        return True
+    assert no_float(job)
+
+
 def test_ensure_rsshub_streams_logs_and_preserves_error_and_job_logs(
     tmp_path: Path, monkeypatch,
 ) -> None:

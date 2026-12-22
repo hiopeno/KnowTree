@@ -1054,6 +1054,67 @@
     } catch (error) { document.getElementById("feed-manager-list").innerHTML = '<div class="drawer-callout">' + esc(error.message) + "</div>"; }
   }
 
+  function renderRefreshJobBanner(job, isError) {
+    const banner = document.getElementById("briefing-job-banner");
+    if (!job || !job.meta) {
+      banner.textContent = (job && (job.progress || job.status)) || "";
+      banner.hidden = false;
+      return;
+    }
+    const meta = job.meta || {};
+    const failed = !!isError || job.status === "failed";
+    const close = failed || meta.stage === "done"
+      ? '<button type="button" class="briefing-job-close" data-job-banner-close aria-label="关闭">&times;</button>' : "";
+    let title = "正在准备前沿简报…";
+    if (meta.stage === "rsshub") title = "正在唤醒本地 RSSHub…";
+    else if (meta.stage === "fetch") title = "正在抓取订阅源 " + esc(meta.completed || 0) + " / " + esc(meta.total || 0);
+    else if (meta.stage === "curate") title = "Codex 精炼中（共 " + esc(meta.new_count || 0) + " 条未读候选）";
+    else if (meta.stage === "done") title = meta.retained_existing ? "本期无新增未读" : "已完成";
+    if (failed) title = "前沿简报任务失败";
+    const stats = "正常 " + esc(meta.ok_count || 0) + " · 异常 " + esc(meta.fail_count || 0) +
+      " · 新增 " + esc(meta.new_count || 0) + " 条 · " + esc(meta.elapsed_sec || 0) + "s";
+    let width = 0, barClass = "";
+    if (meta.stage === "fetch") width = meta.total > 0 ? Math.min(100, Math.round((meta.completed || 0) * 100 / meta.total)) : 0;
+    else if (meta.stage === "done") { width = 100; barClass = " is-done"; }
+    else { width = 100; barClass = " is-waiting"; }
+    if (failed) { width = 100; barClass = " is-error"; }
+    let sub = "";
+    if (failed) sub = esc((job && job.error) || "任务失败");
+    else if (meta.stage === "fetch") {
+      const current = Array.isArray(meta.in_flight) ? meta.in_flight.slice(0, 3).map(esc).join("、") : "";
+      sub = (current ? "当前：" + current : "正在等待信源响应") + (meta.last_done ? " · 最近：" + esc(meta.last_done) : "");
+    } else if (meta.stage === "curate") {
+      sub = "单次整批精炼（暂无法拆分逐条计数） · " + esc(meta.detail || "正在分析候选并生成精炼摘要…");
+    } else if (meta.stage === "done") {
+      const doneAction = meta.mode === "raw" ? "原始保存 " : "精炼入选 ";
+      sub = meta.retained_existing
+        ? "本期无新增未读，已保留当日既有简报（共 " + esc(meta.curated_count || 0) + " 条）"
+        : esc(meta.ok_count || 0) + "/" + esc(meta.total || 0) + " 路正常 · 新增 " + esc(meta.new_count || 0) +
+          " 条候选 → " + doneAction + esc(meta.curated_count || 0) + " 条（耗时 " + esc(meta.elapsed_sec || 0) + "s）";
+    } else sub = esc(job.progress || job.status || "");
+    const barStyle = barClass === " is-waiting" ? "" : ' style="width:' + width + '%"';
+    if (typeof banner.querySelector === "function") {
+      const titleEl = banner.querySelector(".briefing-job-title");
+      const statsEl = banner.querySelector(".briefing-job-stats");
+      const fillEl = banner.querySelector(".briefing-job-bar-fill");
+      const subEl = banner.querySelector(".briefing-job-sub");
+      if (titleEl && statsEl && fillEl && subEl) {
+        titleEl.innerHTML = title;
+        statsEl.innerHTML = stats + close;
+        const nextClass = "briefing-job-bar-fill" + barClass;
+        if (fillEl.className !== nextClass) fillEl.className = nextClass;
+        fillEl.style.width = barClass === " is-waiting" ? "" : width + "%";
+        subEl.innerHTML = sub;
+        banner.hidden = false;
+        return;
+      }
+    }
+    banner.innerHTML = '<div class="briefing-job-head"><div class="briefing-job-title">' + title + '</div><div class="briefing-job-stats">' + stats + close +
+      '</div></div><div class="briefing-job-bar"><div class="briefing-job-bar-fill' + barClass + '"' + barStyle + '></div></div>' +
+      '<div class="briefing-job-sub">' + sub + '</div>';
+    banner.hidden = false;
+  }
+
   async function pollBriefingJob(jobId, discover) {
     const banner = document.getElementById(discover ? "feed-discovery-results" : "briefing-job-banner");
     if (!discover) banner.hidden = false;
@@ -1061,18 +1122,17 @@
       const data = await serverRequest("/api/jobs/" + encodeURIComponent(jobId));
       const job = data.job;
       if (discover) banner.innerHTML = '<div class="drawer-callout">' + esc(job.progress || job.status) + "</div>";
-      else banner.textContent = job.progress || job.status;
+      else renderRefreshJobBanner(job, job.status === "failed");
       if (job.status === "succeeded") {
         if (!discover) {
           const dashboard = await serverRequest("/api/dashboard");
           DATA = dashboard;
           renderBriefings();
-          banner.hidden = true;
         }
         return job.result;
       }
       if (job.status === "failed") throw new Error(job.error || "任务失败");
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      await new Promise(resolve => setTimeout(resolve, 400));
     }
   }
 
@@ -1183,10 +1243,17 @@
     document.getElementById("briefing-refresh").addEventListener("click", async event => {
       const button = event.currentTarget; button.disabled = true;
       try { const task = await serverRequest("/api/briefings/refresh", {method:"POST", body:{}}); await pollBriefingJob(task.job_id, false); }
-      catch (error) { const banner = document.getElementById("briefing-job-banner"); banner.hidden = false; banner.textContent = error.message; }
+      catch (error) { renderRefreshJobBanner({status:"failed", error:error.message, meta:{}}, true); }
       finally { button.disabled = false; }
     });
     document.addEventListener("keydown", event => { if (event.key === "Escape") closeFeedManager(); });
+    document.getElementById("briefing-job-banner").addEventListener("click", event => {
+      if (event.target.closest("[data-job-banner-close]")) {
+        const banner = document.getElementById("briefing-job-banner");
+        banner.hidden = true;
+        banner.innerHTML = "";
+      }
+    });
   }
 
   // Initial render

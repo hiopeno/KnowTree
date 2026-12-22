@@ -86,7 +86,7 @@ class JobManager:
                 raise RuntimeError("refresh already running")
             job_id = secrets.token_urlsafe(12)
             job = {"id": job_id, "kind": kind, "status": "running", "progress": "任务已排队",
-                   "result": None, "error": ""}
+                   "result": None, "error": "", "meta": None}
             self._jobs[job_id] = job
             while len(self._jobs) > self.max_jobs:
                 self._jobs.popitem(last=False)
@@ -94,17 +94,31 @@ class JobManager:
 
         def run() -> None:
             try:
-                result = worker(lambda text: self.update(job_id, progress=text))
+                def progress(text: str, *, meta: dict[str, Any] | None = None,
+                             silent: bool = False) -> None:
+                    changes: dict[str, Any] = {"progress": text}
+                    if meta is not None:
+                        changes["meta"] = meta
+                    self.update(job_id, silent=silent, **changes)
+                progress.log = lambda message: self.log(job_id, message)  # type: ignore[attr-defined]
+                result = worker(progress)
                 self.update(job_id, status="succeeded", progress="已完成", result=result)
                 self._log_fn(f"[{kind}] 任务完成")
             except Exception as exc:
                 self.update(job_id, status="failed", progress="执行失败", error=str(exc))
-                self._log_fn(f"[{kind}] 任务失败：{exc}")
+                self.log(job_id, f"任务失败：{exc}")
         thread = self._thread_factory(target=run, daemon=True, name=f"knowtree-{kind}-{job_id}")
         thread.start()
         return job_id
 
-    def update(self, job_id: str, **changes: Any) -> None:
+    def log(self, job_id: str, message: str) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            kind = job["kind"] if job else "job"
+        if job is not None:
+            self._log_fn(f"[{kind}] {message}")
+
+    def update(self, job_id: str, *, silent: bool = False, **changes: Any) -> None:
         progress_log: str | None = None
         with self._lock:
             job = self._jobs.get(job_id)
@@ -112,7 +126,7 @@ class JobManager:
                 prev_progress = job.get("progress")
                 job.update(changes)
                 new_progress = changes.get("progress")
-                if (isinstance(new_progress, str)
+                if (not silent and isinstance(new_progress, str)
                         and new_progress.strip()
                         and new_progress != prev_progress
                         and changes.get("status") not in {"succeeded", "failed"}):
@@ -265,17 +279,114 @@ class DashboardService:
         if not isinstance(raw, bool) or not isinstance(include_seen, bool):
             raise ValueError("raw/include_seen must be booleans")
         def worker(progress):
-            progress("正在抓取订阅源")
+            started_at = time.monotonic()
+            state_lock = threading.Lock()
+            in_flight: OrderedDict[str, str] = OrderedDict()
+            state: dict[str, Any] = {
+                "stage": "fetch", "completed": 0, "total": 0, "ok_count": 0,
+                "fail_count": 0, "new_count": 0, "last_done": "", "elapsed_sec": 0,
+            }
             if self.ensure_rsshub_fn is not None:
                 feeds = init_feeds(self.store.briefings_dir)
                 targets = [feed for feed in feeds if feed.enabled and (feed_id is None or feed.id == feed_id)]
                 if any(feed.url.startswith(self.rsshub_base_url) for feed in targets):
+                    progress("正在检查并唤醒本地 RSSHub…",
+                             meta={"stage":"rsshub", "elapsed_sec":0}, silent=True)
                     self.ensure_rsshub_fn(self.rsshub_dir)
-            result = run_briefing_pipeline(
-                self.store, feed_id=feed_id, include_seen=include_seen,
-                since_hours=since_hours, raw=raw, curate_fn=self.refresh_fn,
-                output_fn=lambda text: progress(text),
-            )
+            heartbeat_stop = threading.Event()
+
+            def heartbeat() -> None:
+                while not heartbeat_stop.wait(5.0):
+                    with state_lock:
+                        if not in_flight:
+                            continue
+                        state["elapsed_sec"] = int(time.monotonic() - started_at)
+                        names = list(in_flight.values())[:3]
+                        completed, total = state["completed"], state["total"]
+                        elapsed = state["elapsed_sec"]
+                        meta = dict(state, in_flight=names)
+                    progress(f"正在抓取订阅源 {completed}/{total}", meta=meta, silent=True)
+                    progress.log(f"等待慢源（已完成 {completed}/{total}，当前：{'、'.join(names)}，已耗时 {elapsed}s）")
+
+            heartbeat_thread = threading.Thread(target=heartbeat, daemon=True, name="knowtree-refresh-heartbeat")
+            heartbeat_thread.start()
+
+            def on_fetch_event(event: dict[str, Any]) -> None:
+                kind = event["event"]
+                if kind == "fetch_start":
+                    with state_lock:
+                        state.update(stage="fetch", total=event["total"], elapsed_sec=0)
+                        meta = dict(state, in_flight=[])
+                    window = "不限时间" if since_hours == 0 else f"过去 {since_hours}h"
+                    progress.log(f"开始抓取 {event['total']} 路订阅源（{len(event['channels'])} 类渠道并发，单渠道上限 2，窗口：{window}）")
+                    progress(f"正在抓取订阅源 0/{event['total']}", meta=meta, silent=True)
+                elif kind == "feed_start":
+                    with state_lock:
+                        in_flight[event["feed_id"]] = event["feed_name"]
+                        state["elapsed_sec"] = int(time.monotonic() - started_at)
+                        meta = dict(state, in_flight=list(in_flight.values())[:3])
+                    progress(f"正在抓取订阅源 {meta['completed']}/{meta['total']}", meta=meta, silent=True)
+                elif kind == "feed_done":
+                    with state_lock:
+                        in_flight.pop(event["feed_id"], None)
+                        state["completed"] = event["completed"]
+                        state["ok_count"] += int(event["ok"])
+                        state["fail_count"] += int(not event["ok"])
+                        state["new_count"] += event["new_count"]
+                        state["last_done"] = event["feed_name"]
+                        state["elapsed_sec"] = int(time.monotonic() - started_at)
+                        meta = dict(state, in_flight=list(in_flight.values())[:3])
+                    if event["ok"]:
+                        progress.log(f"[{event['completed']}/{event['total']}] OK   {event['feed_name']}（新增 {event['new_count']} / 抓取 {event['fetched_count']}，{event['duration_ms'] / 1000:.1f}s）")
+                    else:
+                        progress.log(f"[{event['completed']}/{event['total']}] FAIL {event['feed_name']}（{event['duration_ms'] / 1000:.1f}s）：{event['error']}")
+                    progress(f"正在抓取订阅源 {event['completed']}/{event['total']}", meta=meta, silent=True)
+                elif kind == "fetch_done":
+                    heartbeat_stop.set()
+                    heartbeat_thread.join(timeout=1)
+                    with state_lock:
+                        state.update(ok_count=event["ok_count"], fail_count=event["fail_count"],
+                                     new_count=event["new_total"], elapsed_sec=int(time.monotonic() - started_at))
+                        meta = dict(state, in_flight=[])
+                    suffix = " → 开始 Codex 精炼" if not raw and event["new_total"] else ""
+                    progress.log(f"抓取完成：{event['ok_count']}/{event['total']} 成功，{event['fail_count']} 路异常，新增 {event['new_total']} 条{suffix}")
+                    if not raw and event["new_total"]:
+                        meta.update(stage="curate", detail="正在调用 Codex…")
+                        progress(f"Codex 精炼中（{event['new_total']} 条未读候选）…", meta=meta, silent=True)
+                    else:
+                        progress(f"正在保存 {event['new_total']} 条简报…", meta=meta, silent=True)
+
+            def curation_progress(text: str) -> None:
+                with state_lock:
+                    meta = {"stage":"curate", "total":state["total"],
+                            "ok_count":state["ok_count"], "fail_count":state["fail_count"],
+                            "new_count":state["new_count"], "elapsed_sec":int(time.monotonic() - started_at),
+                            "detail":text}
+                progress(text, meta=meta, silent=True)
+                progress.log(text)
+
+            try:
+                result = run_briefing_pipeline(
+                    self.store, feed_id=feed_id, include_seen=include_seen,
+                    since_hours=since_hours, raw=raw, curate_fn=self.refresh_fn,
+                    fetch_progress_fn=on_fetch_event, output_fn=curation_progress,
+                )
+            finally:
+                heartbeat_stop.set()
+                heartbeat_thread.join(timeout=1)
+            total_elapsed = int(time.monotonic() - started_at)
+            final_meta = {"stage":"done", "total":state["total"], "ok_count":state["ok_count"],
+                          "fail_count":state["fail_count"], "new_count":state["new_count"],
+                          "curated_count":len(result.report.items),
+                          "retained_existing":bool(result.retained_existing), "mode":result.report.mode,
+                          "elapsed_sec":total_elapsed}
+            progress("前沿简报已完成", meta=final_meta, silent=True)
+            if result.retained_existing:
+                progress.log(f"本期无新增未读，已保留当日既有简报（共 {len(result.report.items)} 条，总耗时 {total_elapsed}s）")
+            elif raw:
+                progress.log(f"抓取完成：{len(result.report.items)} 条原始条目（总耗时 {total_elapsed}s）")
+            else:
+                progress.log(f"精炼完成：入选 {len(result.report.items)} 条（总耗时 {total_elapsed}s）")
             return result.report.to_dict()
         try:
             return self.jobs.create("refresh", worker)

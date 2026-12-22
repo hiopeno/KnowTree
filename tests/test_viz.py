@@ -1011,8 +1011,13 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         if (url.startsWith("/api/jobs/")) {
           jobPoll++;
           const isDiscover = url.endsWith("discover-job");
-          const done = isDiscover || ++refreshPoll > 1;
-          return {ok:true,json:async()=>({job:{status:done?"succeeded":"running",progress:done?"完成":"正在处理",result:isDiscover?{summary:"<script>summary</script>",candidates:[candidate]}:{}}})};
+          if (isDiscover) return {ok:true,json:async()=>({job:{status:"succeeded",progress:"完成",result:{summary:"<script>summary</script>",candidates:[candidate]}}})};
+          refreshPoll++;
+          const done = refreshPoll > 1;
+          const meta = done
+            ? {stage:"done",total:2,ok_count:1,fail_count:1,new_count:2,curated_count:1,elapsed_sec:8,mode:"curated"}
+            : {stage:"fetch",completed:1,total:2,ok_count:1,fail_count:0,new_count:2,elapsed_sec:4,in_flight:["<script>slow</script>"]};
+          return {ok:true,json:async()=>({job:{status:done?"succeeded":"running",progress:done?"完成":"正在处理",meta,result:{}}})};
         }
         if (url === "/api/dashboard") return {ok:true,json:async()=>({briefings:[],tree:[],timeline:[],stats:{},review_queue:{},meta:{}})};
         return {ok:true,json:async()=>({ok:true})};
@@ -1057,6 +1062,18 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         assert(discoveryHtml.includes("MCP and agent tools") === false, "query must not be injected into discovery result");
         assert(discoveryHtml.includes("加入选中源") && discoveryHtml.includes("<script>candidate</script>") === false, "candidate escaped UI missing: " + discoveryHtml);
         assert(window.__KNOWTREE_DISCOVERY_CANDIDATES__.length === 1, "discovery candidates retained");
+        renderRefreshJobBanner({status:"running",progress:"抓取",meta:{stage:"fetch",completed:1,total:2,
+          ok_count:1,fail_count:0,new_count:1,elapsed_sec:2,in_flight:["<script>live</script>"]}}, false);
+        assert(elements["briefing-job-banner"].innerHTML.includes("&lt;script&gt;live&lt;/script&gt;"), "in-flight source must be escaped");
+        assert(elements["briefing-job-banner"].innerHTML.includes("width:50%"), "fetch progress bar width incorrect");
+        assert(!elements["briefing-job-banner"].innerHTML.includes("<script>live</script>"), "banner XSS payload was not escaped");
+        renderRefreshJobBanner({status:"running",progress:"精炼",meta:{stage:"curate",total:2,
+          ok_count:2,fail_count:0,new_count:3,elapsed_sec:6,detail:"正在调用 Codex…"}}, false);
+        assert(elements["briefing-job-banner"].innerHTML.includes("is-waiting"), "curate progress bar must use calm waiting style");
+        assert(!elements["briefing-job-banner"].innerHTML.includes("width:0%"), "waiting bar must not be overridden by width:0%");
+        assert(elements["briefing-job-banner"].innerHTML.includes("单次整批精炼"), "curate banner should explain single-batch mode honestly");
+        renderRefreshJobBanner({status:"running",progress:"A & B"}, false);
+        assert(elements["briefing-job-banner"].textContent === "A & B", "plain fallback must not double-escape");
         await elements["feed-discovery-add"].handlers.click();
         const batch = calls.filter(call => call.url === "/api/feeds" && call.options.method === "POST").slice(-1)[0];
         const batchBody = JSON.parse(batch.options.body);
@@ -1068,6 +1085,12 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         await elements["briefing-refresh"].handlers.click({currentTarget:elements["briefing-refresh"]});
         assert(DATA.briefings.length === 0 && elements["briefing-refresh"].disabled === false, "refresh should reload and re-enable button");
         assert(jobPoll >= 3, "job polling did not run");
+        const refreshBanner = elements["briefing-job-banner"];
+        assert(!refreshBanner.hidden && refreshBanner.innerHTML.includes("is-done") && refreshBanner.innerHTML.includes("精炼入选 1 条"), "completed summary must remain visible");
+        assert(refreshBanner.innerHTML.includes("正常 1 · 异常 1 · 新增 2 条 · 8s"), "summary stats missing");
+        assert(refreshBanner.innerHTML.includes("data-job-banner-close"), "banner close control missing");
+        refreshBanner.handlers.click({target:{closest(selector){return selector === "[data-job-banner-close]" ? {} : null;}}});
+        assert(refreshBanner.hidden && refreshBanner.innerHTML === "", "close button must hide and clear the banner");
         assert(calls.every(call => !call.options || call.options.headers["X-KnowTree-Token"] === "js-test-token"), "request omitted session token");
         assert(JSON.stringify(DATA) === JSON.stringify({briefings:[],tree:[],timeline:[],stats:{},review_queue:{},meta:{}}), "dashboard reload assigned data");
         closeFeedManager();

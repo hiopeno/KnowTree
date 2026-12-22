@@ -11,7 +11,7 @@ from typing import Any, Callable, Sequence
 
 from knowtree import REPO_ROOT, agent_runner as agent
 from knowtree.briefing.feeds import (
-    DEFAULT_FETCH_TIMEOUT, BriefingReport, _integer, _object, _strings, _text,
+    DEFAULT_FETCH_TIMEOUT, DEFAULT_PER_CHANNEL_CONCURRENCY, BriefingReport, _integer, _object, _strings, _text,
     fetch_briefings, save_curated_briefing, save_raw_briefing,
 )
 from knowtree.core.queries import build_summary_payload
@@ -184,6 +184,8 @@ def run_briefing_pipeline(
     agent_cmd: str | None = None,
     agent_timeout: str = agent.DEFAULT_PRINT_TIMEOUT,
     fetch_fn: Callable[..., Any] | None = None,
+    fetch_progress_fn: Callable[[dict[str, Any]], None] | None = None,
+    per_channel_concurrency: int = DEFAULT_PER_CHANNEL_CONCURRENCY,
     curate_fn: Callable[..., BriefingReport] | None = None,
     output_fn: Callable[[str], None] | None = None,
 ) -> BriefingRunResult:
@@ -195,6 +197,8 @@ def run_briefing_pipeline(
             include_seen=include_seen, timeout=timeout, date=date, fetch_fn=fetch_fn,
             max_summary_chars=280 if raw else 1600,
             since_hours=None if since_hours == 0 else since_hours,
+            progress_fn=fetch_progress_fn,
+            per_channel_concurrency=per_channel_concurrency,
         )
     all_failed = bool(raw_report.sources_status) and all(not status.ok for status in raw_report.sources_status)
     if not raw and all_failed:

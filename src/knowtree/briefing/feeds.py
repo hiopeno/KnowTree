@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -11,6 +12,8 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+import threading
+import time
 from typing import Any, Callable, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
@@ -206,6 +209,7 @@ def _date(value: str) -> str:
 
 
 DEFAULT_FETCH_TIMEOUT = 30
+DEFAULT_PER_CHANNEL_CONCURRENCY = 2
 GITHUB_RATE_LIMIT_MESSAGE = "GitHub API 匿名请求限流（可在 RSSHub/.env 配置可选的 GITHUB_ACCESS_TOKEN 将限额从 60 次/小时提升至 5000 次/小时）"
 
 DEFAULT_FEEDS = (
@@ -427,9 +431,12 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
                     fetch_fn: Callable[..., bytes] | None = None,
                     max_summary_chars: int = 280,
                     since_hours: int | None = None,
+                    per_channel_concurrency: int = DEFAULT_PER_CHANNEL_CONCURRENCY,
+                    progress_fn: Callable[[dict[str, Any]], None] | None = None,
                     now: datetime | None = None) -> BriefingReport:
     _integer(timeout, "timeout", minimum=1)
     _integer(max_summary_chars, "max_summary_chars", minimum=1)
+    _integer(per_channel_concurrency, "per_channel_concurrency", minimum=1)
     if since_hours is not None:
         _integer(since_hours, "since_hours", minimum=0)
     anchor = (now or datetime.now().astimezone()).astimezone()
@@ -439,40 +446,99 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
     if feed_id is not None and feed_id not in {feed.id for feed in feeds}:
         raise ValueError(f"unknown feed: {feed_id}")
     seen = load_seen(briefings_dir)
+    target_feeds = [feed for feed in feeds if feed.enabled and (feed_id is None or feed.id == feed_id)]
+    seen_ids = frozenset(seen["items"])
+    fetch = fetch_fn or fetch_feed_bytes
+    total = len(target_feeds)
+    channels = list(dict.fromkeys(feed.channel for feed in target_feeds))
+    channel_sems = {channel: threading.Semaphore(per_channel_concurrency) for channel in channels}
+    progress_lock = threading.Lock()
+    completed = ok_count = fail_count = fetched_total = new_total = 0
+    fetch_started = time.monotonic()
+    if progress_fn:
+        progress_fn({"event":"fetch_start", "total":total, "channels":channels,
+                     "since_hours":since_hours})
+
+    def fetch_one(index: int, feed: FeedConfig) -> tuple[int, FeedFetchStatus, list[BriefingItem]]:
+        nonlocal completed, ok_count, fail_count, fetched_total, new_total
+        status: FeedFetchStatus
+        kept_items: list[BriefingItem] = []
+        with channel_sems[feed.channel]:
+            started = time.monotonic()
+            if progress_fn:
+                with progress_lock:
+                    progress_fn({"event":"feed_start", "feed_id":feed.id, "feed_name":feed.name,
+                                 "channel":feed.channel, "index":index + 1, "total":total})
+            try:
+                parsed = parse_feed(fetch(feed.url, timeout=timeout), feed, max_summary_chars=max_summary_chars)
+                in_window = [item for item in parsed if cutoff is None or _is_within_hours(item.published_at, cutoff=cutoff)]
+                fresh = [item for item in in_window if item.id not in seen_ids]
+                status = FeedFetchStatus(feed.id, feed.name, feed.channel, True, len(in_window), len(fresh))
+                kept_items = in_window if include_seen else fresh
+            except (URLError, TimeoutError, OSError, ValueError) as exc:
+                if isinstance(exc, HTTPError):
+                    try:
+                        body = exc.read().decode("utf-8", errors="replace")
+                    except OSError:
+                        body = ""
+                    finally:
+                        exc.close()
+                    if feed.channel == "github" and exc.code in {403, 429}:
+                        error = GITHUB_RATE_LIMIT_MESSAGE
+                    else:
+                        error = _diagnose_error(body, feed) if body else f"HTTP {exc.code}：{exc.reason}"
+                elif isinstance(exc, TimeoutError) or (
+                    isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError)
+                ):
+                    error = f"请求超时（超过 {timeout}s）：{exc}；上游可能正在重试或网络较慢，可重跑或调大 --timeout"
+                elif isinstance(exc, (URLError, OSError)):
+                    error = f"抓取失败：{exc}；请确认本地 RSSHub 是否已启动 http://localhost:1200"
+                else:
+                    error = str(exc)
+                status = FeedFetchStatus(feed.id, feed.name, feed.channel, False, error=error)
+        duration_ms = int((time.monotonic() - started) * 1000)
+        with progress_lock:
+            completed += 1
+            if status.ok:
+                ok_count += 1
+                fetched_total += status.fetched_count
+                new_total += status.new_count
+            else:
+                fail_count += 1
+            if progress_fn:
+                progress_fn({"event":"feed_done", "feed_id":feed.id, "feed_name":feed.name,
+                    "channel":feed.channel, "index":index + 1, "completed":completed,
+                    "total":total, "ok":status.ok, "fetched_count":status.fetched_count,
+                    "new_count":status.new_count, "error":status.error, "duration_ms":duration_ms})
+        return index, status, kept_items
+
+    results: list[tuple[FeedFetchStatus, list[BriefingItem]] | None] = [None] * total
+    if len(target_feeds) > 1 and per_channel_concurrency > 0:
+        workers = min(len(target_feeds), max(1, len(channel_sems) * per_channel_concurrency))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(fetch_one, index, feed): index
+                       for index, feed in enumerate(target_feeds)}
+            for future in as_completed(futures):
+                index, status, kept_items = future.result()
+                results[index] = (status, kept_items)
+    else:
+        for index, feed in enumerate(target_feeds):
+            _, status, kept_items = fetch_one(index, feed)
+            results[index] = (status, kept_items)
+
     statuses: list[FeedFetchStatus] = []
     items: dict[str, BriefingItem] = {}
-    fetch = fetch_fn or fetch_feed_bytes
-    for feed in feeds:
-        if not feed.enabled or (feed_id is not None and feed.id != feed_id):
-            continue
-        try:
-            parsed = parse_feed(fetch(feed.url, timeout=timeout), feed, max_summary_chars=max_summary_chars)
-            in_window = [item for item in parsed if cutoff is None or _is_within_hours(item.published_at, cutoff=cutoff)]
-            fresh = [item for item in in_window if item.id not in seen["items"]]
-            statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, True, len(in_window), len(fresh)))
-            for item in in_window if include_seen else fresh:
-                items.setdefault(item.id, item)
-        except (URLError, TimeoutError, OSError, ValueError) as exc:
-            if isinstance(exc, HTTPError):
-                try:
-                    body = exc.read().decode("utf-8", errors="replace")
-                except OSError:
-                    body = ""
-                finally:
-                    exc.close()
-                if feed.channel == "github" and exc.code in {403, 429}:
-                    error = GITHUB_RATE_LIMIT_MESSAGE
-                else:
-                    error = _diagnose_error(body, feed) if body else f"HTTP {exc.code}：{exc.reason}"
-            elif isinstance(exc, TimeoutError) or (
-                isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError)
-            ):
-                error = f"请求超时（超过 {timeout}s）：{exc}；上游可能正在重试或网络较慢，可重跑或调大 --timeout"
-            elif isinstance(exc, (URLError, OSError)):
-                error = f"抓取失败：{exc}；请确认本地 RSSHub 是否已启动 http://localhost:1200"
-            else:
-                error = str(exc)
-            statuses.append(FeedFetchStatus(feed.id, feed.name, feed.channel, False, error=error))
+    for result in results:
+        assert result is not None
+        status, kept_items = result
+        statuses.append(status)
+        for item in kept_items:
+            items.setdefault(item.id, item)
+    if progress_fn:
+        progress_fn({"event":"fetch_done", "total":total, "ok_count":ok_count,
+                     "fail_count":fail_count, "fetched_total":fetched_total,
+                     "new_total":new_total,
+                     "duration_ms":int((time.monotonic() - fetch_started) * 1000)})
     report = BriefingReport(day, datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"), sources_status=statuses, items=list(items.values()))
     return save_raw_briefing(briefings_dir, report) if save else report
 
