@@ -367,6 +367,114 @@
         "X",
         "realDonaldTrump"
       ]
+    },
+    {
+      "id": "github-agent-sandbox-releases",
+      "name": "GitHub · Agent Sandbox Releases",
+      "channel": "github",
+      "url": "https://github.com/kubernetes-sigs/agent-sandbox/releases.atom",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "Sandbox",
+        "K8s"
+      ]
+    },
+    {
+      "id": "github-agent-sandbox-feature-issues",
+      "name": "GitHub · Agent Sandbox Feature Proposals",
+      "channel": "github",
+      "url": "http://localhost:1200/github/issue/kubernetes-sigs/agent-sandbox/open/kind%2Ffeature",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "Sandbox",
+        "RFC"
+      ]
+    },
+    {
+      "id": "github-agent-sandbox-discussions",
+      "name": "GitHub · Agent Sandbox Discussions",
+      "channel": "github",
+      "url": "http://localhost:1200/github/discussion/kubernetes-sigs/agent-sandbox",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "Sandbox",
+        "RFC"
+      ]
+    },
+    {
+      "id": "github-otel-genai-issues",
+      "name": "GitHub · OTel GenAI SemConv Issues",
+      "channel": "github",
+      "url": "http://localhost:1200/github/issue/open-telemetry/semantic-conventions-genai/open",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "观测",
+        "OTel",
+        "RFC"
+      ]
+    },
+    {
+      "id": "github-otel-genai-pulls",
+      "name": "GitHub · OTel GenAI SemConv PRs",
+      "channel": "github",
+      "url": "http://localhost:1200/github/pull/open-telemetry/semantic-conventions-genai/open",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "观测",
+        "OTel",
+        "RFC"
+      ]
+    },
+    {
+      "id": "github-a2a-releases",
+      "name": "GitHub · A2A Spec Releases",
+      "channel": "github",
+      "url": "https://github.com/a2aproject/A2A/releases.atom",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "A2A",
+        "协议"
+      ]
+    },
+    {
+      "id": "github-a2a-gitvote-pulls",
+      "name": "GitHub · A2A Spec PRs (gitvote)",
+      "channel": "github",
+      "url": "http://localhost:1200/github/pull/a2aproject/A2A/all/gitvote",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "A2A",
+        "协议",
+        "RFC"
+      ]
+    },
+    {
+      "id": "github-a2a-discussions-ideas",
+      "name": "GitHub · A2A Discussions (Ideas)",
+      "channel": "github",
+      "url": "http://localhost:1200/github/discussion/a2aproject/A2A/open/Ideas",
+      "enabled": true,
+      "limit": 10,
+      "tags": [
+        "Harness",
+        "A2A",
+        "协议",
+        "RFC"
+      ]
     }
   ]
 }
