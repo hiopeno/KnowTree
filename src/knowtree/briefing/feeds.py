@@ -210,6 +210,11 @@ def _date(value: str) -> str:
 
 DEFAULT_FETCH_TIMEOUT = 30
 DEFAULT_PER_CHANNEL_CONCURRENCY = 2
+CHANNEL_MIN_SINCE_HOURS: dict[str, int] = {
+    # arXiv API `published` reflects submission time rather than announcement time
+    # (review + weekend delay typically lags 24–85h); `seen.json` handles dedup.
+    "arxiv": 96,
+}
 GITHUB_RATE_LIMIT_MESSAGE = "GitHub API 匿名请求限流（可在 RSSHub/.env 配置可选的 GITHUB_ACCESS_TOKEN 将限额从 60 次/小时提升至 5000 次/小时）"
 
 DEFAULT_FEEDS = (
@@ -426,6 +431,13 @@ def _is_within_hours(published_at: str, *, cutoff: datetime) -> bool:
     return parsed >= cutoff
 
 
+def _channel_cutoff(channel: str, *, anchor: datetime, since_hours: int | None) -> datetime | None:
+    if not since_hours:
+        return None
+    effective_hours = max(since_hours, CHANNEL_MIN_SINCE_HOURS.get(channel, 0))
+    return (anchor - timedelta(hours=effective_hours)).replace(tzinfo=None)
+
+
 def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bool = False,
                     include_seen: bool = False, timeout: int = DEFAULT_FETCH_TIMEOUT, date: str | None = None,
                     fetch_fn: Callable[..., bytes] | None = None,
@@ -440,7 +452,6 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
     if since_hours is not None:
         _integer(since_hours, "since_hours", minimum=0)
     anchor = (now or datetime.now().astimezone()).astimezone()
-    cutoff = (anchor - timedelta(hours=since_hours)).replace(tzinfo=None) if since_hours else None
     day = _date(date or anchor.strftime("%Y-%m-%d"))
     feeds = init_feeds(briefings_dir)
     if feed_id is not None and feed_id not in {feed.id for feed in feeds}:
@@ -471,7 +482,8 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
                                  "channel":feed.channel, "index":index + 1, "total":total})
             try:
                 parsed = parse_feed(fetch(feed.url, timeout=timeout), feed, max_summary_chars=max_summary_chars)
-                in_window = [item for item in parsed if cutoff is None or _is_within_hours(item.published_at, cutoff=cutoff)]
+                feed_cutoff = _channel_cutoff(feed.channel, anchor=anchor, since_hours=since_hours)
+                in_window = [item for item in parsed if feed_cutoff is None or _is_within_hours(item.published_at, cutoff=feed_cutoff)]
                 fresh = [item for item in in_window if item.id not in seen_ids]
                 status = FeedFetchStatus(feed.id, feed.name, feed.channel, True, len(in_window), len(fresh))
                 kept_items = in_window if include_seen else fresh

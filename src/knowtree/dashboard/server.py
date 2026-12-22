@@ -318,6 +318,8 @@ class DashboardService:
                         state.update(stage="fetch", total=event["total"], elapsed_sec=0)
                         meta = dict(state, in_flight=[])
                     window = "不限时间" if since_hours == 0 else f"过去 {since_hours}h"
+                    if since_hours and since_hours < 96 and "arxiv" in event["channels"]:
+                        window += "（arXiv 至少 96h）"
                     progress.log(f"开始抓取 {event['total']} 路订阅源（{len(event['channels'])} 类渠道并发，单渠道上限 2，窗口：{window}）")
                     progress(f"正在抓取订阅源 0/{event['total']}", meta=meta, silent=True)
                 elif kind == "feed_start":

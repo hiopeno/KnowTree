@@ -48,6 +48,39 @@ def assert_no_floats(value):
             assert_no_floats(item)
 
 
+def test_fetch_briefings_applies_96h_floor_for_arxiv_only(tmp_path: Path) -> None:
+    from datetime import timedelta, timezone
+    from email.utils import format_datetime
+
+    directory = tmp_path / "briefings"
+    feeds = [
+        b.FeedConfig("arxiv-1", "arXiv Test", "arxiv", "https://example.test/arxiv"),
+        b.FeedConfig("github-1", "GitHub Test", "github", "https://example.test/github"),
+    ]
+    b.save_feeds_config(directory, feeds)
+    now = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+    pub_50h = format_datetime(now - timedelta(hours=50))
+    pub_120h = format_datetime(now - timedelta(hours=120))
+
+    def fetch(url: str, *, timeout: int) -> bytes:
+        tag = "arxiv" if "arxiv" in url else "github"
+        return (
+            f"<rss><channel>"
+            f"<item><guid>{tag}-50</guid><title>{tag} 50h</title><pubDate>{pub_50h}</pubDate></item>"
+            f"<item><guid>{tag}-120</guid><title>{tag} 120h</title><pubDate>{pub_120h}</pubDate></item>"
+            f"</channel></rss>"
+        ).encode()
+
+    report_24h = b.fetch_briefings(directory, fetch_fn=fetch, since_hours=24, now=now)
+    assert [item.title for item in report_24h.items] == ["arxiv 50h"]
+    status_by_id = {s.feed_id: s for s in report_24h.sources_status}
+    assert status_by_id["arxiv-1"].fetched_count == 1
+    assert status_by_id["github-1"].fetched_count == 0
+
+    report_all = b.fetch_briefings(directory, fetch_fn=fetch, since_hours=0, now=now)
+    assert [item.title for item in report_all.items] == ["arxiv 50h", "arxiv 120h", "github 50h", "github 120h"]
+
+
 def test_fetch_briefings_concurrent_per_channel_limit_order_and_progress_events(tmp_path: Path) -> None:
     directory = tmp_path / "briefings"
     feeds = [b.FeedConfig(f"g{i}", f"GitHub {i}", "github", f"https://example.test/g{i}")
@@ -531,7 +564,7 @@ def test_save_curated_merge_existing_preserves_and_merges_without_wiping(tmp_pat
 def test_fetch_briefings_since_hours_filters_old_items_and_keeps_undated(tmp_path):
     from datetime import timezone
     directory = tmp_path / "briefings"
-    b.save_feeds_config(directory, b.DEFAULT_FEEDS[:1])
+    b.save_feeds_config(directory, b.DEFAULT_FEEDS[2:3])
     xml = (
         b'<rss version="2.0"><channel>'
         b'<item><guid>recent</guid><title>Recent</title><pubDate>Sat, 19 Dec 2026 04:00:00 +0000</pubDate></item>'
