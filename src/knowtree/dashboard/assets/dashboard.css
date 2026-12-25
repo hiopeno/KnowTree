@@ -127,6 +127,8 @@ header.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-con
 .state-tag { font-size: 10px; font-weight: 500; padding: 1px 5px; border-radius: 4px; }
 .state-tag.measured { background: #edf5ef; color: #497254; }
 .state-tag.estimated { background: var(--surface-alt); color: var(--text-subtle); border: 1px dashed var(--border-strong); }
+.state-tag.misconception-tag { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.state-tag.insight-tag { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 .group-box { border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; }
 .group-box > .node-header { padding: 8px 12px; }
 .group-box > .node-header .node-title { font-size: 14px; }
@@ -197,8 +199,21 @@ aside.drawer.open { transform: translateX(0); }
 .stage-cell { height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; background: var(--surface-alt); color: #98a2b3; border: 1px solid var(--border); }
 .stage-cell.unlocked { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
 .stage-cell.filled { background: var(--accent); color: white; border-color: var(--accent); }
-.misconception-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.drawer-collapse { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); padding: 0; overflow: hidden; }
+.drawer-collapse-summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 12.5px; color: var(--text-muted); cursor: pointer; user-select: none; }
+.drawer-collapse-summary::-webkit-details-marker { display: none; }
+.drawer-collapse-summary:hover { background: var(--surface); color: var(--text); }
+.drawer-collapse-left { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.drawer-collapse-chevron { display: inline-block; font-size: 11px; color: var(--text-subtle); transition: transform 0.16s ease; }
+.drawer-collapse[open] .drawer-collapse-chevron { transform: rotate(90deg); }
+.drawer-collapse-hint { font-size: 11px; color: var(--text-subtle); }
+.drawer-collapse[open] .drawer-collapse-hint { font-size: 0; }
+.drawer-collapse[open] .drawer-collapse-hint::after { content: "点击收起"; font-size: 11px; }
+.misconception-list, .insight-list { list-style: none; margin: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; }
 .misconception-item { background: #fef2f2; border: 1px solid #fecaca; border-left: 3px solid #ef4444; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
+.insight-item { background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 3px solid #10b981; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
+.note-time { font-size: 11.5px; color: var(--text-subtle); margin-bottom: 4px; }
+.note-content { color: var(--text); overflow-wrap: anywhere; }
 .drawer-empty { padding: 12px 14px; color: var(--text-subtle); background: var(--surface-alt); border: 1px dashed var(--border); border-radius: var(--radius-sm); font-size: 12px; }
 .learning-list, .history-list { display: flex; flex-direction: column; gap: 10px; }
 .learning-card { border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); padding: 12px 14px; }

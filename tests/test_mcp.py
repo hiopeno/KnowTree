@@ -112,7 +112,8 @@ def test_mcp_update_persists_learning_fields_and_rejects_bad_text(tmp_path: Path
     store = _store(tmp_path / "data")
     props = next(tool for tool in TOOLS if tool["name"] == "knowtree_update")[
         "inputSchema"]["properties"]["events"]["items"]["properties"]
-    assert "learned" in props and "context" in props
+    assert "insight" in props and "learned" in props and "context" in props
+    assert "exposed" in props["signal"]["enum"]
     assert "exposed" in props["signal"]["enum"]
 
     exposed = call_tool(store, "knowtree_update", {"events": [{
@@ -134,17 +135,23 @@ def test_mcp_update_persists_learning_fields_and_rejects_bad_text(tmp_path: Path
     result = call_tool(store, "knowtree_update", {"events": [{
         "path": "课程甲/运行时/REPL",
         "signal": "applied",
+        "insight": "把状态隔离在子进程相当于给推理配了可回滚草稿纸",
         "learned": "REPL 会在单独进程中执行语句",
         "context": "Python 工具链",
     }], "date": "2026-12-14"})
+    assert result["updates"][0]["insight"] == "把状态隔离在子进程相当于给推理配了可回滚草稿纸"
     assert result["updates"][0]["learned"] == "REPL 会在单独进程中执行语句"
     assert result["updates"][0]["context"] == "Python 工具链"
     leaf = call_tool(store, "knowtree_get", {"paths": ["课程甲/运行时/REPL"]})["items"][0]
+    assert leaf["insights"][0]["content"] == "把状态隔离在子进程相当于给推理配了可回滚草稿纸"
+    assert leaf["insights"][0]["at"].startswith("2026-12-14 ")
     assert leaf["learned_entries"][0]["content"] == "REPL 会在单独进程中执行语句"
     assert leaf["learned_entries"][0]["context"] == "Python 工具链"
     assert store.read_changelog(course_id="course_a")[-1].context == "Python 工具链"
+    assert store.read_changelog(course_id="course_a")[-1].insight == "把状态隔离在子进程相当于给推理配了可回滚草稿纸"
+    assert call_tool(store, "knowtree_search", {"keywords": ["可回滚草稿纸"]})["results"][0]["matched_in"] == "insight"
 
-    for field in ("note", "learned", "context"):
+    for field in ("note", "insight", "learned", "context"):
         invalid = _tool_result(store, {"name": "knowtree_update", "arguments": {
             "events": [{"path": "课程甲/运行时/REPL", "signal": "applied", field: 7}],
         }})

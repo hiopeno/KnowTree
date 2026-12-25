@@ -6,7 +6,7 @@ AI 时代个人动态知识树与伴随式学习工具（Python 3.11+，纯文�
 
 - **确定性纯整数评分状态机（`models.py` / `scoring.py`）**：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、4 类认知信号（`misconception` / `unfamiliar` / `exposed` / `applied`，其中 `exposed` 专用于论文/章节导读涉猎：`0 → 10` 且 `≥ 10` 保持原分；在 `ebbinghaus` 模式下节点首次暴露达当前上限即自动以当天作为冷却起点并进入复习节奏，但不重置已在进行的冷却倒计时；未暴露 `0` 分节点的误解评分自动降级为 `unfamiliar` 但仍记录在专属误区列表）、单日每节点 `+10` 防刷、冷启动置顶（`full`）与遗忘曲线单调渐进上限（`ebbinghaus`，冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`，负向回落不抹除已解锁上限）双模式，以及逐层等权纯整数均值聚合。
 - **原子存储、防漂移与并发锁（`storage.py` / `templates.py`）**：`os.replace` 原子落盘、跨进程 `flock` 写锁、中英文标点容错路径匹配、L3 官方模块防漂移保护（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 显式放行）、未实测 L4 骨架干净升格与已实测 `<L4>/基础概念` 无损保留，以及忠实官方目录优先的大纲校验导入。
-- **语义路由两步检索与遗忘曲线解锁追踪（`cli.py` / `queries.py` / `review.py`）**：覆盖 `summary`（全局 L2 课程概述与 L3 模块目录）/ `get`（一次批量拉取多路径，`--full` 展开全树）/ `search`（名称、误区、新学内容和背景标签多关键词 OR 检索）/ `update`（可选记录 `learned` 与 `context`）/ `set` / `import-course` / `review` / `history` / `export-viz`。
+- **语义路由两步检索与遗忘曲线解锁追踪（`cli.py` / `queries.py` / `review.py`）**：覆盖 `summary`（全局 L2 课程概述与 L3 模块目录）/ `get`（一次批量拉取多路径，`--full` 展开全树）/ `search`（名称、误区、个人感悟、新学内容和背景标签多关键词 OR 检索）/ `update`（可选记录 `insight`、`learned` 与 `context`）/ `set` / `import-course` / `review` / `history` / `export-viz`。
 - **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出；中断后重跑会跳过已导入课程并复用有效归档大纲。
 - **固定大类兜底树与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；初始化时即存在 L1 `其他知识` 下的 12 门固定空大类课程（`数学` / `英语` / `语文` / `化学` / `物理` / `地理` / `生物` / `历史` / `政治` / `计算机` / `电子` / `经济`），无专业课程归属的概念按 `<大类>/<模块>/<概念>` 动态建模块落位，不污染专业课程。
 - **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 summary/get/search/update/set/review/history 七个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
@@ -14,7 +14,7 @@ AI 时代个人动态知识树与伴随式学习工具（Python 3.11+，纯文�
 
 > **内置精简默认课程**：冷启动默认包含 **`线性代数`**（10 模块 / 60 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，17 模块 / 109 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 98 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 23 模块 / 138 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/specs/` 并经 `knowtree import-course` 导入。
 
-课程 JSON 的叶节点使用 `misconceptions` 保存历史误区，并用 `learned_entries` 保存带分钟时间、学习内容、背景与 `SourceRef` 来源的记录。对话附件集中归档在 `data/chat_file_source/`，按月保存并以 `.index.json` 做文件 SHA-256 跨月去重，`YYYY-MM/links.md` 按月幂等记录关联网址。变更日志也保存本次更新的 `learned`、`context` 与 `sources`。所有归档均本地离线完成，不抓取 URL 内容。
+课程 JSON 的叶节点使用带分钟时间戳的 `misconceptions`（`[{at, content}]`）保存历史误区，用对偶的 `insights`（`[{at, content}]`）保存高门槛个人感悟（看板默认折叠，点击展开详情），并用 `learned_entries` 保存带分钟时间、学习内容、背景与 `SourceRef` 来源的记录。对话附件集中归档在 `data/chat_file_source/`，按月保存并以 `.index.json` 做文件 SHA-256 跨月去重，`YYYY-MM/links.md` 按月幂等记录关联网址。变更日志也保存本次更新的 `insight`、`learned`、`context` 与 `sources`。所有归档均本地离线完成，不抓取 URL 内容。
 
 ## 1. 安装 CLI
 
@@ -101,7 +101,7 @@ knowtree summary --json                                                # 首轮�
 knowtree get "CMU 11-768/长上下文与上下文管理（Context Management）" "Learn Claude Code/s08 Context Compact：四步上下文压缩管线" --json  # 语义路由后一次批量拉取多课 L4 节点
 knowtree get "CS336" --json                                            # 单课程 L3 模块目录（加 --full 展开全树）
 knowtree search "上下文压缩" "compaction" "context compact" --json     # 多关键词 OR 辅助反查（术语/历史 notes 兜底）
-knowtree update --path "..." --signal applied --learned "..." --context "..." --source paper.pdf --source https://example.org/paper --json # 可选归档来源
+knowtree update --path "..." --signal applied --insight "..." --learned "..." --context "..." --source paper.pdf --source https://example.org/paper --json # 可选感悟与归档来源
 knowtree set --path "..." --value 60 --json                            # 人工纠偏
 knowtree import-course --builtin cs336_llm_scratch --rating 0        # 离线导入内置课程
 knowtree import-course --spec data/specs/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲

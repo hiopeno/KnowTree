@@ -836,6 +836,7 @@ class KnowTreeStore:
                             last_seen_at=found_child.last_seen_at,
                             evidence_count=found_child.evidence_count,
                             misconceptions=list(found_child.misconceptions),
+                            insights=list(found_child.insights),
                             learned_entries=list(found_child.learned_entries),
                         )
                     )
@@ -980,6 +981,7 @@ class KnowTreeStore:
             course_mastery_after=course_mastery_after,
             created_module=module_created,
             created_paths=created_paths,
+            insight=transition.insight,
             learned=transition.learned,
             context=transition.context,
             sources=list(transition.sources),
@@ -1001,6 +1003,7 @@ class KnowTreeStore:
         signal: Signal | str,
         *,
         note: str | None = None,
+        insight: str | None = None,
         learned: str | None = None,
         context: str | None = None,
         sources: Sequence[dict[str, Any]] | None = None,
@@ -1020,7 +1023,7 @@ class KnowTreeStore:
                 lambda leaf, is_new: apply_signal(
                     leaf, resolved_signal, course.ceiling_mode,
                     created_node=is_new, today=today_date, now_iso=ts_str, note=note,
-                    learned=learned, context=context,
+                    insight=insight, learned=learned, context=context,
                     sources=resolved_sources,
                 )
             ),
@@ -1154,6 +1157,7 @@ class KnowTreeStore:
                         note=f"初始化其他知识大类：{course.name}",
                     )
                 note = event.get("note")
+                insight = event.get("insight")
                 learned = event.get("learned")
                 context = event.get("context")
                 refs: list[SourceRef] = []
@@ -1170,7 +1174,7 @@ class KnowTreeStore:
                     allow_new_module=allow_new,
                     today_str=today_str,
                     ts_str=ts_str,
-                    apply_fn=lambda leaf, is_new, _sig=resolved_signal, _course=course, _td=today_date, _ts=ts_str, _note=note, _learned=learned, _context=context, _sources=refs: apply_signal(
+                    apply_fn=lambda leaf, is_new, _sig=resolved_signal, _course=course, _td=today_date, _ts=ts_str, _note=note, _insight=insight, _learned=learned, _context=context, _sources=refs: apply_signal(
                         leaf,
                         _sig,
                         _course.ceiling_mode,
@@ -1178,6 +1182,7 @@ class KnowTreeStore:
                         today=_td,
                         now_iso=_ts,
                         note=_note,
+                        insight=_insight,
                         learned=_learned,
                         context=_context,
                         sources=_sources,

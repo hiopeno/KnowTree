@@ -238,6 +238,37 @@ class SourceRef:
 
 
 @dataclass(frozen=True)
+class NoteEntry:
+    """Timestamped single-text note shared by misconceptions and insights."""
+
+    at: str
+    content: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.at, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", self.at):
+            raise ValueError("at must match YYYY-MM-DD HH:MM")
+        try:
+            datetime.strptime(self.at, "%Y-%m-%d %H:%M")
+        except ValueError as exc:
+            raise ValueError("at must be a valid YYYY-MM-DD HH:MM datetime") from exc
+        if not isinstance(self.content, str):
+            raise TypeError("content must be a string")
+        cleaned = self.content.strip()
+        if not cleaned:
+            raise ValueError("content must be a non-empty string")
+        object.__setattr__(self, "content", cleaned)
+
+    def to_dict(self) -> dict[str, str]:
+        return {"at": self.at, "content": self.content}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> NoteEntry:
+        if not isinstance(data, dict):
+            raise TypeError(f"NoteEntry must be a dict with 'at' and 'content' (got {type(data).__name__})")
+        return cls(at=data["at"], content=data["content"])
+
+
+@dataclass(frozen=True)
 class LearningEntry:
     at: str
     content: str | None = None
@@ -358,7 +389,8 @@ class LeafNode:
     last_applied_date: str | None = None
     last_seen_at: str | None = None
     evidence_count: int = 0
-    misconceptions: list[str] = field(default_factory=list)
+    misconceptions: list[NoteEntry] = field(default_factory=list)
+    insights: list[NoteEntry] = field(default_factory=list)
     learned_entries: list[LearningEntry] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -372,9 +404,14 @@ class LeafNode:
             )
         validate_iso_date(self.last_applied_date, "last_applied_date")
         validate_non_negative_int(self.evidence_count, "evidence_count")
-        if not isinstance(self.misconceptions, list) or any(not isinstance(item, str) for item in self.misconceptions):
-            raise TypeError("misconceptions must be a list of strings")
-        self.misconceptions = [item.strip() for item in self.misconceptions if item.strip()]
+        for field_name in ("misconceptions", "insights"):
+            raw_items = getattr(self, field_name)
+            if not isinstance(raw_items, list):
+                raise TypeError(f"{field_name} must be a list")
+            setattr(self, field_name, [
+                item if isinstance(item, NoteEntry) else NoteEntry.from_dict(item)
+                for item in raw_items
+            ])
         if not isinstance(self.learned_entries, list):
             raise TypeError("learned_entries must be a list")
         self.learned_entries = [
@@ -394,7 +431,7 @@ class LeafNode:
     @property
     def has_history(self) -> bool:
         return (self.evidence_count > 0 or bool(self.misconceptions)
-                or bool(self.learned_entries)
+                or bool(self.insights) or bool(self.learned_entries)
                 or self.last_seen_at is not None or self.last_applied_date is not None)
 
     def to_dict(self) -> dict[str, Any]:
@@ -406,7 +443,8 @@ class LeafNode:
             "last_applied_date": self.last_applied_date,
             "last_seen_at": self.last_seen_at,
             "evidence_count": self.evidence_count,
-            "misconceptions": list(self.misconceptions),
+            "misconceptions": [entry.to_dict() for entry in self.misconceptions],
+            "insights": [entry.to_dict() for entry in self.insights],
             "learned_entries": [entry.to_dict() for entry in self.learned_entries],
         }
 
@@ -417,6 +455,12 @@ class LeafNode:
             raise ValueError(
                 f"LeafNode {data.get('id')!r} cannot have non-empty children"
             )
+        raw_misconceptions = data.get("misconceptions", [])
+        raw_insights = data.get("insights", [])
+        if not isinstance(raw_misconceptions, list):
+            raise TypeError("misconceptions must be a list")
+        if not isinstance(raw_insights, list):
+            raise TypeError("insights must be a list")
         return cls(
             id=data["id"],
             name=data["name"],
@@ -425,7 +469,8 @@ class LeafNode:
             last_applied_date=data.get("last_applied_date"),
             last_seen_at=data.get("last_seen_at"),
             evidence_count=data.get("evidence_count", 0),
-            misconceptions=list(data.get("misconceptions", [])),
+            misconceptions=[NoteEntry.from_dict(item) for item in raw_misconceptions],
+            insights=[NoteEntry.from_dict(item) for item in raw_insights],
             learned_entries=[LearningEntry.from_dict(item) for item in data.get("learned_entries", [])],
         )
 
@@ -609,6 +654,7 @@ class ChangelogEntry:
     course_mastery_after: int
     created_module: bool = False
     created_paths: list[str] = field(default_factory=list)
+    insight: str | None = None
     learned: str | None = None
     context: str | None = None
     sources: list[SourceRef] = field(default_factory=list)
@@ -636,7 +682,7 @@ class ChangelogEntry:
             raise ValueError("delta must equal after - before")
         validate_ceiling(self.ceiling_after, "ceiling_after")
         validate_mastery(self.course_mastery_after, "course_mastery_after")
-        for field_name in ("learned", "context"):
+        for field_name in ("insight", "learned", "context"):
             value = getattr(self, field_name)
             if value is not None and not isinstance(value, str):
                 raise TypeError(f"{field_name} must be a string or None")
@@ -670,6 +716,7 @@ class ChangelogEntry:
             "course_mastery_after": self.course_mastery_after,
             "created_module": self.created_module,
             "created_paths": list(self.created_paths),
+            "insight": self.insight,
             "learned": self.learned,
             "context": self.context,
             "sources": [source.to_dict() for source in self.sources],
@@ -699,6 +746,7 @@ class ChangelogEntry:
             course_mastery_after=data["course_mastery_after"],
             created_module=data.get("created_module", False),
             created_paths=list(data.get("created_paths", [])),
+            insight=data.get("insight"),
             learned=data.get("learned"),
             context=data.get("context"),
             sources=[SourceRef.from_dict(s) for s in data.get("sources", [])],
@@ -728,6 +776,7 @@ class TransitionResult:
     skip_reason: SkipReason | None = None
     next_eligible_date: str | None = None
     note: str | None = None
+    insight: str | None = None
     learned: str | None = None
     context: str | None = None
     sources: list[SourceRef] = field(default_factory=list)

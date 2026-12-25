@@ -26,6 +26,7 @@ from knowtree.core.models import (
     INITIAL_RATING_TIER_MAP,
     INITIAL_RATING_VALUES,
     LearningEntry,
+    NoteEntry,
     SourceRef,
     KnowledgeNode,
     LeafNode,
@@ -140,16 +141,20 @@ def make_leaf(
         last_seen_at=None,
         evidence_count=0,
         misconceptions=[],
+        insights=[],
         learned_entries=[],
     )
 
 
-def _append_unique_text(items: list[str], text: str | None) -> list[str]:
-    if text is None:
-        return items
-    deduped = [existing for existing in items if existing != text]
-    deduped.append(text)
-    return deduped[-MAX_MISCONCEPTIONS_PER_NODE:]
+def _append_note_entry(
+    entries: list[NoteEntry],
+    entry: NoteEntry,
+    *,
+    max_items: int | None = None,
+) -> list[NoteEntry]:
+    deduped = [existing for existing in entries if existing.content != entry.content]
+    deduped.append(entry)
+    return deduped[-max_items:] if max_items is not None else deduped
 
 
 def _append_learning_entry(entries: list[LearningEntry], entry: LearningEntry) -> list[LearningEntry]:
@@ -194,6 +199,7 @@ def apply_signal(
     today: date | str | None = None,
     now_iso: str | None = None,
     note: str | None = None,
+    insight: str | None = None,
     learned: str | None = None,
     context: str | None = None,
     sources: Sequence[SourceRef] = (),
@@ -203,7 +209,9 @@ def apply_signal(
     resolved_signal = Signal(signal)
     resolved_mode = CeilingMode(ceiling_mode)
     today_date, today_str, timestamp_str = resolve_date_and_timestamp(today, now_iso)
+    at_minute = format_timestamp_minute(timestamp_str, today_str)
     cleaned_note = _clean_optional_text(note, "note")
+    cleaned_insight = _clean_optional_text(insight, "insight")
     cleaned_learned = _clean_optional_text(learned, "learned")
     cleaned_context = _clean_optional_text(context, "context")
     resolved_sources = tuple(source if isinstance(source, SourceRef) else SourceRef.from_dict(source) for source in sources)
@@ -248,7 +256,11 @@ def apply_signal(
         else:
             new_ceiling = MAX_MASTERY
         if resolved_signal == Signal.MISCONCEPTION and cleaned_note is not None:
-            node.misconceptions = _append_unique_text(node.misconceptions, cleaned_note)
+            node.misconceptions = _append_note_entry(
+                node.misconceptions,
+                NoteEntry(at=at_minute, content=cleaned_note),
+                max_items=MAX_MISCONCEPTIONS_PER_NODE,
+            )
 
     elif effective_signal == Signal.EXPOSED:
         new_score = MIN_ACTIVE_SCORE if base == 0 else base
@@ -298,9 +310,14 @@ def apply_signal(
     node.ceiling = new_ceiling
     node.last_applied_date = new_last_applied
     node.last_seen_at = timestamp_str
+    if cleaned_insight is not None:
+        node.insights = _append_note_entry(
+            node.insights,
+            NoteEntry(at=at_minute, content=cleaned_insight),
+        )
     if cleaned_learned is not None or cleaned_context is not None or resolved_sources:
         entry = LearningEntry(
-            at=format_timestamp_minute(timestamp_str, today_str),
+            at=at_minute,
             content=cleaned_learned,
             context=cleaned_context,
             sources=resolved_sources,
@@ -326,6 +343,7 @@ def apply_signal(
         skip_reason=skip_reason,
         next_eligible_date=next_eligible_date,
         note=cleaned_note,
+        insight=cleaned_insight,
         learned=cleaned_learned,
         context=cleaned_context,
         sources=list(resolved_sources),

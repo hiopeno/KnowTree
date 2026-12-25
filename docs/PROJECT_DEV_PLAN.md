@@ -122,7 +122,12 @@ KnowTree/
               "last_applied_date": "2026-12-12",
               "last_seen_at": "2026-12-12T20:00:00+08:00",
               "evidence_count": 1,
-              "misconceptions": [],
+              "misconceptions": [
+                {"at": "2026-12-16 19:40", "content": "误以为必须保存完整注意力矩阵才能反向传播"}
+              ],
+              "insights": [
+                {"at": "2026-12-16 19:50", "content": "在线 Softmax 本质上把全局归一化改写为流式状态更新"}
+              ],
               "learned_entries": [
                 {
                   "at": "2026-12-16 19:50",
@@ -144,7 +149,7 @@ KnowTree/
 ```
 
 ### 2.4 `changelog.jsonl` Schema
-每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`learned`、`context`、`sources`、`course_mastery_after`。`sources` 是本次关联文件/URL 的 `SourceRef` 列表；`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
+每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`insight`、`learned`、`context`、`sources`、`course_mastery_after`。`sources` 是本次关联文件/URL 的 `SourceRef` 列表；`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
 
 对话来源集中归档在 `data/chat_file_source/`：附件按月保存并在 `.index.json` 中仅存文件 SHA-256 跨月去重索引，`YYYY-MM/links.md` 按月幂等列出关联 URL。`KnowTreeConfig.source_dir` 可覆盖归档根目录。
 
@@ -196,7 +201,7 @@ KnowTree/
 | `knowtree summary` | 首轮全局 L2+L3 目录概览 | `--json`, `--date` |
 | `knowtree get <path...>` | 单次批量拉取多路径节点 | `--json`, `--depth N`, `--full`, `--date` |
 | `knowtree search <kw...>` | 多关键词 OR 辅助反查 | `--limit N`, `--json` |
-| `knowtree update` | 确定性单条/批量更新，可选记录新学内容与背景 | `--path`, `--signal`, `--note`, `--learned`, `--context`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
+| `knowtree update` | 确定性单条/批量更新，可选记录个人感悟、新学内容与背景 | `--path`, `--signal`, `--note`, `--insight`, `--learned`, `--context`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree set` | 用户人工纠偏覆盖 | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree import-course` | 从 Spec 或内置模板导入课程 | `--spec` / `--builtin`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
 | `knowtree review` | 遗忘曲线到期解锁清单 | `--course`, `--date`, `--json` |

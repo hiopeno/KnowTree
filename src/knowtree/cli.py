@@ -169,7 +169,9 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
             f"{prefix}- {name} — {data['mastery']} ({data['label']}; {', '.join(extras)})"
         )
         for misconception in data.get("misconceptions", []):
-            lines.append(f"{prefix}    误区：{misconception}")
+            lines.append(f"{prefix}    误区 [{misconception['at']}]：{misconception['content']}")
+        for insight in data.get("insights", []):
+            lines.append(f"{prefix}    感悟 [{insight['at']}]：{insight['content']}")
         for entry in data.get("learned_entries", []):
             lines.append(f"{prefix}    [{entry['at']}]")
             if entry.get("content"):
@@ -222,7 +224,9 @@ def _cmd_search(
     for item in results:
         note_hint = ""
         if item["misconceptions"]:
-            note_hint = f" | 误区：{item['misconceptions'][-1]}"
+            note_hint = f" | 误区：{item['misconceptions'][-1]['content']}"
+        elif item["insights"]:
+            note_hint = f" | 感悟：{item['insights'][-1]['content']}"
         elif item["learned_entries"]:
             latest = item["learned_entries"][-1]
             parts: list[str] = []
@@ -281,7 +285,7 @@ def _load_batch_events(raw_batch: str) -> list[dict[str, Any]]:
                 raise ValueError("Each item in --batch-json must be a JSON object")
             if not isinstance(item.get("path"), str) or item.get("signal") not in {s.value for s in Signal}:
                 raise ValueError("Each batch item requires a string path and valid signal")
-            for field in ("note", "learned", "context"):
+            for field in ("note", "insight", "learned", "context"):
                 if item.get(field) is not None and not isinstance(item[field], str):
                     raise TypeError(f"{field} must be a string")
             if "sources" in item:
@@ -319,6 +323,7 @@ def _cmd_update(
                 path=args.path,
                 signal=Signal(args.signal),
                 note=args.note,
+                insight=args.insight,
                 learned=args.learned,
                 context=args.context,
                 sources=normalize_source_inputs([{"ref": ref} for ref in (args.source or [])]),
@@ -442,7 +447,7 @@ def _cmd_review(
             lines.append("今日暂无冷却到期的遗忘曲线节点，继续按节奏巩固即可！")
         else:
             for item in report.items:
-                note = f" — 历史误区：{item.misconceptions[-1]}" if item.misconceptions else ""
+                note = f" — 历史误区：{item.misconceptions[-1]['content']}" if item.misconceptions else ""
                 lines.append(f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，"
                              f"今日巩固可解锁 `{item.unlock_target_mastery}`，"
                              f"上次巩固 `{item.last_applied_date}`）{note}")
@@ -495,13 +500,14 @@ def _cmd_history(
             redir = f" (from {entry.get('redirected_from')})" if entry.get("redirected_from") else ""
             note = f" — {entry.get('note')}" if entry.get("note") else ""
             time = format_timestamp_minute(entry.get("timestamp"), entry.get("date", ""))
+            insight = f" 感悟：{entry['insight']}" if entry.get("insight") else ""
             learned = f" 新学内容：{entry['learned']}" if entry.get("learned") else ""
             context = f" 背景：{entry['context']}" if entry.get("context") else ""
             sources = entry.get("sources", [])
             source_text = " 来源：" + "、".join(source["label"] for source in sources) if sources else ""
             lines.append(
                 f"  - {time} {entry.get('resolved_path')}: {entry.get('before')} → {entry.get('after')} "
-                f"({status_tag}){redir}{learned}{context}{source_text}{note}"
+                f"({status_tag}){redir}{insight}{learned}{context}{source_text}{note}"
             )
     output_fn("\n".join(lines))
     return 0
@@ -660,7 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
     get.add_argument("--date")
     get.add_argument("--json", action="store_true")
 
-    search = add("search", "Search names, IDs, misconceptions, learned content, and contexts", _cmd_search)
+    search = add("search", "Search names, IDs, misconceptions, insights, learned content, and contexts", _cmd_search)
     search.add_argument("keywords", nargs="+")
     search.add_argument("--limit", type=_parse_int_strict, default=10)
     search.add_argument("--json", action="store_true")
@@ -669,6 +675,7 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--path")
     update.add_argument("--signal", choices=[signal.value for signal in Signal])
     update.add_argument("--note")
+    update.add_argument("--insight")
     update.add_argument("--learned")
     update.add_argument("--context")
     update.add_argument("--source", action="append", help="本地文件路径或 http(s) URL，可重复")

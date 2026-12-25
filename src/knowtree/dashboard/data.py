@@ -63,7 +63,8 @@ def _serialize_tree_node(
             "last_seen_at": node.last_seen_at,
             "evidence_count": node.evidence_count,
             "is_measured": node.is_measured,
-            "misconceptions": list(node.misconceptions),
+            "misconceptions": [entry.to_dict() for entry in node.misconceptions],
+            "insights": [entry.to_dict() for entry in node.insights],
             "learned_entries": [
                 {**entry.to_dict(), "sources": [
                     source_archive.resolve_for_dashboard(source, output_dir=output_dir)
@@ -217,7 +218,8 @@ def build_dashboard_data(
                             "stage": rec.leaf.stage,
                             "ceiling_mode": course.ceiling_mode.value,
                             "last_seen_at": rec.leaf.last_seen_at,
-                            "misconceptions": list(rec.leaf.misconceptions),
+                            "misconceptions": [entry.to_dict() for entry in rec.leaf.misconceptions],
+                            "insights": [entry.to_dict() for entry in rec.leaf.insights],
                             "learned_entries": [entry.to_dict() for entry in rec.leaf.learned_entries],
                         }
                     )

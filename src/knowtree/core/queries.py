@@ -33,9 +33,10 @@ class SearchHit:
     mastery: int
     ceiling: int | None
     ceiling_mode: str
-    misconceptions: list[str]
+    misconceptions: list[dict[str, Any]]
+    insights: list[dict[str, Any]]
     learned_entries: list[dict[str, Any]]
-    matched_in: Literal["name", "id", "misconception", "learned", "context", "source"]
+    matched_in: Literal["name", "id", "misconception", "insight", "learned", "context", "source"]
     match_count: int = 1
 
     def to_dict(self) -> dict[str, Any]:
@@ -44,7 +45,8 @@ class SearchHit:
             "path": self.path, "node_id": self.node_id, "name": self.name,
             "node_kind": self.node_kind, "mastery": self.mastery,
             "ceiling": self.ceiling, "ceiling_mode": self.ceiling_mode,
-            "misconceptions": list(self.misconceptions),
+            "misconceptions": [dict(item) for item in self.misconceptions],
+            "insights": [dict(item) for item in self.insights],
             "learned_entries": list(self.learned_entries),
             "matched_in": self.matched_in,
             "match_count": self.match_count,
@@ -61,7 +63,8 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
 
     def record(course: Course, path: str, node_id: str, name: str,
                kind: Literal["course", "module", "group", "leaf"], mastery: int,
-               ceiling: int | None, misconceptions: list[str],
+               ceiling: int | None, misconceptions: list[dict[str, Any]],
+               insights: list[dict[str, Any]],
                learned_entries: list[dict[str, Any]], fields: list[tuple[str, str]]) -> None:
         normalized = [(field, normalize_key(value)) for field, value in fields]
         matches = {term for term in terms if any(term in value for _, value in normalized)}
@@ -72,7 +75,7 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
         found[(course.course_id, path)] = SearchHit(
             course.course_id, course.discipline, path, node_id, name, kind,
             mastery, ceiling, course.ceiling_mode.value, misconceptions,
-            learned_entries, matched_in, len(matches),
+            insights, learned_entries, matched_in, len(matches),
         )
 
     def visit(course: Course, prefix: list[str], nodes: Sequence[KnowledgeNode]) -> None:
@@ -80,27 +83,30 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
             parts = [*prefix, node.name]
             path = "/".join(parts)
             if isinstance(node, LeafNode):
+                misconceptions = [entry.to_dict() for entry in node.misconceptions]
+                insights = [entry.to_dict() for entry in node.insights]
                 learned_entries = [entry.to_dict() for entry in node.learned_entries]
                 fields = [("name", node.name), ("id", node.id),
-                          *(('misconception', item) for item in node.misconceptions),
+                          *(('misconception', entry.content) for entry in node.misconceptions),
+                          *(('insight', entry.content) for entry in node.insights),
                           *(('learned', entry.content) for entry in node.learned_entries if entry.content),
                           *(('context', entry.context) for entry in node.learned_entries if entry.context),
                           *(('source', source.label) for entry in node.learned_entries for source in entry.sources),
                           *(('source', source.ref) for entry in node.learned_entries for source in entry.sources)]
                 record(course, path, node.id, node.name, "leaf", node.mastery,
-                       node.ceiling, list(node.misconceptions), learned_entries, fields)
+                       node.ceiling, misconceptions, insights, learned_entries, fields)
             else:
                 record(course, path, node.id, node.name, "group", node.computed_mastery,
-                       None, [], [], [("name", node.name), ("id", node.id)])
+                       None, [], [], [], [("name", node.name), ("id", node.id)])
                 visit(course, parts, node.children)
 
     for course in courses:
         record(course, course.name, course.course_id, course.name, "course",
-               course.computed_mastery, None, [], [], [("name", course.name), ("id", course.course_id)])
+               course.computed_mastery, None, [], [], [], [("name", course.name), ("id", course.course_id)])
         for module in course.modules:
             path = f"{course.name}/{module.name}"
             record(course, path, module.id, module.name, "module", module.computed_mastery,
-                   None, [], [], [("name", module.name), ("id", module.id)])
+                   None, [], [], [], [("name", module.name), ("id", module.id)])
             visit(course, [course.name, module.name], module.children)
     ranks = {"leaf": 0, "group": 1, "module": 2, "course": 3}
     hits = list(found.values())
@@ -165,7 +171,7 @@ def _select_recent_weak_nodes(courses: Sequence[Course], *, limit: int) -> list[
     records.sort(key=lambda rec: rec.leaf.mastery)
     records.sort(key=lambda rec: rec.leaf.last_seen_at or "", reverse=True)
     return [{"path": rec.path, "mastery": rec.leaf.mastery,
-             **({"misconception": rec.leaf.misconceptions[-1]} if rec.leaf.misconceptions else {})}
+             **({"misconception": rec.leaf.misconceptions[-1].content} if rec.leaf.misconceptions else {})}
             for rec in records[:limit]]
 
 
@@ -185,7 +191,8 @@ def _serialize_node(node: KnowledgeNode, *, prefix: str, mode: CeilingMode,
                            "evidence_count": node.evidence_count,
                            "last_applied_date": node.last_applied_date,
                            "last_seen_at": node.last_seen_at,
-                           "misconceptions": list(node.misconceptions),
+                           "misconceptions": [entry.to_dict() for entry in node.misconceptions],
+                           "insights": [entry.to_dict() for entry in node.insights],
                            "learned_entries": [entry.to_dict() for entry in node.learned_entries],
                            "next_eligible_date": next_date, "cooldown_ready": ready})
         return result

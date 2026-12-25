@@ -66,11 +66,26 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     assert code == 0, error
     got = json.loads(output)["items"][0]
     assert got["misconceptions"] == []
+    assert got["insights"] == []
     assert got["learned_entries"][0]["context"] == "KnowTree 调试"
     code, output, error = run(["get", "--data-dir", str(store.data_dir),
                                "课程甲/运行时/REPL"])
     assert code == 0 and "新学内容：对话历史与上下文可以分离保存" in output and "背景：KnowTree 调试" in output, error
     assert output.index("新学内容：") < output.index("背景：")
+
+    code, output, error = run([
+        "update", "--data-dir", str(store.data_dir), "--path", "课程甲/运行时/REPL",
+        "--signal", "applied", "--insight", "REPL 本质是把执行态留在独立进程中持久化",
+        "--date", "2026-12-13", "--json",
+    ])
+    assert code == 0, error
+    assert json.loads(output)["updates"][0]["insight"] == "REPL 本质是把执行态留在独立进程中持久化"
+    code, output, error = run(["get", "--data-dir", str(store.data_dir), "课程甲/运行时/REPL"])
+    assert code == 0 and "感悟 [" in output and "REPL 本质是把执行态留在独立进程中持久化" in output, error
+    code, output, error = run(["search", "--data-dir", str(store.data_dir), "执行态留在独立进程", "--json"])
+    assert code == 0 and json.loads(output)["results"][0]["matched_in"] == "insight", error
+    code, hist_insight, error = run(["history", "--data-dir", str(store.data_dir), "--date", "2026-12-13"])
+    assert code == 0 and "感悟：REPL 本质是把执行态留在独立进程中持久化" in hist_insight, error
 
     attachment = tmp_path / "课堂论文.pdf"
     attachment.write_bytes(b"pdf bytes")

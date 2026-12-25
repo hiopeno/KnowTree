@@ -714,7 +714,7 @@ class TestDynamicPathGrowthAndMatching:
         preserved_leaf = lock_target.node.children[0]
         assert isinstance(preserved_leaf, LeafNode)
         assert preserved_leaf.mastery == 40
-        assert preserved_leaf.misconceptions == ["误以为自旋锁会让出 CPU"]
+        assert [e.content for e in preserved_leaf.misconceptions] == ["误以为自旋锁会让出 CPU"]
         assert preserved_leaf.learned_entries[0].content == "自旋等待不会主动让出 CPU"
         assert preserved_leaf.learned_entries[0].context == "操作系统课"
         assert lock_target.node.computed_mastery == 55
@@ -1106,11 +1106,34 @@ class TestChangelogSearchAndEdgeCases:
             leaf for module in saved.modules for leaf in collect_leaves(module.children)
             if leaf.name == "lost wakeup"
         )
-        assert leaf.misconceptions == ["混淆条件变量虚假唤醒"]
+        assert [e.content for e in leaf.misconceptions] == ["混淆条件变量虚假唤醒"]
         assert leaf.learned_entries[0].context == "OSTEP"
         assert store.read_changelog(course_id="cs_os")[1].learned == "虚假唤醒需要在循环中重新检查谓词"
         assert search_nodes(store.list_courses(), "OSTEP")[0].matched_in == "context"
         assert search_nodes(store.list_courses(), "重新检查谓词")[0].matched_in == "learned"
+
+        # Insight persisted via update_node, searchable, and preserved across L4->L5 promotion
+        store.update_node(
+            "操作系统/并发与同步/自旋锁与互斥锁",
+            Signal.APPLIED,
+            insight="自旋 vs 休眠本质是延迟与 CPU 占用的权衡",
+            today="2026-12-12",
+            now_iso="2026-12-12T10:00:00+08:00",
+        )
+        assert search_nodes(store.list_courses(), "延迟与 CPU 占用")[0].matched_in == "insight"
+        assert store.read_changelog(course_id="cs_os")[-1].insight == "自旋 vs 休眠本质是延迟与 CPU 占用的权衡"
+        store.update_node(
+            "操作系统/并发与同步/自旋锁与互斥锁/退避策略",
+            Signal.APPLIED,
+            today="2026-12-12",
+        )
+        promoted = store.resolve_path("操作系统/并发与同步/自旋锁与互斥锁").node
+        assert isinstance(promoted, GroupNode)
+        basic = promoted.children[0]
+        assert isinstance(basic, LeafNode)
+        assert [e.to_dict() for e in basic.insights] == [
+            {"at": "2026-12-12 10:00", "content": "自旋 vs 休眠本质是延迟与 CPU 占用的权衡"}
+        ]
 
     def test_multi_keyword_search_ranks_joint_matches_and_spreads_courses(self, tmp_path: Path) -> None:
         store = _init_os_store(tmp_path, os_rating=60)

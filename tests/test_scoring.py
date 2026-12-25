@@ -217,7 +217,8 @@ class TestThreeSignalsNewAndExisting:
         assert res_full.node.mastery == 70
         assert res_full.node.last_applied_date is None
         assert res_full.node.evidence_count == 1
-        assert res_full.node.misconceptions == ["混淆虚假唤醒与丢失唤醒"]
+        assert [e.content for e in res_full.node.misconceptions] == ["混淆虚假唤醒与丢失唤醒"]
+        assert res_full.node.misconceptions[0].at.startswith("2026-12-11 ")
 
         leaf_a2 = make_leaf("rope", "RoPE", 60, CeilingMode.EBBINGHAUS)
         res_a2 = apply_signal(
@@ -253,7 +254,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_new.signal == Signal.UNFAMILIAR
         assert res_new.before == 0
         assert res_new.after == 10
-        assert res_new.node.misconceptions == ["误以为 KV Cache 存的是 Query 向量"]
+        assert [e.content for e in res_new.node.misconceptions] == ["误以为 KV Cache 存的是 Query 向量"]
 
         # 2. Untouched preset 0-score skeleton (evidence_count=0) -> also downgrades to unfamiliar
         preset_zero = LeafNode(
@@ -273,7 +274,7 @@ class TestThreeSignalsNewAndExisting:
         assert res_preset.signal == Signal.UNFAMILIAR
         assert res_preset.before == 0
         assert res_preset.after == 10
-        assert preset_zero.misconceptions == ["误以为 RoPE 只加在输入 embedding"]
+        assert [e.content for e in preset_zero.misconceptions] == ["误以为 RoPE 只加在输入 embedding"]
 
         # 3. Existing node manually set to 0 (evidence_count=1, mastery=0) also downgrades to unfamiliar
         reset_zero = LeafNode(
@@ -292,7 +293,7 @@ class TestThreeSignalsNewAndExisting:
         )
         assert res_reset.signal == Signal.UNFAMILIAR
         assert res_reset.after == 10
-        assert reset_zero.misconceptions == ["重置为 0 后再次误解"]
+        assert [e.content for e in reset_zero.misconceptions] == ["重置为 0 后再次误解"]
 
     def test_unfamiliar_note_stays_only_in_transition(self) -> None:
         result = apply_signal(
@@ -413,15 +414,97 @@ class TestThreeSignalsNewAndExisting:
         raw = make_leaf("leaf", "概念", 0, CeilingMode.FULL).to_dict()
         assert ("no" + "tes") not in raw
         assert raw["misconceptions"] == []
+        assert raw["insights"] == []
         assert raw["learned_entries"] == []
 
+    def test_insights_and_note_entry_validation_across_signals_and_skips(self) -> None:
+        from knowtree.core.models import NoteEntry
+
+        with pytest.raises(TypeError, match="NoteEntry"):
+            LeafNode.from_dict({
+                "id": "old", "name": "旧节点", "mastery": 10, "ceiling": 100,
+                "misconceptions": ["裸字符串必须被拒绝"],
+            })
+        with pytest.raises(ValueError, match="YYYY-MM-DD HH:MM"):
+            NoteEntry(at="2026-12-14", content="缺分钟")
+
+        node = make_leaf("online_softmax", "在线 Softmax", 0, CeilingMode.FULL)
+        r1 = apply_signal(
+            node, Signal.APPLIED, CeilingMode.FULL, created_node=True,
+            today="2026-12-14", now_iso="2026-12-14T10:05:12+08:00",
+            insight="  本质是把全局归一化拆成流式状态更新  ",
+        )
+        assert r1.insight == "本质是把全局归一化拆成流式状态更新"
+        assert [e.to_dict() for e in node.insights] == [
+            {"at": "2026-12-14 10:05", "content": "本质是把全局归一化拆成流式状态更新"}
+        ]
+        # Skipped due to daily cap still persists a new insight
+        r_skip = apply_signal(
+            node, Signal.APPLIED, CeilingMode.FULL,
+            today="2026-12-14", now_iso="2026-12-14T11:20:00+08:00",
+            insight="和增量均值的重标定思路同构",
+        )
+        assert r_skip.skip_reason == SkipReason.DAILY_CAP_REACHED
+        assert len(node.insights) == 2
+        # Duplicate content refreshes timestamp and moves to most recent
+        apply_signal(
+            node, Signal.EXPOSED, CeilingMode.FULL,
+            today="2026-12-15", now_iso="2026-12-15T09:00:00+08:00",
+            insight="本质是把全局归一化拆成流式状态更新",
+        )
+        assert [e.to_dict() for e in node.insights] == [
+            {"at": "2026-12-14 11:20", "content": "和增量均值的重标定思路同构"},
+            {"at": "2026-12-15 09:00", "content": "本质是把全局归一化拆成流式状态更新"},
+        ]
+        # Non-truncating beyond 5 insights & works on unfamiliar/misconception
+        for idx in range(1, 7):
+            apply_signal(
+                node, Signal.UNFAMILIAR if idx % 2 else Signal.MISCONCEPTION,
+                CeilingMode.FULL, today="2026-12-16",
+                now_iso=f"2026-12-16T10:0{idx}:00+08:00",
+                note="误区" if idx % 2 == 0 else None,
+                insight=f"感悟-{idx}",
+            )
+        assert len(node.insights) == 8
+        # Also works when already mastered (100) or cooldown_active
+        mastered = LeafNode(id="m", name="已精通", mastery=100, ceiling=100, evidence_count=10)
+        r_m = apply_signal(
+            mastered, Signal.APPLIED, CeilingMode.FULL,
+            today="2026-12-16", now_iso="2026-12-16T12:00:00+08:00",
+            insight="精通后仍可沉淀新直觉",
+        )
+        assert r_m.skip_reason == SkipReason.ALREADY_MASTERED
+        assert [e.to_dict() for e in mastered.insights] == [
+            {"at": "2026-12-16 12:00", "content": "精通后仍可沉淀新直觉"}
+        ]
+        cooldown_node = LeafNode(
+            id="cd", name="冷却中", mastery=30, ceiling=30,
+            last_applied_date="2026-12-16", evidence_count=3,
+        )
+        r_cd = apply_signal(
+            cooldown_node, Signal.APPLIED, CeilingMode.EBBINGHAUS,
+            today="2026-12-16", now_iso="2026-12-16T13:00:00+08:00",
+            insight="冷却期也能记感悟",
+        )
+        assert r_cd.skip_reason == SkipReason.DAILY_CAP_REACHED
+        assert len(cooldown_node.insights) == 1
+        r_cd2 = apply_signal(
+            cooldown_node, Signal.APPLIED, CeilingMode.EBBINGHAUS,
+            today="2026-12-17", now_iso="2026-12-17T13:00:00+08:00",
+            insight="次日冷却未满依然保留感悟",
+        )
+        assert r_cd2.skip_reason == SkipReason.COOLDOWN_ACTIVE
+        assert len(cooldown_node.insights) == 2
+
     def test_weak_leaf_uses_misconception_semantics(self) -> None:
+        from knowtree.core.models import NoteEntry
         from knowtree.core.utils import is_weak_leaf
 
         unfamiliar = LeafNode(id="u", name="陌生", mastery=30, ceiling=100,
                               evidence_count=1)
         mistaken = LeafNode(id="m", name="误区", mastery=40, ceiling=100,
-                             evidence_count=1, misconceptions=["误区说明"])
+                             evidence_count=1,
+                             misconceptions=[NoteEntry(at="2026-12-11 10:00", content="误区说明")])
         assert is_weak_leaf(unfamiliar) is False
         assert is_weak_leaf(mistaken) is True
 
@@ -609,19 +692,23 @@ class TestThreeSignalsNewAndExisting:
                 Signal.MISCONCEPTION,
                 CeilingMode.FULL,
                 today="2026-12-11",
+                now_iso=f"2026-12-11T10:0{i}:00+08:00",
                 note=f"note-{i}",
             )
-        assert node.misconceptions == ["note-3", "note-4", "note-5", "note-6", "note-7"]
+        assert [e.content for e in node.misconceptions] == ["note-3", "note-4", "note-5", "note-6", "note-7"]
+        assert [e.at for e in node.misconceptions] == [f"2026-12-11 10:0{i}" for i in range(3, 8)]
 
-        # Duplicate note moves to most recent without duplicating
+        # Duplicate note moves to most recent with refreshed timestamp without duplicating
         apply_signal(
             node,
             Signal.MISCONCEPTION,
             CeilingMode.FULL,
             today="2026-12-11",
+            now_iso="2026-12-11T11:30:00+08:00",
             note="  note-4  ",
         )
-        assert node.misconceptions == ["note-3", "note-5", "note-6", "note-7", "note-4"]
+        assert [e.content for e in node.misconceptions] == ["note-3", "note-5", "note-6", "note-7", "note-4"]
+        assert node.misconceptions[-1].at == "2026-12-11 11:30"
 
 
 # ---------------------------------------------------------------------------
@@ -1368,7 +1455,9 @@ class TestSchemaSerializationAndInvariants:
                                     "last_applied_date": None,
                                     "last_seen_at": "2026-12-11T20:15:00+08:00",
                                     "evidence_count": 1,
-                                    "misconceptions": ["曾混淆条件变量虚假唤醒与丢失唤醒"], "learned_entries": [],
+                                    "misconceptions": [{"at": "2026-12-11 20:15", "content": "曾混淆条件变量虚假唤醒与丢失唤醒"}],
+                                    "insights": [{"at": "2026-12-11 20:20", "content": "条件变量本质是配合谓词循环等待"}],
+                                    "learned_entries": [],
                                 }
                             ],
                         }
@@ -1408,6 +1497,7 @@ class TestSchemaSerializationAndInvariants:
             "course_mastery_after": 58,
             "created_module": False,
             "created_paths": [],
+            "insight": "本质是状态切换而非单纯阻塞",
             "learned": None,
             "context": None,
             "sources": [],

@@ -247,6 +247,7 @@ class TestEmptyDashboard:
             path,
             Signal.MISCONCEPTION,
             note="误把 <script>alert('mis')</script> 当作关键词",
+            insight="本质是稀疏词频匹配 <script>alert('insight')</script>",
             learned="BM25 会按词项统计相关性 <script>alert('learned')</script>",
             context="CLM <script>alert('context')</script>",
             sources=[
@@ -255,6 +256,13 @@ class TestEmptyDashboard:
             ],
             today="2026-12-14",
             now_iso="2026-12-14T13:18:12+08:00",
+        )
+        store.update_node(
+            path,
+            Signal.APPLIED,
+            insight="第二条感悟时间更晚",
+            today="2026-12-15",
+            now_iso="2026-12-15T08:30:00+08:00",
         )
         store.update_node(
             "学习界面测试/检索模块/上下文文件",
@@ -319,7 +327,16 @@ class TestEmptyDashboard:
             """ + ui_functions + f"""
             renderTree();
             if (safeSourceHref("") !== false) throw new Error("empty source href must be rejected");
-            if (!elements["tree-root"].innerHTML) throw new Error("initial tree render was empty");
+            const initialTree = elements["tree-root"].innerHTML;
+            if (!initialTree) throw new Error("initial tree render was empty");
+            if (!initialTree.includes("误区 1") || !initialTree.includes("感悟 2")) throw new Error("tree count tags missing");
+            if (initialTree.includes("当作关键词") || initialTree.includes("第二条感悟时间更晚") || initialTree.includes("2026-12-15 08:30")) {{
+              throw new Error("tree row leaked misconception/insight content or timestamp by default");
+            }}
+            treeState.query = "第二条感悟"; renderTree();
+            if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("insight search missed the leaf");
+            treeState.query = "当作关键词"; renderTree();
+            if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("misconception search missed the leaf");
             treeState.query = "CLM"; renderTree();
             if (!elements["tree-root"].innerHTML.includes("语义检索")) throw new Error("context search missed the leaf");
             treeState.query = "BM25"; renderTree();
@@ -338,11 +355,22 @@ class TestEmptyDashboard:
             if (breadcrumb.split("学习界面测试").length !== 2 || breadcrumb.includes("语义检索")) throw new Error("breadcrumb repeats course or leaf name");
             if (!drawer.includes("drawer-hero") || !drawer.includes("drawer-meta-grid")) throw new Error("drawer overview card missing");
             const lastSeen = drawer.split("最近出现</span>")[1].split("</span>")[0];
-            if (!lastSeen.includes("2026-12-14 13:18") || drawer.includes("T13:18:12+08:00")) throw new Error("last seen must use minute precision");
-            for (const marker of ["<h3>历史误区</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "BM25", "CLM", "&lt;script&gt;label&lt;/script&gt;", "source-link", "target=", "_blank", "noopener noreferrer", "本地文件已移除"]) {{
+            if (!lastSeen.includes("2026-12-15 08:30") || drawer.includes("T08:30:00+08:00")) throw new Error("last seen must use minute precision");
+            for (const marker of ["<h3>历史误区</h3>", "<h3>个人感悟</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "2026-12-15 08:30", "BM25", "CLM", "&lt;script&gt;label&lt;/script&gt;", "source-link", "target=", "_blank", "noopener noreferrer", "本地文件已移除"]) {{
               if (!drawer.includes(marker)) throw new Error("drawer missing marker: " + marker);
             }}
             if (drawer.includes("历史误区" + "与备注") || drawer.includes("context-tag") || drawer.includes("<script>alert") || drawer.includes("javascript:alert(1)")) throw new Error("drawer legacy text, badge, or unescaped payload");
+            const idxMis = drawer.indexOf("<h3>历史误区</h3>");
+            const idxIns = drawer.indexOf("<h3>个人感悟</h3>");
+            const idxLrn = drawer.indexOf("<h3>新学内容与背景</h3>");
+            if (!(idxMis >= 0 && idxIns > idxMis && idxLrn > idxIns)) throw new Error("insights must sit directly below misconceptions as sibling section");
+            const misSection = drawer.slice(idxMis, idxIns);
+            const insSection = drawer.slice(idxIns, idxLrn);
+            if (!misSection.includes('<details class="drawer-collapse">') || misSection.includes('class="drawer-collapse" open')) throw new Error("misconceptions must be collapsed by default");
+            if (!insSection.includes('<details class="drawer-collapse">') || insSection.includes('class="drawer-collapse" open')) throw new Error("insights must be collapsed by default");
+            if (!misSection.includes("共 1 条历史误区") || !misSection.includes("点击展开详情") || !misSection.includes("2026-12-14 13:18")) throw new Error("misconception collapse content invalid");
+            if (!insSection.includes("共 2 条个人感悟") || !insSection.includes("点击展开详情")) throw new Error("insight collapse summary invalid");
+            if (!(insSection.indexOf("第二条感悟时间更晚") < insSection.indexOf("本质是稀疏词频匹配"))) throw new Error("insights must render newest first");
             const [beforeHist, histSection] = drawer.split("<h3>节点专属变更轨迹</h3>");
             const learnedSection = beforeHist.split("<h3>新学内容与背景</h3>")[1] || "";
             if (!learnedSection.includes('class="learning-card"') || learnedSection.includes("timeline-item")) throw new Error("learning entries must use their own note cards");
@@ -364,7 +392,7 @@ class TestEmptyDashboard:
             if (!sourceOnlySection.includes('背景：<a class="source-link"')) throw new Error("sources without context should render under 背景");
             renderTimeline();
             const timeline = elements["timeline-root"].innerHTML;
-            for (const marker of ["13:18", "13:19", "涉猎 1", "新学内容：", "背景：", "CLM", "BM25", "&lt;script&gt;"]) {{
+            for (const marker of ["13:18", "13:19", "08:30", "涉猎 1", "个人感悟：", "第二条感悟时间更晚", "新学内容：", "背景：", "CLM", "BM25", "&lt;script&gt;"]) {{
               if (!timeline.includes(marker)) throw new Error("timeline missing marker: " + marker);
             }}
             if (timeline.indexOf("新学内容：") >= timeline.indexOf("背景：")) throw new Error("timeline learned must precede context");
@@ -378,6 +406,10 @@ class TestEmptyDashboard:
             renderTrendChart();
             if (!elements["trend-chart"].innerHTML.includes("涉猎: 1")) throw new Error("exposure series missing from chart");
             renderReviewQueue();
+            const reviewHtml = elements["review-root"].innerHTML;
+            if (!reviewHtml.includes("误区 1") || reviewHtml.includes("当作关键词") || reviewHtml.includes("2026-12-14 13:18")) {{
+              throw new Error("review row must show misconception count only without leaking content/timestamp");
+            }}
             const review = elements["review-root"].innerHTML;
             if (!review.includes("review-breadcrumb") || !review.includes("语义检索")) throw new Error("review path hierarchy missing");
             print("jsc learning UI OK");
@@ -534,7 +566,8 @@ class TestRichDashboardFeatures:
         svd_leaf = next(c for c in svd_mod["children"] if c["name"] == "奇异值、左右奇异向量与完整 SVD")
         pca_leaf = next(c for c in svd_mod["children"] if c["name"] == "主成分分析（PCA）与数据降维")
         assert svd_leaf["is_measured"] is True
-        assert svd_leaf["misconceptions"] == [evil_note]
+        assert svd_leaf["misconceptions"] == [{"at": "2026-12-01 14:00", "content": evil_note}]
+        assert svd_leaf["insights"] == []
         assert [h["after"] for h in svd_leaf["history"]] == [40, 50]
         assert pca_leaf["is_measured"] is False
 

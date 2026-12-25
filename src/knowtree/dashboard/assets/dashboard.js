@@ -162,7 +162,14 @@
     const q = query.toLowerCase();
     if ((leaf.name || "").toLowerCase().includes(q)) return true;
     if ((leaf.path || "").toLowerCase().includes(q)) return true;
-    if ((leaf.misconceptions || []).some(item => String(item).toLowerCase().includes(q))) return true;
+    if ((leaf.misconceptions || []).some(item =>
+      String(item.content || "").toLowerCase().includes(q) ||
+      String(item.at || "").toLowerCase().includes(q)
+    )) return true;
+    if ((leaf.insights || []).some(item =>
+      String(item.content || "").toLowerCase().includes(q) ||
+      String(item.at || "").toLowerCase().includes(q)
+    )) return true;
     return (leaf.learned_entries || []).some(entry =>
       String(entry.content || "").toLowerCase().includes(q) ||
       String(entry.context || "").toLowerCase().includes(q) ||
@@ -199,20 +206,22 @@
           ? ""
           : '<span class="state-tag estimated">预设</span>';
         const readyTag = node.cooldown_ready ? '<span class="ready-badge">今日可解锁 +10</span>' : "";
-        const latestMisconception = (node.misconceptions || []).slice(-1)[0];
+        const misconceptionCount = (node.misconceptions || []).length;
+        const insightCount = (node.insights || []).length;
+        const noteTags =
+          (misconceptionCount ? ' <span class="state-tag misconception-tag">误区 ' + misconceptionCount + "</span>" : "") +
+          (insightCount ? ' <span class="state-tag insight-tag">感悟 ' + insightCount + "</span>" : "");
         const latestLearned = (node.learned_entries || []).slice(-1)[0];
-        const previewHtml = latestMisconception
-          ? '<div class="leaf-learning-preview">误区：' + highlightText(latestMisconception, query) + "</div>"
-          : (latestLearned
-            ? (latestLearned.content
-                ? '<div class="leaf-learning-preview">新学内容：' + highlightText(latestLearned.content, query) + "</div>"
-                : "") +
-              (latestLearned.context
-                ? '<div class="leaf-learning-preview">背景：' + highlightText(latestLearned.context, query) + "</div>"
-                : "")
-            : "");
+        const previewHtml = latestLearned
+          ? (latestLearned.content
+              ? '<div class="leaf-learning-preview">新学内容：' + highlightText(latestLearned.content, query) + "</div>"
+              : "") +
+            (latestLearned.context
+              ? '<div class="leaf-learning-preview">背景：' + highlightText(latestLearned.context, query) + "</div>"
+              : "")
+          : "";
         return '<div class="leaf-row' + unmeasuredClass + hlClass + '" role="button" tabindex="0" data-leaf-path="' + esc(node.path) + '">' +
-          '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + " " + statusTag + "</div>" + previewHtml + "</div>" +
+          '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + " " + statusTag + noteTags + "</div>" + previewHtml + "</div>" +
           '<div class="node-right">' + readyTag + scoreBar(node.mastery, node.tier) +
           tierPill(node.mastery, node.tier, node.label) + "</div></div>";
       }
@@ -392,10 +401,37 @@
         '<div class="drawer-callout' + (leaf.cooldown_ready ? " ready" : "") + '">' + esc(statusLine) + "</div>";
     }
 
+    function renderCollapsibleNotes(entries, opts) {
+      if (!entries.length) {
+        return '<div class="drawer-empty">' + esc(opts.emptyText) + "</div>";
+      }
+      const items = entries.slice().reverse().map(item =>
+        '<li class="' + opts.itemClass + '">' +
+        '<div class="note-time">' + esc(item.at || "") + "</div>" +
+        '<div class="note-content">' + esc(item.content || "") + "</div></li>"
+      ).join("");
+      return '<details class="drawer-collapse">' +
+        '<summary class="drawer-collapse-summary">' +
+        '<span class="drawer-collapse-left"><span class="drawer-collapse-chevron" aria-hidden="true">▸</span>' +
+        '<span>' + esc(opts.countLabel.replace("{n}", String(entries.length))) + "</span></span>" +
+        '<span class="drawer-collapse-hint">点击展开详情</span></summary>' +
+        '<ul class="' + opts.listClass + '">' + items + "</ul></details>";
+    }
+
     const misconceptions = leaf.misconceptions || [];
-    const misconceptionsHtml = misconceptions.length
-      ? '<ul class="misconception-list">' + misconceptions.map(item => '<li class="misconception-item">' + esc(item) + "</li>").join("") + "</ul>"
-      : '<div class="drawer-empty">暂无历史误区记录。</div>';
+    const misconceptionsHtml = renderCollapsibleNotes(misconceptions, {
+      emptyText: "暂无历史误区记录。",
+      countLabel: "共 {n} 条历史误区",
+      listClass: "misconception-list",
+      itemClass: "misconception-item"
+    });
+    const insights = leaf.insights || [];
+    const insightsHtml = renderCollapsibleNotes(insights, {
+      emptyText: "暂无个人感悟记录。",
+      countLabel: "共 {n} 条个人感悟",
+      listClass: "insight-list",
+      itemClass: "insight-item"
+    });
     const learnedEntries = leaf.learned_entries || [];
     const learnedHtml = learnedEntries.length
       ? learnedEntries.slice().reverse().map(entry => {
@@ -450,6 +486,7 @@
       '<div class="drawer-meta"><span class="drawer-meta-label">最近出现</span><span class="drawer-meta-value">' + esc(formatDateTimeMinute(leaf.last_seen_at, "") || "暂无") + "</span></div></div></div>" +
       '<div class="drawer-section"><h3>上限策略与解锁进度</h3>' + ceilingHtml + "</div>" +
       '<div class="drawer-section"><h3>历史误区</h3>' + misconceptionsHtml + "</div>" +
+      '<div class="drawer-section"><h3>个人感悟</h3>' + insightsHtml + "</div>" +
       '<div class="drawer-section"><h3>新学内容与背景</h3><div class="learning-list">' + learnedHtml + "</div></div>" +
       '<div class="drawer-section"><h3>节点专属变更轨迹</h3><div class="history-list">' + histHtml + "</div></div>";
 
@@ -585,6 +622,7 @@
           '<div><div style="font-weight:600">' + esc(e.resolved_path) +
           ' <span style="font-weight:400;color:var(--text-subtle)">· ' + esc(tagText) + esc(redirText) +
           (formatTimeMinute(e.timestamp) ? " · " + esc(formatTimeMinute(e.timestamp)) : "") + "</span></div>" +
+          (e.insight ? '<div class="learning-line">个人感悟：' + esc(e.insight) + "</div>" : "") +
           (e.learned ? '<div class="learning-line">新学内容：' + esc(e.learned) + "</div>" : "") +
           (e.context ? '<div class="learning-line">背景：' + esc(e.context) + "</div>" : "") +
           (e.note ? '<div style="color:var(--text-muted);margin-top:4px">' + esc(e.note) + "</div>" : "") +
@@ -644,14 +682,15 @@
       if (item.unlock_target_mastery != null) {
         badges.push('<span class="ready-badge">遗忘曲线到期 → 可解锁 ' + esc(item.unlock_target_mastery) + "</span>");
       }
-      const noteTxt = item.misconceptions && item.misconceptions.length
-        ? '<div class="leaf-learning-preview">误区：' + esc(item.misconceptions[item.misconceptions.length - 1]) + "</div>"
+      const misconceptionCount = (item.misconceptions || []).length;
+      const misTag = misconceptionCount
+        ? ' <span class="state-tag misconception-tag">误区 ' + misconceptionCount + "</span>"
         : "";
       const pathParts = String(item.path || "").split("/");
       const leafName = pathParts.pop();
       return '<div class="review-item" role="button" tabindex="0" data-leaf-path="' + esc(item.path) + '">' +
         '<div class="leaf-main"><div class="review-breadcrumb">' + esc(pathParts.join(" › ")) +
-        '</div><div class="leaf-name">' + esc(leafName) + "</div>" + noteTxt + "</div>" +
+        '</div><div class="leaf-name">' + esc(leafName) + misTag + "</div></div>" +
         '<div class="node-right">' + badges.join("") + tierPill(item.mastery, item.tier, item.label) + "</div></div>";
     }).join("");
   }

@@ -104,6 +104,7 @@ class TestSkillDocumentContract:
             "Context-Free Concept Test",
             "Anti-Anchoring",
             "Cross-Course Sync",
+            "insight",
             "knowtree_*",
             "其他知识",
             "数学",
