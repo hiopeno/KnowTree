@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import threading
 import time
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
@@ -210,6 +210,7 @@ def _date(value: str) -> str:
 
 DEFAULT_FETCH_TIMEOUT = 30
 DEFAULT_PER_CHANNEL_CONCURRENCY = 2
+SEEN_RETENTION_DAYS = 90
 CHANNEL_MAX_CONCURRENCY: dict[str, int] = {
     # arXiv API rate-limits concurrent requests with HTTP 429.
     "arxiv": 1,
@@ -618,6 +619,7 @@ def save_raw_briefing(briefings_dir: Path, report: BriefingReport) -> BriefingRe
             report.overview = old.overview
     seen = load_seen(briefings_dir)
     _register_items(seen, report.items, report.date)
+    prune_seen(seen, anchor_date=report.date)
     atomic_write_json(target, report.to_dict())
     save_seen(briefings_dir, seen)
     return report
@@ -656,6 +658,7 @@ def save_curated_briefing(briefings_dir: Path, payload: dict[str, Any], *, date:
                     report.overview = f"{report.overview}\n{old.overview}" if report.overview else old.overview
     seen = load_seen(briefings_dir)
     _register_items(seen, [*extra_seen_items, *report.items], report.date)
+    prune_seen(seen, anchor_date=report.date)
     atomic_write_json(target, report.to_dict())
     save_seen(briefings_dir, seen)
     return report
@@ -675,3 +678,66 @@ def load_recent_briefings(briefings_dir: Path, *, limit: int = 30) -> list[dict[
         if len(reports) >= limit:
             break
     return reports
+
+
+def prune_seen(seen: dict[str, Any], *, anchor_date: str | date,
+               retention_days: int = SEEN_RETENTION_DAYS) -> int:
+    """Remove valid seen records older than the rolling retention window in place."""
+    _integer(retention_days, "retention_days", minimum=1)
+    if isinstance(anchor_date, str):
+        anchor = date.fromisoformat(_date(anchor_date))
+    elif isinstance(anchor_date, datetime):
+        anchor = anchor_date.date()
+    elif isinstance(anchor_date, date):
+        anchor = anchor_date
+    else:
+        raise TypeError("anchor_date must be an ISO date string or date")
+    items = seen.get("items", {})
+    if not isinstance(items, dict):
+        return 0
+    cutoff = anchor - timedelta(days=retention_days)
+    stale: list[str] = []
+    for item_id, record in items.items():
+        if not isinstance(record, dict) or not isinstance(record.get("first_seen_date"), str):
+            continue
+        try:
+            first_seen = date.fromisoformat(record["first_seen_date"])
+        except ValueError:
+            continue
+        if first_seen < cutoff:
+            stale.append(item_id)
+    for item_id in stale:
+        del items[item_id]
+    return len(stale)
+
+
+def compute_feed_health(reports: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Derive recent success/failure streaks from newest-first reports."""
+    health: dict[str, dict[str, Any]] = {}
+    streak_stopped: set[str] = set()
+    for report in reports:
+        report_date = str(report.get("date", ""))
+        statuses = report.get("sources_status", [])
+        if not isinstance(statuses, list):
+            continue
+        for status in statuses:
+            if not isinstance(status, Mapping):
+                continue
+            feed_id = status.get("feed_id")
+            if not isinstance(feed_id, str) or not feed_id:
+                continue
+            entry = health.setdefault(feed_id, {
+                "consecutive_failures": 0, "last_error": "", "last_error_date": "", "last_ok_date": "",
+            })
+            ok = status.get("ok") is True
+            if ok:
+                if not entry["last_ok_date"]:
+                    entry["last_ok_date"] = report_date
+                streak_stopped.add(feed_id)
+            else:
+                if not entry["last_error_date"]:
+                    entry["last_error_date"] = report_date
+                    entry["last_error"] = str(status.get("error", ""))
+                if feed_id not in streak_stopped:
+                    entry["consecutive_failures"] += 1
+    return health

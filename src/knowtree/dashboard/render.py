@@ -15,11 +15,33 @@ from knowtree.core.storage import KnowTreeStore, atomic_write_text
 from knowtree.dashboard.data import build_dashboard_data
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+DASHBOARD_JS_MODULES = (
+    "00_core.js",
+    "10_overview_tree.js",
+    "20_leaf_drawer.js",
+    "30_timeline_review.js",
+    "40_briefing.js",
+    "50_feed_manager.js",
+    "90_bootstrap.js",
+)
+
+
+def load_dashboard_js_module(name: str) -> str:
+    if name not in DASHBOARD_JS_MODULES:
+        raise ValueError(f"unknown dashboard JavaScript module: {name}")
+    return (ASSETS_DIR / "js" / name).read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=1)
+def assemble_dashboard_js() -> str:
+    body = "\n".join(load_dashboard_js_module(name) for name in DASHBOARD_JS_MODULES)
+    return '(function () {\n  "use strict";\n' + body + "\n})();"
 
 @lru_cache(maxsize=1)
 def load_dashboard_assets() -> tuple[str, str, str]:
     """Load packaged dashboard HTML shell, CSS, and JavaScript sources."""
-    return tuple((ASSETS_DIR / name).read_text(encoding="utf-8") for name in ("dashboard.html", "dashboard.css", "dashboard.js"))
+    html, css = ((ASSETS_DIR / name).read_text(encoding="utf-8") for name in ("dashboard.html", "dashboard.css"))
+    return html, css, assemble_dashboard_js()
 
 
 def _safe_json_for_script(payload: Any) -> str:

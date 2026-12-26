@@ -166,6 +166,8 @@ def test_failure_is_explicit_empty_fastpath_and_default_model(store, raw, monkey
         c.curate_briefing(store, raw, runner_fn=fail)
     assert len(calls) == 2 and calls[0]["model"] == "env-model"
     assert calls[0]["backend"] == "codex" and calls[0]["reasoning_effort"] == "high"
+    assert calls[0]["isolate_cwd"] is True
+    assert calls[0]["output_schema"] == c.BRIEFING_CURATION_OUTPUT_SCHEMA
     monkeypatch.delenv("KNOWTREE_MODEL", raising=False)
     calls.clear()
     with pytest.raises(ValueError, match="已重试 1 次"):
@@ -180,6 +182,41 @@ def test_failure_is_explicit_empty_fastpath_and_default_model(store, raw, monkey
             c.curate_briefing(store, raw, max_items=limit, runner_fn=fail)
     with pytest.raises(ValueError, match="timeout"):
         c.curate_briefing(store, raw, agent_timeout="wrong", runner_fn=fail)
+
+
+def test_strict_output_schema_and_pipeline_debug_snapshots_are_opt_in(store, raw, monkeypatch):
+    schema = c.BRIEFING_CURATION_OUTPUT_SCHEMA
+    def check_schema(value):
+        if value.get("type") == "object":
+            assert value["additionalProperties"] is False
+            assert set(value["required"]) == set(value["properties"])
+            for child in value["properties"].values():
+                check_schema(child)
+        elif value.get("type") == "array":
+            check_schema(value["items"])
+    check_schema(schema)
+
+    def run(*args, **kwargs):
+        return 0, json.dumps(payload(), ensure_ascii=False), ""
+    monkeypatch.setattr(agent, "run_agent_prompt", run)
+    c.run_briefing_pipeline(store, raw_report=raw, dry_run=True)
+    assert not store.briefings_dir.exists()
+    c.run_briefing_pipeline(store, raw_report=raw, dry_run=False)
+    debug = store.briefings_dir / ".debug"
+    assert (debug / "last_raw.json").is_file()
+    record = json.loads((debug / "last_curation.json").read_text(encoding="utf-8"))
+    assert record["ok"] is True and record["attempt"] == 1 and record["selected_count"] == 1
+    assert len(record["raw_output"].encode("utf-8")) <= 200_000
+
+
+def test_debug_snapshot_write_failure_does_not_mask_curation(store, raw):
+    blocked = store.data_dir / "debug-is-a-file"
+    blocked.write_text("occupied", encoding="utf-8")
+    report = c.curate_briefing(
+        store, raw, debug_dir=blocked,
+        runner_fn=lambda *args, **kwargs: (0, json.dumps(payload(), ensure_ascii=False), ""),
+    )
+    assert report.items[0].title == "精炼标题"
 
 
 def test_shared_runner_commands_timeout_quoting_and_temp_cleanup(tmp_path, monkeypatch):
@@ -241,15 +278,26 @@ def test_shared_runner_commands_timeout_quoting_and_temp_cleanup(tmp_path, monke
     assert 'model_reasoning_effort="high"' in cmd
     assert "-s" in cmd and cmd[cmd.index("-s") + 1] == "read-only"
     assert "--ephemeral" in cmd and "--skip-git-repo-check" in cmd
+    assert cmd[cmd.index("--web-search") + 1] == "disabled"
+    assert "--no-read-memories" in cmd and "--no-subagents" in cmd
+    assert cmd[-1] == "-" and kwargs["stdin_text"] == "Curate prompt"
     assert kwargs["timeout_sec"] == 180 and kwargs["parse_stream_json"] is False
     agent.run_agent_prompt("Search prompt", model="gpt-6.1-sol", data_dir=tmp_path,
-                           backend="codex", enable_search=True, cwd=tmp_path, print_timeout="3m")
+                           backend="codex", enable_search=True, isolate_cwd=True,
+                           output_schema={"type":"object", "additionalProperties":False,
+                                          "required":["ok"], "properties":{"ok":{"type":"boolean"}}},
+                           cwd=tmp_path, print_timeout="3m")
     search_cmd = observed[-1][0]
-    assert search_cmd[:4] == ["/mock/bin/codex", "--search", "exec", "--model"]
+    search_kwargs = observed[-1][1]
+    assert search_cmd[:4] == ["/mock/bin/codex", "exec", "--model", "gpt-6.1-sol"]
+    assert search_cmd[search_cmd.index("--web-search") + 1] == "live"
+    assert "--output-schema" in search_cmd and search_kwargs["cwd"] != str(tmp_path)
+    assert str(search_kwargs["cwd"]).endswith("/work")
     agent.run_agent_prompt("No search", model="gpt-6.1-sol", data_dir=tmp_path,
                            backend="codex", enable_search=False, cwd=tmp_path, print_timeout="3m")
     no_search_cmd = observed[-1][0]
-    assert no_search_cmd[:2] == ["/mock/bin/codex", "exec"] and "--search" not in no_search_cmd
+    assert no_search_cmd[:2] == ["/mock/bin/codex", "exec"]
+    assert no_search_cmd[no_search_cmd.index("--web-search") + 1] == "disabled"
     monkeypatch.setattr(agent, "find_codex_binary", lambda: None)
     with pytest.raises(ValueError, match="codex"):
         agent.run_agent_prompt("p", model="gpt-6.1-sol", data_dir=tmp_path, backend="codex")

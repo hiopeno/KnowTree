@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 import json
 import os
 from pathlib import Path
 import sys
-from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
 from knowtree import REPO_ROOT, agent_runner as agent
@@ -15,7 +16,7 @@ from knowtree.briefing.feeds import (
     fetch_briefings, save_curated_briefing, save_raw_briefing,
 )
 from knowtree.core.queries import build_summary_payload
-from knowtree.core.storage import KnowTreeStore
+from knowtree.core.storage import KnowTreeStore, atomic_write_json
 
 PERSPECTIVES = ("【设计取舍】", "【踩坑与边界】")
 _PLACEHOLDER_TOKENS = frozenset({
@@ -26,6 +27,24 @@ _PLACEHOLDER_PREFIXES = ("占位", "placeholder", "todo", "tbd")
 _STRIP_PUNCT_CHARS = " \t\r\n。！!.…—-:：()（）[]【】"
 DEFAULT_CURATION_MODEL = agent.DEFAULT_CODEX_MODEL
 DEFAULT_REASONING_EFFORT = agent.DEFAULT_CODEX_REASONING_EFFORT
+BRIEFING_CURATION_OUTPUT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["overview", "items"],
+    "properties": {
+        "overview": {"type": "string"},
+        "items": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["id", "title", "summary", "takeaway", "tags", "related_modules"],
+            "properties": {
+                "id": {"type": "string"}, "title": {"type": "string"},
+                "summary": {"type": "string"}, "takeaway": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "related_modules": {"type": "array", "items": {"type": "string"}},
+            },
+        }},
+    },
+}
 
 
 @dataclass
@@ -161,7 +180,8 @@ def curate_briefing(store: KnowTreeStore, raw_report: BriefingReport, *,
                      agent_timeout: str = agent.DEFAULT_PRINT_TIMEOUT,
                      cwd: Path = REPO_ROOT,
                      output_fn: Callable[[str], None] | None = None,
-                     runner_fn: Callable[..., tuple[int, str, str]] | None = None) -> BriefingReport:
+                     runner_fn: Callable[..., tuple[int, str, str]] | None = None,
+                     debug_dir: Path | None = None) -> BriefingReport:
     """Curate in memory, retry once on agent/validation failure, and never persist."""
     _integer(max_items, "max_items", minimum=1)
     agent._parse_timeout_seconds(agent_timeout)
@@ -170,12 +190,18 @@ def curate_briefing(store: KnowTreeStore, raw_report: BriefingReport, *,
                               overview="本期未抓取到新的未读前沿条目。",
                               sources_status=list(raw_report.sources_status))
     catalog = _module_catalog(store)
+    if debug_dir is not None:
+        try:
+            atomic_write_json(Path(debug_dir) / "last_raw.json", raw_report.to_dict())
+        except Exception:
+            pass
     prompt = _build_prompt(raw_report, catalog, max_items=max_items)
     run = runner_fn or agent.run_agent_prompt
     progress = output_fn or (lambda line: print(line, file=sys.stderr))
     resolved_model = model or os.environ.get(agent.ENV_KNOWTREE_MODEL, "").strip() or DEFAULT_CURATION_MODEL
     error = ""
     for attempt in range(2):
+        raw_output = ""
         try:
             retry_prompt = prompt if not attempt else prompt + "\n上次输出无效，请修正后重新输出完整 JSON：\n" + error
             rc, stdout, stderr = run(
@@ -183,18 +209,43 @@ def curate_briefing(store: KnowTreeStore, raw_report: BriefingReport, *,
                 backend="codex", reasoning_effort=reasoning_effort,
                 print_timeout=agent_timeout, data_dir=store.data_dir, cwd=cwd,
                 task_name="前沿简报", heartbeat_label="正在精炼前沿简报…", output_fn=progress,
+                isolate_cwd=True, output_schema=BRIEFING_CURATION_OUTPUT_SCHEMA,
             )
+            raw_output = stdout
             if rc:
                 raise ValueError(f"Agent 退出码 {rc}：{stderr or stdout}")
             payload = agent.extract_json_object_from_text(stdout, required_key="items")
             if payload is None:
                 raise ValueError("Agent 未返回包含 items 数组的 JSON 对象")
-            return validate_and_merge_curated_report(
+            curated = validate_and_merge_curated_report(
                 raw_report, payload, allowed_modules=[m["path"] for m in catalog], max_items=max_items,
             )
+            if debug_dir is not None:
+                _write_curation_debug(debug_dir, model=resolved_model, attempt=attempt + 1,
+                                      ok=True, error="", selected_count=len(curated.items),
+                                      raw_output=raw_output)
+            return curated
         except (ValueError, TypeError, KeyError, OSError, TimeoutError) as exc:
             error = str(exc)
+            if debug_dir is not None:
+                _write_curation_debug(debug_dir, model=resolved_model, attempt=attempt + 1,
+                                      ok=False, error=error, selected_count=0,
+                                      raw_output=raw_output)
     raise ValueError(f"前沿简报精炼失败（已重试 1 次）：{error}")
+
+
+def _write_curation_debug(debug_dir: Path, *, model: str, attempt: int, ok: bool,
+                          error: str, selected_count: int, raw_output: str) -> None:
+    try:
+        encoded = raw_output.encode("utf-8")[:200_000]
+        truncated = encoded.decode("utf-8", errors="ignore")
+        atomic_write_json(Path(debug_dir) / "last_curation.json", {
+            "at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S%z"),
+            "model": model, "attempt": attempt, "ok": ok, "error": error,
+            "selected_count": selected_count, "raw_output": truncated,
+        })
+    except Exception:
+        pass
 
 
 def run_briefing_pipeline(
@@ -244,6 +295,7 @@ def run_briefing_pipeline(
     report = (curate_fn or curate_briefing)(
         store, raw_report, max_items=max_items, model=model, agent_cmd=agent_cmd,
         agent_timeout=agent_timeout, output_fn=output_fn,
+        **({"debug_dir": store.briefings_dir / ".debug"} if not dry_run and curate_fn is None else {}),
     )
 
     retained_existing = False

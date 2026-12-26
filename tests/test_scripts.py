@@ -841,6 +841,17 @@ def test_stream_json_suppresses_noisy_step_updates_and_duplicate_summaries(tmp_p
     assert sum("Agent 已完成一轮输出" in line for line in progress) == 1
 
 
+def test_shared_runner_streams_large_prompt_through_stdin_without_deadlock(tmp_path: Path) -> None:
+    prompt = "λ" * 1_000_000
+    rc, stdout, stderr = curriculum_agent._run_subprocess_streaming(
+        [sys.executable, "-c", "import sys; print(len(sys.stdin.buffer.read()))"],
+        cwd=tmp_path, timeout_sec=10, parse_stream_json=False, output_fn=lambda _line: None,
+        stdin_text=prompt,
+    )
+    assert rc == 0 and stderr == ""
+    assert stdout.strip() == str(len(prompt.encode("utf-8")))
+
+
 def _load_remove_skills_script() -> ModuleType:
     import sys
 
@@ -1468,12 +1479,22 @@ def test_clean_local_data_briefings_mode_and_dashboard_stop_injection(tmp_path: 
     seen = store.briefings_dir / "seen.json"
     seen.write_text("{}", encoding="utf-8")
     feed_config = store.briefings_dir / "feeds.json"
+    debug_dir = store.briefings_dir / ".debug"
+    debug_dir.mkdir()
+    (debug_dir / "last_curation.json").write_text("{}", encoding="utf-8")
     tree_path = store.course_path("keep_tree")
     out: list[str] = []
 
     assert mod.main(["--data-dir", str(home), "--mode", "briefings", "--dry-run"],
                     workspace_root=workspace, output_fn=out.append) == 0
     assert snapshot.exists() and seen.exists() and feed_config.exists() and tree_path.exists()
+    assert debug_dir.exists()
+    assert mod.main(["--data-dir", str(home), "--mode", "briefings", "--yes"],
+                    workspace_root=workspace, output_fn=out.append) == 0
+    assert not snapshot.exists() and not seen.exists() and not debug_dir.exists()
+    assert feed_config.exists() and tree_path.exists()
+    snapshot.write_text("{}", encoding="utf-8")
+    seen.write_text("{}", encoding="utf-8")
     assert mod.main(["--data-dir", str(home), "--mode", "briefings", "--keep-config"],
                     workspace_root=workspace, output_fn=out.append) == 1
     answers = iter(["2", "y"])

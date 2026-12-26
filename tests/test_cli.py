@@ -37,7 +37,7 @@ def test_cli_exposes_learning_commands_and_briefing_inbox() -> None:
 
 def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     store = make_store(tmp_path / "data")
-    code, output, error = run(["summary", "--data-dir", str(store.data_dir), "--json"])
+    code, output, error = run(["summary", "--data-dir", str(store.data_dir), "--date", "2026-12-13", "--json"])
     assert code == 0, error
     summary = json.loads(output)
     assert summary["courses"][0]["modules"][0]["name"] == "运行时"
@@ -170,7 +170,7 @@ def test_import_builtin_review_history_and_export_viz(tmp_path: Path, monkeypatc
     assert code == 0, error
     assert json.loads(output)["module_count"] > 0
 
-    code, output, error = run(["review", "--data-dir", str(data), "--json"])
+    code, output, error = run(["review", "--data-dir", str(data), "--date", "2026-12-14", "--json"])
     assert code == 0 and "items" in json.loads(output), error
     code, output, error = run([
         "update", "--data-dir", str(data), "--path",

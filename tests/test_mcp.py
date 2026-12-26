@@ -97,11 +97,11 @@ def test_mcp_history_limit_and_search_review_tools(tmp_path: Path) -> None:
     store = _store(tmp_path / "data")
     store.update_node("课程甲/运行时/REPL", "applied", today="2026-12-12")
     store.update_node("课程甲/运行时/REPL", "unfamiliar", today="2026-12-13")
-    history = call_tool(store, "knowtree_history", {"days": 10, "limit": 1})
+    history = call_tool(store, "knowtree_history", {"days": 10, "limit": 1, "date": "2026-12-13"})
     assert history["summary"]["event_count"] == 1
     assert history["timeline"]
     assert call_tool(store, "knowtree_search", {"keywords": ["REPL"]})["count"] >= 1
-    assert "items" in call_tool(store, "knowtree_review", {})
+    assert "items" in call_tool(store, "knowtree_review", {"date": "2026-12-14"})
     invalid_limit = _tool_result(store, {"name": "knowtree_history", "arguments": {"limit": 0}})
     assert invalid_limit["isError"]
 

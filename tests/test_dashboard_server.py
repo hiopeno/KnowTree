@@ -94,6 +94,7 @@ def test_feed_api_preview_add_patch_delete_and_json_invariants(http_service):
     service, _, probed = http_service
     status, feeds = request(service, "/api/feeds")
     assert status == 200 and len(feeds["feeds"]) == 10
+    assert feeds["health"] == {}
     assert all(type(value) is not float for value in feeds.values())
     status, preview = request(service, "/api/feeds/preview", method="POST",
                               payload={"channel":"blog", "spec":{"url_or_route":"/cursor/blog", "name":"Cursor"}})

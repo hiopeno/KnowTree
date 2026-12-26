@@ -34,7 +34,10 @@ from knowtree.core.templates import (
     build_custom_course,
     find_template,
 )
-from knowtree.dashboard.render import export_dashboard, load_dashboard_assets
+from knowtree.dashboard.render import (
+    DASHBOARD_JS_MODULES, assemble_dashboard_js, export_dashboard,
+    load_dashboard_assets, load_dashboard_js_module,
+)
 
 DASHBOARD_HTML, DASHBOARD_CSS, DASHBOARD_JS = load_dashboard_assets()
 
@@ -126,18 +129,21 @@ def _extract_and_validate_html(html: str) -> tuple[dict[str, Any], list[str]]:
     return embedded, parser.inline_js_blocks
 
 
-def _js_section(source: str, start: str, end: str) -> str:
-    start_at = source.index(start)
-    end_at = source.index(end, start_at)
-    return source[start_at:end_at]
-
-
 # ---------------------------------------------------------------------------
 # 1. Empty Store Dashboard Export
 # ---------------------------------------------------------------------------
 
 
 class TestEmptyDashboard:
+    def test_dashboard_js_modules_replace_old_bundle_and_assemble_as_one_scope(self) -> None:
+        assets = Path(__file__).resolve().parent.parent / "src" / "knowtree" / "dashboard" / "assets"
+        assert not (assets / "dashboard.js").exists()
+        assert tuple(sorted(path.name for path in (assets / "js").glob("*.js"))) == tuple(sorted(DASHBOARD_JS_MODULES))
+        assembled = assemble_dashboard_js()
+        assert assembled.startswith('(function () {\n  "use strict";')
+        assert assembled.endswith("})();")
+        assert all("(function ()" not in load_dashboard_js_module(name) for name in DASHBOARD_JS_MODULES)
+
     def test_empty_store_exports_clean_offline_html(self, tmp_path: Path) -> None:
         data_dir = tmp_path / "empty_kt"
         out_html = tmp_path / "empty_dashboard.html"
@@ -181,15 +187,11 @@ class TestEmptyDashboard:
         )
         html_path, _ = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-14")
         html = html_path.read_text(encoding="utf-8")
-        embedded, inline_blocks = _extract_and_validate_html(html)
-        inline_js = inline_blocks[0]
-        start = inline_js.index("  function renderTree() {")
-        end = inline_js.index("  function renderTierChips()", start)
-        render_tree = inline_js[start:end]
+        embedded, _ = _extract_and_validate_html(html)
+        render_tree = load_dashboard_js_module("10_overview_tree.js")
         script = tmp_path / "render_empty_course.js"
         script.write_text(
             "const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
-            const treeState = {query:"",tier:"ALL",onlyMeasured:false,forceExpand:null};
             const root = {innerHTML:""};
             const document = {getElementById: id => id === "tree-root" ? root : {innerHTML:""}};
             const highlightText = value => String(value);
@@ -205,7 +207,6 @@ class TestEmptyDashboard:
 
         script.write_text(
             "const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
-            const treeState = {query:"",tier:"ALL",onlyMeasured:false,forceExpand:null};
             const root = {innerHTML:""};
             const document = {getElementById: id => id === "tree-root" ? root : {innerHTML:""}};
             const highlightText = value => String(value);
@@ -278,7 +279,7 @@ class TestEmptyDashboard:
         )
         html_text = html_path.read_text(encoding="utf-8")
         assert "context-tag" not in html_text
-        embedded, inline_blocks = _extract_and_validate_html(html_text)
+        embedded, _ = _extract_and_validate_html(html_text)
         leaf_data = embedded["tree"][0]["courses"][0]["modules"][0]["children"][0]
         serialized_sources = leaf_data["contexts"][0]["sources"]
         file_source = next(source for source in serialized_sources if source["kind"] == "file")
@@ -291,41 +292,18 @@ class TestEmptyDashboard:
         leaf_data["contexts"][0]["sources"].append(
             dict(url_source, href="javascript:alert(1)", label="<script>label</script>")
         )
-        inline = inline_blocks[0]
-        ui_functions = "\n".join((
-            _js_section(inline, "  function esc(val)", "  function highlightText("),
-            _js_section(inline, "  function safeSourceHref(", "  function formatDateTimeMinute("),
-            _js_section(inline, "  function highlightText(", "  // ---- View 1:"),
-            _js_section(inline, "  const treeState = {", "  function renderTierChips()"),
-            _js_section(inline, "  function openLeafDrawer(path)", "  function closeLeafDrawer()"),
-            _js_section(inline, "  function renderTrendChart()", "  function renderTimeline()"),
-            "  let timelineFilter = \"ALL\";\n" + _js_section(
-                inline, "  function renderTimeline()", "  // ---- View 4:"
-            ),
-            "  let reviewFilter = \"ALL\";\n" + _js_section(
-                inline, "  function renderReviewQueue()", "  // ---- Event Wiring"
-            ),
+        ui_functions = "\n".join(load_dashboard_js_module(name) for name in (
+            "00_core.js", "10_overview_tree.js", "20_leaf_drawer.js", "30_timeline_review.js",
         ))
         script_path = tmp_path / "learning_ui.js"
         script_path.write_text(
-            "const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
-            const TIER_META = [
-              {key:"NONE",label:"没有印象",range:"0"}, {key:"VAGUE",label:"略有印象",range:"1~29"},
-              {key:"MODERATE",label:"较为了解",range:"30~59"}, {key:"FAMILIAR",label:"熟悉",range:"60~89"},
-              {key:"PROFICIENT",label:"掌握",range:"90~99"}, {key:"MASTERED",label:"精通",range:"100"}
-            ];
-            const TIER_COLOR = {};
-            const elements = {};
+            "const elements = {};\n" + """
             const document = {getElementById: id => elements[id] || (elements[id] = {
               innerHTML:"", textContent:"", attrs:{},
               classList:{add(){},remove(){}}, setAttribute(k,v){this.attrs[k]=v}
             })};
-            const leafIndex = new Map();
-            function indexNodes(nodes) { for (const n of nodes || []) { if (n.node_kind === "leaf") leafIndex.set(n.path,n); else indexNodes(n.children); } }
-            for (const d of DATA.tree || []) for (const c of d.courses || []) for (const m of c.modules || []) indexNodes(m.children);
-            function tierPill(score,tier,label) { return "<span>"+score+" "+label+"</span>"; }
-            function scoreBar() { return ""; }
-            """ + ui_functions + f"""
+            const window = {__KNOWTREE_SERVER__:null};
+            """ + "elements['knowtree-data'] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + ui_functions + f"""
             renderTree();
             if (safeSourceHref("") !== false) throw new Error("empty source href must be rejected");
             const initialTree = elements["tree-root"].innerHTML;
@@ -811,34 +789,29 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
         }))
     out, data = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-17")
     html = out.read_text(encoding="utf-8")
-    embedded, blocks = _extract_and_validate_html(html)
+    embedded, _ = _extract_and_validate_html(html)
     search_at = html.index('id="briefing-search"')
     search_wrap = html[html.rfind('<div class="search-wrap">', 0, search_at):html.index("</div>", search_at)]
     assert '<svg class="search-icon"' in search_wrap
     assert embedded == data and len(embedded["briefings"]) == 30
     assert embedded["briefings"][0]["items"][1]["url"] == ""
     embedded["briefings"][0]["items"][1]["url"] = "file:///tmp/unsafe"
-    js = blocks[0]
-    functions = (
-        _js_section(js, "  function esc(val)", "  // ---- View 1:") +
-        _js_section(js, "  // ---- View 5: Frontier Briefings ----", "  // Initial render")
-    )
+    functions = "\n".join(load_dashboard_js_module(name) for name in ("00_core.js", "40_briefing.js"))
     script = tmp_path / "briefing_ui.js"
-    script.write_text("const DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
-      const elements = {};
+    script.write_text("const elements = {};\n" + """
       const document = { getElementById(id) { return elements[id] || (elements[id] = {
         innerHTML:"", textContent:"", hidden:false, handlers:{}, addEventListener(name,fn){this.handlers[name]=fn}
       }); }};
       let copied = "";
+      const window = {__KNOWTREE_SERVER__:null};
       const navigator = {clipboard:{async writeText(value){copied=value}}};
       const setTimeout = () => {};
-      const TIER_COLOR = {};
       function click(id,dataset) {
         return document.getElementById(id).handlers.click({target:{closest(){return {dataset,textContent:""}}}});
       }
       const el = id => document.getElementById(id);
       function assert(ok, message) { if (!ok) throw Error(message); }
-    """ + functions + """
+    """ + "elements[\"knowtree-data\"] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + functions + """
       const before = JSON.stringify(DATA);
       renderBriefings();
       const root = el("briefing-root");
@@ -875,6 +848,12 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       const allGood = renderBriefingHealth(DATA.briefings[0].sources_status.map(s => Object.assign({},s,{ok:true})));
       assert(allGood.includes("信源状态：10/10 正常（新增 10 / 抓取 20）") && !allGood.includes("briefing-failures"), "all healthy summary");
       assert(renderBriefingHealth([]) === "", "empty health should be hidden");
+      const previousReports = DATA.briefings;
+      const repeatedFailure = {feed_id:"streak-feed",feed_name:"Repeated failure",channel:"blog",ok:false,error:"slow origin",fetched_count:0,new_count:0};
+      DATA.briefings = [{sources_status:[repeatedFailure]},{sources_status:[repeatedFailure]},{sources_status:[repeatedFailure]}];
+      const streakHealth = renderBriefingHealth([repeatedFailure]);
+      assert(streakHealth.includes("含 1 路连续异常源，可在「管理订阅源」中暂停"), "three-issue failure hint missing");
+      DATA.briefings = previousReports;
       assert(el("briefing-channel-chips").innerHTML.includes('data-briefing-channel="github">GitHub (3)</button>'), "GitHub count missing");
       assert(el("briefing-channel-chips").innerHTML.includes('>全部 (5)</button>'), "all-channel count missing");
       const perspectiveChips = el("briefing-perspective-chips");
@@ -1013,16 +992,14 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
     server_html = render_dashboard_html(data, server_config={"token":"js-test-token", "apiBase":""})
     assert 'window.__KNOWTREE_SERVER__ = {"token":"js-test-token","apiBase":""};' in server_html
     assert "js-test-token" not in json.dumps(data)
-    embedded, blocks = _extract_and_validate_html(server_html)
-    inline = blocks[0]
-    functions = (
-        _js_section(inline, "  function esc(val)", "  // ---- View 1:") +
-        _js_section(inline, "  // ---- View 5: Frontier Briefings ----", "  // Initial render")
-    )
+    embedded, _ = _extract_and_validate_html(server_html)
+    functions = "\n".join(load_dashboard_js_module(name) for name in (
+        "00_core.js", "10_overview_tree.js", "20_leaf_drawer.js", "30_timeline_review.js",
+        "40_briefing.js", "50_feed_manager.js", "90_bootstrap.js",
+    ))
     script = tmp_path / "server_ui.js"
-    script.write_text("let DATA = " + json.dumps(embedded, ensure_ascii=False) + ";\n" + """
+    script.write_text("const elements = {};\n" + """
       const calls = [];
-      const elements = {};
       const listeners = {};
       let activeProbeId = "github-openai-codex-releases";
       const probeOutput = {dataset:{get feedProbe(){return activeProbeId;}},textContent:"",innerHTML:"",className:""};
@@ -1065,7 +1042,7 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
       let refreshPoll = 0;
       async function fetch(url, options) {
         calls.push({url,options});
-        if (url === "/api/feeds" && (!options || options.method === "GET")) return {ok:true,json:async()=>({feeds:[feed,Object.assign({},feed,{id:"github-disabled",name:"Disabled source",enabled:false,url:"http://localhost:1200/github/issue/other/repo/open"})],tokens:{has_github_token:false,has_twitter_token:true}})};
+        if (url === "/api/feeds" && (!options || options.method === "GET")) return {ok:true,json:async()=>({feeds:[feed,Object.assign({},feed,{id:"github-disabled",name:"Disabled source",enabled:false,url:"http://localhost:1200/github/issue/other/repo/open"})],tokens:{has_github_token:false,has_twitter_token:true},health:{"github-openai-codex-releases":{consecutive_failures:3,last_error:"<script>down</script>"}}})};
         if (url === "/api/feeds/preview") {
           const failed = options.body.includes("github-disabled");
           const probe = failed
@@ -1093,9 +1070,8 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
       }
       const setTimeout = (callback) => { callback(); return 0; };
       function assert(ok, message) { if (!ok) throw Error(message); }
-    """ + functions + """
+    """ + "elements[\"knowtree-data\"] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + functions + """
       (async function(){
-        setupFeedManager();
         assert(!elements["briefing-server-actions"].hidden, "server actions should be visible in service mode");
         await loadFeedManager();
         const tabs = elements["feed-manager-channel-tabs"].innerHTML;
@@ -1104,6 +1080,13 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         assert(elements["feed-manager-open"].textContent === "管理订阅源 (2)", "subscription count missing");
         assert(elements["feed-manager-summary"].textContent === "已启用 1 / 共 2 路订阅", "drawer subscription summary missing");
         assert(elements["feed-manager-list"].innerHTML.includes("feed-row is-disabled"), "disabled feed style missing");
+        assert(tabs.includes("feed-health-dot"), "channel failure indicator missing");
+        assert(elements["feed-manager-list"].innerHTML.includes("连续失败 3 次") &&
+          elements["feed-manager-list"].innerHTML.includes("&lt;script&gt;down&lt;/script&gt;"), "feed failure badge or escaped error title missing");
+        assert(elements["feed-manager-list"].innerHTML.includes('data-feed-pause="github-openai-codex-releases"'), "pause action missing");
+        await elements["feed-manager-list"].handlers.click({target:{closest(selector){return selector === "[data-feed-pause]" ? {dataset:{feedPause:feed.id}} : null;}}});
+        assert(calls.some(call => call.url === "/api/feeds/" + feed.id && call.options.method === "PATCH" &&
+          JSON.parse(call.options.body).enabled === false), "pause did not disable feed through PATCH");
         elements["feed-manager-search"].value = "no matching source";
         elements["feed-manager-search"].handlers.input({target:elements["feed-manager-search"]});
         assert(elements["feed-manager-list"].innerHTML.includes("没有匹配的订阅源"), "feed quick search did not filter list");

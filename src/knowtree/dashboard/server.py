@@ -26,7 +26,7 @@ from knowtree.briefing.sources import (
     has_twitter_auth_token, probe_feed, validate_probe_url,
 )
 from knowtree.briefing.feeds import (
-    init_feeds, load_feeds, save_feeds_config,
+    compute_feed_health, init_feeds, load_feeds, load_recent_briefings, save_feeds_config,
 )
 from knowtree.core.storage import KnowTreeStore, atomic_write_json, resolve_data_dir
 from knowtree.core.utils import make_unique_id
@@ -180,6 +180,7 @@ class DashboardService:
             feeds = init_feeds(self.store.briefings_dir)
             return {"ok": True, "feeds": [feed.to_dict() for feed in feeds],
                     "rsshub_base_url": self.rsshub_base_url,
+                    "health": compute_feed_health(load_recent_briefings(self.store.briefings_dir, limit=14)),
                     "tokens": {"has_github_token": has_github_access_token(self.rsshub_dir),
                                "has_twitter_token": has_twitter_auth_token(self.rsshub_dir)}}
 

@@ -10,6 +10,7 @@ import selectors
 import shlex
 import shutil
 import subprocess
+import threading
 import time
 from tempfile import TemporaryDirectory
 from typing import Any, Callable, Mapping, Sequence
@@ -138,10 +139,12 @@ def _run_subprocess_streaming(cmd: Sequence[str], *, cwd: Path, timeout_sec: flo
                               course_name: str = "", task_name: str = "",
                               heartbeat_label: str = "正在整理课程大纲…", parse_stream_json: bool,
                               output_fn: Callable[[str], None],
-                              heartbeat_interval_sec: float = 15.0) -> tuple[int, str, str]:
+                              heartbeat_interval_sec: float = 15.0,
+                              stdin_text: str | None = None) -> tuple[int, str, str]:
     task_name = task_name or course_name
     proc = subprocess.Popen(list(cmd), cwd=str(cwd), stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, bufsize=0)
+                            stderr=subprocess.STDOUT,
+                            stdin=subprocess.PIPE if stdin_text is not None else None, bufsize=0)
     assert proc.stdout is not None
     selector = selectors.DefaultSelector()
     selector.register(proc.stdout, selectors.EVENT_READ)
@@ -151,6 +154,24 @@ def _run_subprocess_streaming(cmd: Sequence[str], *, cwd: Path, timeout_sec: flo
     response: str | None = None
     last_summary: str | None = None
     buffer = bytearray()
+    stdin_thread: threading.Thread | None = None
+    if stdin_text is not None:
+        assert proc.stdin is not None
+
+        def write_stdin() -> None:
+            try:
+                proc.stdin.write(stdin_text.encode("utf-8"))
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
+            finally:
+                try:
+                    proc.stdin.close()
+                except (OSError, ValueError):
+                    pass
+
+        stdin_thread = threading.Thread(target=write_stdin, name="knowtree-agent-stdin", daemon=True)
+        stdin_thread.start()
     try:
         while proc.poll() is None or selector.get_map():
             elapsed = time.monotonic() - start
@@ -211,6 +232,14 @@ def _run_subprocess_streaming(cmd: Sequence[str], *, cwd: Path, timeout_sec: flo
         raise
     finally:
         selector.close()
+        if stdin_thread is not None:
+            stdin_thread.join(timeout=0.5)
+            if stdin_thread.is_alive() and proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except (OSError, ValueError):
+                    pass
+                stdin_thread.join(timeout=0.5)
 
 
 def run_agent_prompt(prompt: str, *, model: str, data_dir: Path,
@@ -218,6 +247,8 @@ def run_agent_prompt(prompt: str, *, model: str, data_dir: Path,
                      codex_bin: str | None = None, backend: str = "agy",
                      reasoning_effort: str | None = None,
                      enable_search: bool = False,
+                     isolate_cwd: bool = False,
+                     output_schema: Mapping[str, Any] | None = None,
                      print_timeout: str = DEFAULT_PRINT_TIMEOUT,
                      cwd: Path = REPO_ROOT, task_name: str = "前沿简报",
                      heartbeat_label: str = "正在精炼前沿简报…",
@@ -232,22 +263,32 @@ def run_agent_prompt(prompt: str, *, model: str, data_dir: Path,
             raise ValueError("找不到 codex；请安装 Codex、指定 --agent-cmd 或使用 --prompt-only")
         effort = reasoning_effort or DEFAULT_CODEX_REASONING_EFFORT
         with TemporaryDirectory(prefix="knowtree-codex-") as temp_dir:
+            work_dir = Path(temp_dir) / "work" if isolate_cwd else cwd
+            if isolate_cwd:
+                work_dir.mkdir()
             output_file = Path(temp_dir) / "last_message.txt"
             cmd = [
-                binary, *(["--search"] if enable_search else []), "exec",
+                binary, "exec",
                 "--model", model,
                 "-c", f"model_reasoning_effort={json.dumps(effort)}",
                 "-c", 'approval_policy="never"',
                 "-s", "read-only",
                 "--ephemeral",
                 "--skip-git-repo-check",
-                "-C", str(cwd),
+                "--web-search", "live" if enable_search else "disabled",
+                "--no-read-memories", "--no-subagents",
+                "-C", str(work_dir),
                 "-o", str(output_file),
-                prompt,
             ]
+            if output_schema is not None:
+                schema_file = Path(temp_dir) / "output_schema.json"
+                schema_file.write_text(json.dumps(output_schema, ensure_ascii=False), encoding="utf-8")
+                cmd.extend(["--output-schema", str(schema_file)])
+            cmd.append("-")
             rc, stdout, stderr = _run_subprocess_streaming(
-                cmd, cwd=cwd, timeout_sec=timeout, task_name=task_name,
+                cmd, cwd=work_dir, timeout_sec=timeout, task_name=task_name,
                 heartbeat_label=heartbeat_label, parse_stream_json=False, output_fn=output_fn,
+                stdin_text=prompt,
             )
             if rc == 0 and output_file.is_file():
                 last_message = output_file.read_text(encoding="utf-8")

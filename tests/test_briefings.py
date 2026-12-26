@@ -685,3 +685,49 @@ def test_save_curated_briefing_prefers_raw_title_in_seen(tmp_path: Path) -> None
     b.save_curated_briefing(tmp_path, curated_payload, date="2026-12-26", extra_seen_items=[raw_item])
     seen = b.load_seen(tmp_path)
     assert seen["items"]["item-1"]["title"] == "Original Raw Title"
+
+
+def test_seen_retention_prunes_only_parseable_old_dates_and_saves_automatically(tmp_path: Path) -> None:
+    seen = {"schema_version": 1, "items": {
+        "old": {"first_seen_date": "2026-09-26"},
+        "edge": {"first_seen_date": "2026-09-27"},
+        "bad": {"first_seen_date": "unknown"},
+        "missing": {},
+    }}
+    assert b.prune_seen(seen, anchor_date="2026-12-26") == 1
+    assert set(seen["items"]) == {"edge", "bad", "missing"}
+    with pytest.raises(ValueError):
+        b.prune_seen(seen, anchor_date="2026-12-26", retention_days=0)
+
+    b.save_seen(tmp_path, {"schema_version": 1, "items": {
+        "old": {"first_seen_date": "2026-09-26"},
+        "bad": {"first_seen_date": "unknown"},
+    }})
+    b.save_curated_briefing(tmp_path, {"date":"2026-12-26", "overview":"本期无入选内容。", "items":[]},
+                            date="2026-12-26")
+    assert set(b.load_seen(tmp_path)["items"]) == {"bad"}
+    raw_dir = tmp_path / "raw"
+    b.save_seen(raw_dir, {"schema_version":1, "items":{"old":{"first_seen_date":"2026-09-26"}}})
+    b.save_raw_briefing(raw_dir, b.BriefingReport("2026-12-26", "2026-12-26 10:00"))
+    assert b.load_seen(raw_dir)["items"] == {}
+
+
+def test_compute_feed_health_counts_newest_failure_streaks() -> None:
+    reports = [
+        {"date":"2026-12-26", "sources_status":[
+            {"feed_id":"broken", "ok":False, "error":"latest"},
+            {"feed_id":"healthy", "ok":True, "error":""},
+        ]},
+        {"date":"2026-12-25", "sources_status":[
+            {"feed_id":"broken", "ok":False, "error":"prior"},
+            {"feed_id":"healthy", "ok":False, "error":"recovered"},
+        ]},
+        {"date":"2026-12-24", "sources_status":[
+            {"feed_id":"broken", "ok":False, "error":"old"},
+        ]},
+    ]
+    health = b.compute_feed_health(reports)
+    assert health["broken"] == {"consecutive_failures":3, "last_error":"latest",
+                                 "last_error_date":"2026-12-26", "last_ok_date":""}
+    assert health["healthy"]["consecutive_failures"] == 0
+    assert health["healthy"]["last_ok_date"] == "2026-12-26"

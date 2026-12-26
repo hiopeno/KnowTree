@@ -89,6 +89,7 @@ def discover_briefing_feeds(query: str, channels: Sequence[str], briefings_dir: 
                                      model=model or os.environ.get(agent.ENV_KNOWTREE_MODEL, "").strip() or agent.DEFAULT_CODEX_MODEL,
                                      data_dir=data_dir, backend="codex", reasoning_effort=reasoning_effort,
                                      enable_search=True, print_timeout=agent_timeout,
+                                     isolate_cwd=True,
                                      task_name="订阅源发现", heartbeat_label="Codex 正在联网检索候选源…",
                                      output_fn=progress_fn or (lambda _line: None))
             if rc:
