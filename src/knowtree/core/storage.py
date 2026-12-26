@@ -837,7 +837,8 @@ class KnowTreeStore:
                             evidence_count=found_child.evidence_count,
                             misconceptions=list(found_child.misconceptions),
                             insights=list(found_child.insights),
-                            learned_entries=list(found_child.learned_entries),
+                            learned_points=list(found_child.learned_points),
+                            contexts=list(found_child.contexts),
                         )
                     )
                 promoted = GroupNode(

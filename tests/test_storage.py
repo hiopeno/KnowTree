@@ -715,8 +715,8 @@ class TestDynamicPathGrowthAndMatching:
         assert isinstance(preserved_leaf, LeafNode)
         assert preserved_leaf.mastery == 40
         assert [e.content for e in preserved_leaf.misconceptions] == ["误以为自旋锁会让出 CPU"]
-        assert preserved_leaf.learned_entries[0].content == "自旋等待不会主动让出 CPU"
-        assert preserved_leaf.learned_entries[0].context == "操作系统课"
+        assert preserved_leaf.learned_points[0].content == "自旋等待不会主动让出 CPU"
+        assert preserved_leaf.contexts[0].context == "操作系统课"
         assert lock_target.node.computed_mastery == 55
 
     def test_unmeasured_preset_l4_promotes_cleanly_without_ghost_basic_concept(
@@ -1107,7 +1107,7 @@ class TestChangelogSearchAndEdgeCases:
             if leaf.name == "lost wakeup"
         )
         assert [e.content for e in leaf.misconceptions] == ["混淆条件变量虚假唤醒"]
-        assert leaf.learned_entries[0].context == "OSTEP"
+        assert leaf.contexts[0].context == "OSTEP"
         assert store.read_changelog(course_id="cs_os")[1].learned == "虚假唤醒需要在循环中重新检查谓词"
         assert search_nodes(store.list_courses(), "OSTEP")[0].matched_in == "context"
         assert search_nodes(store.list_courses(), "重新检查谓词")[0].matched_in == "learned"

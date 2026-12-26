@@ -13,12 +13,13 @@ from knowtree.core.models import (
     ChangelogEntry,
     Course,
     CourseOrigin,
+    ContextEntry,
     GroupNode,
     KnowTreeConfig,
     LeafNode,
-    LearningEntry,
     MasteryTier,
     ModuleNode,
+    NoteEntry,
     Signal,
     SourceKind,
     SourceRef,
@@ -51,19 +52,19 @@ from knowtree.core.templates import build_custom_course
 
 
 class TestSemanticsAndInitialRatings:
-    def test_learning_entry_validates_and_normalizes_fields(self) -> None:
-        entry = LearningEntry("2026-12-14 13:18", content="  新学机制  ", context="  背景 ")
+    def test_context_entry_validates_and_normalizes_fields(self) -> None:
+        entry = ContextEntry("2026-12-14 13:18", context="  背景 ")
         assert entry.to_dict() == {
-            "at": "2026-12-14 13:18", "content": "新学机制", "context": "背景", "sources": [],
+            "at": "2026-12-14 13:18", "context": "背景", "sources": [],
         }
-        normalized = LearningEntry("2026-12-14 13:18", content="  ", context=" 背景 ")
-        assert normalized.content is None and normalized.context == "背景"
         with pytest.raises(ValueError):
-            LearningEntry("2026-02-30 13:18", content="内容")
+            ContextEntry("2026-02-30 13:18", context="背景")
         with pytest.raises(ValueError):
-            LearningEntry("2026-12-14 13:18", content="  ", context=" ")
+            ContextEntry("2026-12-14 13:18", context="  ")
+        with pytest.raises(TypeError, match="ContextEntry"):
+            ContextEntry.from_dict("raw-context")
         source = SourceRef(SourceKind.FILE, "paper.pdf", "2026-12/paper.pdf", "a" * 12)
-        only_sources = LearningEntry("2026-12-14 13:18", sources=[source.to_dict(), source])
+        only_sources = ContextEntry("2026-12-14 13:18", sources=[source.to_dict(), source])
         assert only_sources.sources == (source,)
         assert only_sources.to_dict()["sources"] == [source.to_dict()]
         with pytest.raises(ValueError):
@@ -319,7 +320,8 @@ class TestThreeSignalsNewAndExisting:
         assert ebb_zero.ceiling == 10 and ebb_zero.last_applied_date == "2026-12-14"
         assert ebb_zero.evidence_count == 1
         assert ebb_zero.misconceptions == []
-        assert len(ebb_zero.learned_entries) == 1
+        assert len(ebb_zero.learned_points) == 1
+        assert len(ebb_zero.contexts) == 1
         assert is_ebbinghaus_cooldown_ready(ebb_zero, CeilingMode.EBBINGHAUS, "2026-12-14") is False
         assert is_ebbinghaus_cooldown_ready(ebb_zero, CeilingMode.EBBINGHAUS, "2026-12-15") is True
 
@@ -330,7 +332,8 @@ class TestThreeSignalsNewAndExisting:
             learned="支持原地改写与删除旧记录", context="CLM 论文：第 2 节机制细节",
         )
         assert second.before == 10 and second.after == 10 and second.delta == 0
-        assert ebb_zero.last_applied_date == "2026-12-14" and len(ebb_zero.learned_entries) == 2
+        assert ebb_zero.last_applied_date == "2026-12-14"
+        assert len(ebb_zero.learned_points) == 2 and len(ebb_zero.contexts) == 2
 
         # Next-day applied directly unlocks 10 -> 20 without an extra cooldown_anchored step
         unlocked = apply_signal(
@@ -353,7 +356,8 @@ class TestThreeSignalsNewAndExisting:
         )
         assert res_high.before == 60 and res_high.after == 60 and res_high.delta == 0
         assert ebb_high.ceiling == 60 and ebb_high.last_applied_date == "2026-12-01"
-        assert ebb_high.evidence_count == 7 and len(ebb_high.learned_entries) == 1
+        assert ebb_high.evidence_count == 7
+        assert len(ebb_high.learned_points) == 1 and len(ebb_high.contexts) == 1
 
         # 3. Untouched high-prior preset leaf (last_applied_date=None): stays unanchored
         #    at init, then anchors today on first exposed.
@@ -384,7 +388,7 @@ class TestThreeSignalsNewAndExisting:
         res_full_high = apply_signal(full_high, Signal.EXPOSED, CeilingMode.FULL, today="2026-12-14")
         assert res_full_high.before == 60 and res_full_high.after == 60 and res_full_high.delta == 0
 
-    def test_learning_entries_optional_dedup_and_record_on_skips(self) -> None:
+    def test_learned_points_and_contexts_decoupled_dedup_and_record_on_skips(self) -> None:
         node = make_leaf("learn", "知识点", 0, CeilingMode.FULL)
         first = apply_signal(
             node, Signal.APPLIED, CeilingMode.FULL, created_node=True,
@@ -392,30 +396,41 @@ class TestThreeSignalsNewAndExisting:
             learned="  新学机制  ", context="  CLM 论文 ",
         )
         assert first.learned == "新学机制" and first.context == "CLM 论文"
-        assert node.learned_entries == [LearningEntry(
-            "2026-12-14 13:18", content="新学机制", context="CLM 论文",
-        )]
+        assert node.learned_points == [NoteEntry(at="2026-12-14 13:18", content="新学机制")]
+        assert node.contexts == [ContextEntry(at="2026-12-14 13:18", context="CLM 论文")]
+        # Duplicate learned content refreshes timestamp and keeps single entry; same context stays deduplicated
         apply_signal(
             node, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14",
             now_iso="2026-12-14T13:19:00+08:00", learned="新学机制", context="CLM 论文",
         )
-        assert len(node.learned_entries) == 1
+        assert node.learned_points == [NoteEntry(at="2026-12-14 13:19", content="新学机制")]
+        assert len(node.contexts) == 1
+        # Only learned (no context/sources) writes to learned_points only, even when skipped
         skipped = apply_signal(
             node, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14",
             now_iso="2026-12-14T13:20:00+08:00", learned="新的防刷知识点",
         )
         assert skipped.skip_reason == SkipReason.DAILY_CAP_REACHED
-        assert len(node.learned_entries) == 2
+        assert len(node.learned_points) == 2 and len(node.contexts) == 1
+        # Only context (no learned) writes to contexts only
+        apply_signal(
+            node, Signal.EXPOSED, CeilingMode.FULL, today="2026-12-14",
+            now_iso="2026-12-14T13:25:00+08:00", context="另一篇参考论文",
+        )
+        assert len(node.learned_points) == 2 and len(node.contexts) == 2
+        # Untouched node has neither
         untouched = make_leaf("plain", "无学习信息", 0, CeilingMode.FULL)
         apply_signal(untouched, Signal.APPLIED, CeilingMode.FULL, today="2026-12-14")
-        assert untouched.learned_entries == []
+        assert untouched.learned_points == [] and untouched.contexts == []
 
     def test_leaf_schema_replaces_notes_with_semantic_fields(self) -> None:
         raw = make_leaf("leaf", "概念", 0, CeilingMode.FULL).to_dict()
         assert ("no" + "tes") not in raw
+        assert "learned_entries" not in raw
         assert raw["misconceptions"] == []
         assert raw["insights"] == []
-        assert raw["learned_entries"] == []
+        assert raw["learned_points"] == []
+        assert raw["contexts"] == []
 
     def test_insights_and_note_entry_validation_across_signals_and_skips(self) -> None:
         from knowtree.core.models import NoteEntry
@@ -1457,7 +1472,8 @@ class TestSchemaSerializationAndInvariants:
                                     "evidence_count": 1,
                                     "misconceptions": [{"at": "2026-12-11 20:15", "content": "曾混淆条件变量虚假唤醒与丢失唤醒"}],
                                     "insights": [{"at": "2026-12-11 20:20", "content": "条件变量本质是配合谓词循环等待"}],
-                                    "learned_entries": [],
+                                    "learned_points": [],
+                                    "contexts": [],
                                 }
                             ],
                         }

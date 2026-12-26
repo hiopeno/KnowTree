@@ -67,11 +67,12 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     got = json.loads(output)["items"][0]
     assert got["misconceptions"] == []
     assert got["insights"] == []
-    assert got["learned_entries"][0]["context"] == "KnowTree 调试"
+    assert got["learned_points"][0]["content"] == "对话历史与上下文可以分离保存"
+    assert got["contexts"][0]["context"] == "KnowTree 调试"
     code, output, error = run(["get", "--data-dir", str(store.data_dir),
                                "课程甲/运行时/REPL"])
-    assert code == 0 and "新学内容：对话历史与上下文可以分离保存" in output and "背景：KnowTree 调试" in output, error
-    assert output.index("新学内容：") < output.index("背景：")
+    assert code == 0 and "要点 [" in output and "对话历史与上下文可以分离保存" in output and "背景 [" in output and "KnowTree 调试" in output, error
+    assert output.index("要点 [") < output.index("背景 [")
 
     code, output, error = run([
         "update", "--data-dir", str(store.data_dir), "--path", "课程甲/运行时/REPL",
@@ -150,7 +151,7 @@ def test_cli_batch_sources_and_invalid_source_are_atomic(tmp_path: Path) -> None
     assert json.loads(output)["updates"][0]["sources"][0]["label"] == "batch-source.txt"
     code, got, error = run(["get", "--data-dir", str(store.data_dir), "课程甲/运行时/REPL", "--json"])
     assert code == 0, error
-    assert json.loads(got)["items"][0]["learned_entries"][0]["sources"][0]["label"] == "batch-source.txt"
+    assert json.loads(got)["items"][0]["contexts"][0]["sources"][0]["label"] == "batch-source.txt"
 
     invalid = [{"path": "课程甲/运行时/REPL", "signal": "applied",
                 "sources": [{"ref": "javascript:alert(1)"}]}]

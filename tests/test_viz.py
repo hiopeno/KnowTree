@@ -280,14 +280,15 @@ class TestEmptyDashboard:
         assert "context-tag" not in html_text
         embedded, inline_blocks = _extract_and_validate_html(html_text)
         leaf_data = embedded["tree"][0]["courses"][0]["modules"][0]["children"][0]
-        serialized_sources = leaf_data["learned_entries"][0]["sources"]
+        serialized_sources = leaf_data["contexts"][0]["sources"]
         file_source = next(source for source in serialized_sources if source["kind"] == "file")
         assert file_source["href"].startswith("data/chat_file_source/2026-12/")
         assert "%E9%99%84%E4%BB%B6%E5%9B%BE%E8%A1%A8%20%E5%9B%BE.png" in file_source["href"]
         url_source = next(source for source in serialized_sources if source["kind"] == "url")
         assert url_source["href"] == "https://example.org/CLM/paper"
-        leaf_data["learned_entries"][0]["sources"][0]["exists"] = False
-        leaf_data["learned_entries"][0]["sources"].append(
+        assert "learned_entries" not in leaf_data
+        leaf_data["contexts"][0]["sources"][0]["exists"] = False
+        leaf_data["contexts"][0]["sources"].append(
             dict(url_source, href="javascript:alert(1)", label="<script>label</script>")
         )
         inline = inline_blocks[0]
@@ -330,6 +331,9 @@ class TestEmptyDashboard:
             const initialTree = elements["tree-root"].innerHTML;
             if (!initialTree) throw new Error("initial tree render was empty");
             if (!initialTree.includes("误区 1") || !initialTree.includes("感悟 2")) throw new Error("tree count tags missing");
+            if (!initialTree.includes("要点：BM25") || initialTree.includes("背景：")) {{
+              throw new Error("tree row must show pure point preview without background");
+            }}
             if (initialTree.includes("当作关键词") || initialTree.includes("第二条感悟时间更晚") || initialTree.includes("2026-12-15 08:30")) {{
               throw new Error("tree row leaked misconception/insight content or timestamp by default");
             }}
@@ -356,29 +360,33 @@ class TestEmptyDashboard:
             if (!drawer.includes("drawer-hero") || !drawer.includes("drawer-meta-grid")) throw new Error("drawer overview card missing");
             const lastSeen = drawer.split("最近出现</span>")[1].split("</span>")[0];
             if (!lastSeen.includes("2026-12-15 08:30") || drawer.includes("T08:30:00+08:00")) throw new Error("last seen must use minute precision");
-            for (const marker of ["<h3>历史误区</h3>", "<h3>个人感悟</h3>", "<h3>新学内容与背景</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "2026-12-15 08:30", "BM25", "CLM", "&lt;script&gt;label&lt;/script&gt;", "source-link", "target=", "_blank", "noopener noreferrer", "本地文件已移除"]) {{
+            for (const marker of ["<h3>历史误区</h3>", "<h3>个人感悟</h3>", "<h3>知识要点</h3>", "<h3>学习背景与来源</h3>", "<h3>节点专属变更轨迹</h3>", "2026-12-14 13:18", "2026-12-15 08:30", "BM25", "CLM", "&lt;script&gt;label&lt;/script&gt;", "source-link", "target=", "_blank", "noopener noreferrer", "本地文件已移除"]) {{
               if (!drawer.includes(marker)) throw new Error("drawer missing marker: " + marker);
             }}
             if (drawer.includes("历史误区" + "与备注") || drawer.includes("context-tag") || drawer.includes("<script>alert") || drawer.includes("javascript:alert(1)")) throw new Error("drawer legacy text, badge, or unescaped payload");
             const idxMis = drawer.indexOf("<h3>历史误区</h3>");
             const idxIns = drawer.indexOf("<h3>个人感悟</h3>");
-            const idxLrn = drawer.indexOf("<h3>新学内容与背景</h3>");
-            if (!(idxMis >= 0 && idxIns > idxMis && idxLrn > idxIns)) throw new Error("insights must sit directly below misconceptions as sibling section");
+            const idxPts = drawer.indexOf("<h3>知识要点</h3>");
+            const idxCtx = drawer.indexOf("<h3>学习背景与来源</h3>");
+            const idxHist = drawer.indexOf("<h3>节点专属变更轨迹</h3>");
+            if (!(idxMis >= 0 && idxIns > idxMis && idxPts > idxIns && idxCtx > idxPts && idxHist > idxCtx)) throw new Error("drawer section order mismatch");
             const misSection = drawer.slice(idxMis, idxIns);
-            const insSection = drawer.slice(idxIns, idxLrn);
+            const insSection = drawer.slice(idxIns, idxPts);
+            const ptsSection = drawer.slice(idxPts, idxCtx);
+            const ctxSection = drawer.slice(idxCtx, idxHist);
+            const histSection = drawer.slice(idxHist);
             if (!misSection.includes('<details class="drawer-collapse">') || misSection.includes('class="drawer-collapse" open')) throw new Error("misconceptions must be collapsed by default");
             if (!insSection.includes('<details class="drawer-collapse">') || insSection.includes('class="drawer-collapse" open')) throw new Error("insights must be collapsed by default");
             if (!misSection.includes("共 1 条历史误区") || !misSection.includes("点击展开详情") || !misSection.includes("2026-12-14 13:18")) throw new Error("misconception collapse content invalid");
             if (!insSection.includes("共 2 条个人感悟") || !insSection.includes("点击展开详情")) throw new Error("insight collapse summary invalid");
             if (!(insSection.indexOf("第二条感悟时间更晚") < insSection.indexOf("本质是稀疏词频匹配"))) throw new Error("insights must render newest first");
-            const [beforeHist, histSection] = drawer.split("<h3>节点专属变更轨迹</h3>");
-            const learnedSection = beforeHist.split("<h3>新学内容与背景</h3>")[1] || "";
-            if (!learnedSection.includes('class="learning-card"') || learnedSection.includes("timeline-item")) throw new Error("learning entries must use their own note cards");
+            if (!ptsSection.includes('class="learned-item"') || ptsSection.includes("<details") || ptsSection.includes("背景：") || ptsSection.includes("source-link")) throw new Error("learned points must render expanded without background/source noise");
+            if (!ctxSection.includes('<details class="drawer-collapse">') || ctxSection.includes('class="drawer-collapse" open')) throw new Error("contexts must be collapsed by default");
+            if (!ctxSection.includes("共 1 条学习背景与来源") || !ctxSection.includes("点击展开详情")) throw new Error("context collapse summary invalid");
+            if (!ctxSection.includes('class="context-card"') || ctxSection.includes("timeline-item")) throw new Error("contexts must use context cards");
             if (!histSection.includes("history-item") || histSection.includes("timeline-item")) throw new Error("leaf history must use its own timeline");
-            const idxLearned = learnedSection.indexOf("新学内容：");
-            const idxContext = learnedSection.indexOf("背景：");
-            if (idxLearned < 0 || idxContext < 0 || idxLearned >= idxContext) throw new Error("learned must precede context in drawer: " + learnedSection);
-            const backgroundLine = learnedSection.slice(idxContext, learnedSection.indexOf("</div>", idxContext));
+            const idxContext = ctxSection.indexOf("背景：");
+            const backgroundLine = ctxSection.slice(idxContext, ctxSection.indexOf("</div>", idxContext));
             if (!backgroundLine.includes("source-link") || backgroundLine.indexOf("source-link") < backgroundLine.indexOf("背景：")) throw new Error("source link is not appended to background");
             if (!backgroundLine.includes("noopener noreferrer") || !backgroundLine.includes("target=") || !backgroundLine.includes("_blank")) throw new Error("source link is missing safe target attributes");
             if (!histSection.includes("2026-12-14 13:18") || !histSection.includes("误把")) throw new Error("history section missing timestamp or note");
@@ -388,7 +396,7 @@ class TestEmptyDashboard:
             }}
             openLeafDrawer("学习界面测试/检索模块/上下文文件");
             const sourceOnlyDrawer = elements["drawer-body"].innerHTML;
-            const sourceOnlySection = sourceOnlyDrawer.split("<h3>新学内容与背景</h3>")[1].split("<h3>节点专属变更轨迹</h3>")[0];
+            const sourceOnlySection = sourceOnlyDrawer.split("<h3>学习背景与来源</h3>")[1].split("<h3>节点专属变更轨迹</h3>")[0];
             if (!sourceOnlySection.includes('背景：<a class="source-link"')) throw new Error("sources without context should render under 背景");
             renderTimeline();
             const timeline = elements["timeline-root"].innerHTML;
@@ -738,9 +746,11 @@ def test_research_workspace_styles_preserve_reading_and_responsive_contracts() -
     learning_line = re.search(r"\.learning-line\s*\{([^}]*)\}", css).group(1)
     assert "font-size: 13.5px;" in learning_line
     assert "color: var(--text);" in learning_line
-    learning_card = re.search(r"\.learning-card\s*\{([^}]*)\}", css).group(1)
-    assert "border-radius: 10px;" in learning_card
-    assert "border-left" not in learning_card and "margin-left" not in learning_card
+    context_card = re.search(r"\.context-card\s*\{([^}]*)\}", css).group(1)
+    assert "border-radius: 10px;" in context_card
+    assert "border-left" not in context_card and "margin-left" not in context_card
+    assert ".learned-item" in css
+    assert ".learning-card" not in css and ".learning-list" not in css and ".learning-time" not in css
     for element_id in (
         "user-meta", "legend-bar", "kpi-grid", "dist-bar", "tab-count-tree",
         "tab-count-trend", "tab-count-review", "tree-search", "only-measured",

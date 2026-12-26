@@ -172,12 +172,13 @@ def _render_get_text(data: dict[str, Any], indent: int = 0) -> list[str]:
             lines.append(f"{prefix}    误区 [{misconception['at']}]：{misconception['content']}")
         for insight in data.get("insights", []):
             lines.append(f"{prefix}    感悟 [{insight['at']}]：{insight['content']}")
-        for entry in data.get("learned_entries", []):
-            lines.append(f"{prefix}    [{entry['at']}]")
-            if entry.get("content"):
-                lines.append(f"{prefix}      新学内容：{entry['content']}")
+        for point in data.get("learned_points", []):
+            lines.append(f"{prefix}    要点 [{point['at']}]：{point['content']}")
+        for entry in data.get("contexts", []):
             if entry.get("context"):
-                lines.append(f"{prefix}      背景：{entry['context']}")
+                lines.append(f"{prefix}    背景 [{entry['at']}]：{entry['context']}")
+            else:
+                lines.append(f"{prefix}    来源 [{entry['at']}]")
             for source in entry.get("sources", []):
                 lines.append(f"{prefix}      来源：{source['label']} ({source['ref']})")
     return lines
@@ -227,11 +228,11 @@ def _cmd_search(
             note_hint = f" | 误区：{item['misconceptions'][-1]['content']}"
         elif item["insights"]:
             note_hint = f" | 感悟：{item['insights'][-1]['content']}"
-        elif item["learned_entries"]:
-            latest = item["learned_entries"][-1]
+        elif item["learned_points"]:
+            note_hint = f" | 要点：{item['learned_points'][-1]['content']}"
+        elif item["contexts"]:
+            latest = item["contexts"][-1]
             parts: list[str] = []
-            if latest.get("content"):
-                parts.append(f"新学内容：{latest['content']}")
             if latest.get("context"):
                 parts.append(f"背景：{latest['context']}")
             if latest.get("sources"):

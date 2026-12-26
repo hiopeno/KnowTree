@@ -25,7 +25,7 @@ from knowtree.core.models import (
     INITIAL_RATING_MAP,
     INITIAL_RATING_TIER_MAP,
     INITIAL_RATING_VALUES,
-    LearningEntry,
+    ContextEntry,
     NoteEntry,
     SourceRef,
     KnowledgeNode,
@@ -142,7 +142,8 @@ def make_leaf(
         evidence_count=0,
         misconceptions=[],
         insights=[],
-        learned_entries=[],
+        learned_points=[],
+        contexts=[],
     )
 
 
@@ -157,14 +158,13 @@ def _append_note_entry(
     return deduped[-max_items:] if max_items is not None else deduped
 
 
-def _append_learning_entry(entries: list[LearningEntry], entry: LearningEntry) -> list[LearningEntry]:
-    key = (entry.content, entry.context)
+def _append_context_entry(entries: list[ContextEntry], entry: ContextEntry) -> list[ContextEntry]:
     for index, existing in enumerate(entries):
-        if (existing.content, existing.context) == key:
+        if existing.context == entry.context:
             sources = list(existing.sources)
             seen = {(source.kind, source.ref) for source in sources}
             sources.extend(source for source in entry.sources if (source.kind, source.ref) not in seen)
-            merged = LearningEntry(existing.at, existing.content, existing.context, tuple(sources))
+            merged = ContextEntry(existing.at, existing.context, tuple(sources))
             return [*entries[:index], merged, *entries[index + 1:]]
     return [*entries, entry]
 
@@ -315,14 +315,16 @@ def apply_signal(
             node.insights,
             NoteEntry(at=at_minute, content=cleaned_insight),
         )
-    if cleaned_learned is not None or cleaned_context is not None or resolved_sources:
-        entry = LearningEntry(
-            at=at_minute,
-            content=cleaned_learned,
-            context=cleaned_context,
-            sources=resolved_sources,
+    if cleaned_learned is not None:
+        node.learned_points = _append_note_entry(
+            node.learned_points,
+            NoteEntry(at=at_minute, content=cleaned_learned),
         )
-        node.learned_entries = _append_learning_entry(node.learned_entries, entry)
+    if cleaned_context is not None or resolved_sources:
+        node.contexts = _append_context_entry(
+            node.contexts,
+            ContextEntry(at=at_minute, context=cleaned_context, sources=resolved_sources),
+        )
     if created_node:
         node.evidence_count = 1
     elif status == UpdateStatus.APPLIED or (

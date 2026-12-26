@@ -215,9 +215,10 @@ aside.drawer.open { transform: translateX(0); }
 .note-time { font-size: 11.5px; color: var(--text-subtle); margin-bottom: 4px; }
 .note-content { color: var(--text); overflow-wrap: anywhere; }
 .drawer-empty { padding: 12px 14px; color: var(--text-subtle); background: var(--surface-alt); border: 1px dashed var(--border); border-radius: var(--radius-sm); font-size: 12px; }
-.learning-list, .history-list { display: flex; flex-direction: column; gap: 10px; }
-.learning-card { border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); padding: 12px 14px; }
-.learning-time { font-size: 12px; color: var(--text-subtle); margin-bottom: 8px; }
+.learned-list, .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.learned-item { border-radius: 10px; background: #f8fafc; border: 1px solid #dbeafe; border-left: 3px solid var(--accent); padding: 10px 12px; font-size: 13.5px; line-height: 1.65; }
+.context-list { list-style: none; margin: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+.context-card { border-radius: 10px; background: var(--surface); border: 1px solid var(--border); padding: 10px 12px; }
 .learning-line { font-family: inherit; margin-top: 6px; font-size: 13.5px; color: var(--text); line-height: 1.65; }
 .history-item { padding: 12px 14px; background: var(--surface-alt); border: 1px solid var(--border); border-left: 2px solid var(--border-strong); border-radius: var(--radius-sm); }
 .history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

@@ -128,10 +128,12 @@ KnowTree/
               "insights": [
                 {"at": "2026-12-16 19:50", "content": "在线 Softmax 本质上把全局归一化改写为流式状态更新"}
               ],
-              "learned_entries": [
+              "learned_points": [
+                {"at": "2026-12-16 19:50", "content": "在线 Softmax 通过动态重标定累积块的归一化统计量避免物化完整注意力矩阵"}
+              ],
+              "contexts": [
                 {
                   "at": "2026-12-16 19:50",
-                  "content": "跨轮复用对话附件作为知识依据",
                   "context": "论文第 1 节导读",
                   "sources": [
                     {"kind": "file", "label": "paper.pdf", "ref": "2026-12/paper.pdf", "sha256": "a1b2c3d4e5f6"},

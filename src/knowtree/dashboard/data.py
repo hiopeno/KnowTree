@@ -65,12 +65,13 @@ def _serialize_tree_node(
             "is_measured": node.is_measured,
             "misconceptions": [entry.to_dict() for entry in node.misconceptions],
             "insights": [entry.to_dict() for entry in node.insights],
-            "learned_entries": [
+            "learned_points": [entry.to_dict() for entry in node.learned_points],
+            "contexts": [
                 {**entry.to_dict(), "sources": [
                     source_archive.resolve_for_dashboard(source, output_dir=output_dir)
                     for source in entry.sources
                 ]}
-                for entry in node.learned_entries
+                for entry in node.contexts
             ],
             "next_eligible_date": next_eligible,
             "cooldown_ready": cooldown_ready,
@@ -220,7 +221,8 @@ def build_dashboard_data(
                             "last_seen_at": rec.leaf.last_seen_at,
                             "misconceptions": [entry.to_dict() for entry in rec.leaf.misconceptions],
                             "insights": [entry.to_dict() for entry in rec.leaf.insights],
-                            "learned_entries": [entry.to_dict() for entry in rec.leaf.learned_entries],
+                            "learned_points": [entry.to_dict() for entry in rec.leaf.learned_points],
+                            "contexts": [entry.to_dict() for entry in rec.leaf.contexts],
                         }
                     )
 

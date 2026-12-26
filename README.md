@@ -14,7 +14,7 @@ AI 时代个人动态知识树与伴随式学习工具（Python 3.11+，纯文�
 
 > **内置精简默认课程**：冷启动默认包含 **`线性代数`**（10 模块 / 60 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，17 模块 / 109 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 98 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 23 模块 / 138 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/specs/` 并经 `knowtree import-course` 导入。
 
-课程 JSON 的叶节点使用带分钟时间戳的 `misconceptions`（`[{at, content}]`）保存历史误区，用对偶的 `insights`（`[{at, content}]`）保存高门槛个人感悟（看板默认折叠，点击展开详情），并用 `learned_entries` 保存带分钟时间、学习内容、背景与 `SourceRef` 来源的记录。对话附件集中归档在 `data/chat_file_source/`，按月保存并以 `.index.json` 做文件 SHA-256 跨月去重，`YYYY-MM/links.md` 按月幂等记录关联网址。变更日志也保存本次更新的 `insight`、`learned`、`context` 与 `sources`。所有归档均本地离线完成，不抓取 URL 内容。
+课程 JSON 的叶节点将语义资产与溯源背景彻底解耦：使用带分钟时间戳的 `misconceptions`（`[{at, content}]`）保存历史误区、`insights`（`[{at, content}]`）保存高门槛个人感悟（看板默认折叠）、`learned_points`（`[{at, content}]`）保存去语境的纯知识要点（看板默认展开），并用独立的 `contexts`（`[{at, context, sources}]`）保存学习背景与 `SourceRef` 来源（看板默认折叠，按 `context` 合并去重来源）。对话附件集中归档在 `data/chat_file_source/`，按月保存并以 `.index.json` 做文件 SHA-256 跨月去重，`YYYY-MM/links.md` 按月幂等记录关联网址。变更日志也保存本次更新的 `insight`、`learned`、`context` 与 `sources`。所有归档均本地离线完成，不抓取 URL 内容。
 
 ## 1. 安装 CLI
 

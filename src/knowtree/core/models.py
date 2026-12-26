@@ -269,9 +269,10 @@ class NoteEntry:
 
 
 @dataclass(frozen=True)
-class LearningEntry:
+class ContextEntry:
+    """Timestamped learning background and source references, decoupled from learned points."""
+
     at: str
-    content: str | None = None
     context: str | None = None
     sources: tuple[SourceRef, ...] = ()
 
@@ -282,13 +283,10 @@ class LearningEntry:
             datetime.strptime(self.at, "%Y-%m-%d %H:%M")
         except ValueError as exc:
             raise ValueError("at must be a valid YYYY-MM-DD HH:MM datetime") from exc
-        for field_name in ("content", "context"):
-            value = getattr(self, field_name)
-            if value is not None and not isinstance(value, str):
-                raise TypeError(f"{field_name} must be a string or None")
-            if isinstance(value, str):
-                cleaned = value.strip() or None
-                object.__setattr__(self, field_name, cleaned)
+        if self.context is not None and not isinstance(self.context, str):
+            raise TypeError("context must be a string or None")
+        if isinstance(self.context, str):
+            object.__setattr__(self, "context", self.context.strip() or None)
         if not isinstance(self.sources, Sequence) or isinstance(self.sources, (str, bytes)):
             raise TypeError("sources must be a sequence of SourceRef values")
         unique: list[SourceRef] = []
@@ -300,16 +298,18 @@ class LearningEntry:
                 seen.add(key)
                 unique.append(item)
         object.__setattr__(self, "sources", tuple(unique))
-        if self.content is None and self.context is None and not self.sources:
-            raise ValueError("content, context, and sources cannot all be empty")
+        if self.context is None and not self.sources:
+            raise ValueError("context and sources cannot both be empty")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"at": self.at, "content": self.content, "context": self.context,
+        return {"at": self.at, "context": self.context,
                 "sources": [source.to_dict() for source in self.sources]}
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> LearningEntry:
-        return cls(at=data["at"], content=data.get("content"), context=data.get("context"),
+    def from_dict(cls, data: dict[str, Any]) -> ContextEntry:
+        if not isinstance(data, dict):
+            raise TypeError(f"ContextEntry must be a dict (got {type(data).__name__})")
+        return cls(at=data["at"], context=data.get("context"),
                    sources=data.get("sources", ()))
 
 
@@ -391,7 +391,8 @@ class LeafNode:
     evidence_count: int = 0
     misconceptions: list[NoteEntry] = field(default_factory=list)
     insights: list[NoteEntry] = field(default_factory=list)
-    learned_entries: list[LearningEntry] = field(default_factory=list)
+    learned_points: list[NoteEntry] = field(default_factory=list)
+    contexts: list[ContextEntry] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _require_non_empty_str(self.id, "id")
@@ -404,7 +405,7 @@ class LeafNode:
             )
         validate_iso_date(self.last_applied_date, "last_applied_date")
         validate_non_negative_int(self.evidence_count, "evidence_count")
-        for field_name in ("misconceptions", "insights"):
+        for field_name in ("misconceptions", "insights", "learned_points"):
             raw_items = getattr(self, field_name)
             if not isinstance(raw_items, list):
                 raise TypeError(f"{field_name} must be a list")
@@ -412,11 +413,11 @@ class LeafNode:
                 item if isinstance(item, NoteEntry) else NoteEntry.from_dict(item)
                 for item in raw_items
             ])
-        if not isinstance(self.learned_entries, list):
-            raise TypeError("learned_entries must be a list")
-        self.learned_entries = [
-            item if isinstance(item, LearningEntry) else LearningEntry.from_dict(item)
-            for item in self.learned_entries
+        if not isinstance(self.contexts, list):
+            raise TypeError("contexts must be a list")
+        self.contexts = [
+            item if isinstance(item, ContextEntry) else ContextEntry.from_dict(item)
+            for item in self.contexts
         ]
 
     @property
@@ -431,7 +432,7 @@ class LeafNode:
     @property
     def has_history(self) -> bool:
         return (self.evidence_count > 0 or bool(self.misconceptions)
-                or bool(self.insights) or bool(self.learned_entries)
+                or bool(self.insights) or bool(self.learned_points) or bool(self.contexts)
                 or self.last_seen_at is not None or self.last_applied_date is not None)
 
     def to_dict(self) -> dict[str, Any]:
@@ -445,7 +446,8 @@ class LeafNode:
             "evidence_count": self.evidence_count,
             "misconceptions": [entry.to_dict() for entry in self.misconceptions],
             "insights": [entry.to_dict() for entry in self.insights],
-            "learned_entries": [entry.to_dict() for entry in self.learned_entries],
+            "learned_points": [entry.to_dict() for entry in self.learned_points],
+            "contexts": [entry.to_dict() for entry in self.contexts],
         }
 
     @classmethod
@@ -457,10 +459,16 @@ class LeafNode:
             )
         raw_misconceptions = data.get("misconceptions", [])
         raw_insights = data.get("insights", [])
-        if not isinstance(raw_misconceptions, list):
-            raise TypeError("misconceptions must be a list")
-        if not isinstance(raw_insights, list):
-            raise TypeError("insights must be a list")
+        raw_learned_points = data.get("learned_points", [])
+        raw_contexts = data.get("contexts", [])
+        for field_name, raw_value in (
+            ("misconceptions", raw_misconceptions),
+            ("insights", raw_insights),
+            ("learned_points", raw_learned_points),
+            ("contexts", raw_contexts),
+        ):
+            if not isinstance(raw_value, list):
+                raise TypeError(f"{field_name} must be a list")
         return cls(
             id=data["id"],
             name=data["name"],
@@ -471,7 +479,8 @@ class LeafNode:
             evidence_count=data.get("evidence_count", 0),
             misconceptions=[NoteEntry.from_dict(item) for item in raw_misconceptions],
             insights=[NoteEntry.from_dict(item) for item in raw_insights],
-            learned_entries=[LearningEntry.from_dict(item) for item in data.get("learned_entries", [])],
+            learned_points=[NoteEntry.from_dict(item) for item in raw_learned_points],
+            contexts=[ContextEntry.from_dict(item) for item in raw_contexts],
         )
 
 

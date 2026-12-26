@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from knowtree.core.models import CourseOrigin, LearningEntry, SourceKind, SourceRef, UserProfile
+from knowtree.core.models import ContextEntry, CourseOrigin, SourceKind, SourceRef, UserProfile
 from knowtree.core.scoring import collect_leaves
 from knowtree.core.attachments import SourceArchive, normalize_source_inputs
 from knowtree.core.storage import KnowTreeStore
@@ -183,11 +183,12 @@ def test_update_merges_same_learning_entry_sources_and_round_trips(tmp_path: Pat
                       sources=[{"ref": str(two)}], today="2026-12-16", now_iso="2026-12-16T20:00:00+08:00")
     reloaded = store.load_course("source_test")
     leaf = collect_leaves(reloaded.modules[0].children)[0]
-    assert len(leaf.learned_entries) == 1
-    assert [source.label for source in leaf.learned_entries[0].sources] == ["one.txt", "two.txt"]
+    assert len(leaf.contexts) == 1
+    assert [source.label for source in leaf.contexts[0].sources] == ["one.txt", "two.txt"]
     assert [source.label for source in store.read_changelog()[-1].sources] == ["two.txt"]
-    source_entry = LearningEntry.from_dict(leaf.learned_entries[0].to_dict())
-    assert source_entry == leaf.learned_entries[0]
+    source_entry = ContextEntry.from_dict(leaf.contexts[0].to_dict())
+    assert source_entry == leaf.contexts[0]
+    assert len(leaf.learned_points) == 1
     assert "sources" in store.update_node("来源测试/模块/另一个概念", "applied",
                                            sources=[{"ref": "https://example.org/x"}],
                                            today="2026-12-16").to_dict()

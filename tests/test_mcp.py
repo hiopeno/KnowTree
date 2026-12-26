@@ -145,8 +145,8 @@ def test_mcp_update_persists_learning_fields_and_rejects_bad_text(tmp_path: Path
     leaf = call_tool(store, "knowtree_get", {"paths": ["课程甲/运行时/REPL"]})["items"][0]
     assert leaf["insights"][0]["content"] == "把状态隔离在子进程相当于给推理配了可回滚草稿纸"
     assert leaf["insights"][0]["at"].startswith("2026-12-14 ")
-    assert leaf["learned_entries"][0]["content"] == "REPL 会在单独进程中执行语句"
-    assert leaf["learned_entries"][0]["context"] == "Python 工具链"
+    assert leaf["learned_points"][0]["content"] == "REPL 会在单独进程中执行语句"
+    assert leaf["contexts"][0]["context"] == "Python 工具链"
     assert store.read_changelog(course_id="course_a")[-1].context == "Python 工具链"
     assert store.read_changelog(course_id="course_a")[-1].insight == "把状态隔离在子进程相当于给推理配了可回滚草稿纸"
     assert call_tool(store, "knowtree_search", {"keywords": ["可回滚草稿纸"]})["results"][0]["matched_in"] == "insight"

@@ -170,9 +170,13 @@
       String(item.content || "").toLowerCase().includes(q) ||
       String(item.at || "").toLowerCase().includes(q)
     )) return true;
-    return (leaf.learned_entries || []).some(entry =>
-      String(entry.content || "").toLowerCase().includes(q) ||
+    if ((leaf.learned_points || []).some(item =>
+      String(item.content || "").toLowerCase().includes(q) ||
+      String(item.at || "").toLowerCase().includes(q)
+    )) return true;
+    return (leaf.contexts || []).some(entry =>
       String(entry.context || "").toLowerCase().includes(q) ||
+      String(entry.at || "").toLowerCase().includes(q) ||
       (entry.sources || []).some(source =>
         String(source.label || "").toLowerCase().includes(q) ||
         String(source.ref || "").toLowerCase().includes(q)
@@ -211,14 +215,9 @@
         const noteTags =
           (misconceptionCount ? ' <span class="state-tag misconception-tag">误区 ' + misconceptionCount + "</span>" : "") +
           (insightCount ? ' <span class="state-tag insight-tag">感悟 ' + insightCount + "</span>" : "");
-        const latestLearned = (node.learned_entries || []).slice(-1)[0];
-        const previewHtml = latestLearned
-          ? (latestLearned.content
-              ? '<div class="leaf-learning-preview">新学内容：' + highlightText(latestLearned.content, query) + "</div>"
-              : "") +
-            (latestLearned.context
-              ? '<div class="leaf-learning-preview">背景：' + highlightText(latestLearned.context, query) + "</div>"
-              : "")
+        const latestPoint = (node.learned_points || []).slice(-1)[0];
+        const previewHtml = latestPoint && latestPoint.content
+          ? '<div class="leaf-learning-preview">要点：' + highlightText(latestPoint.content, query) + "</div>"
           : "";
         return '<div class="leaf-row' + unmeasuredClass + hlClass + '" role="button" tabindex="0" data-leaf-path="' + esc(node.path) + '">' +
           '<div class="leaf-main"><div class="leaf-name">' + highlightText(node.name, query) + " " + statusTag + noteTags + "</div>" + previewHtml + "</div>" +
@@ -432,9 +431,23 @@
       listClass: "insight-list",
       itemClass: "insight-item"
     });
-    const learnedEntries = leaf.learned_entries || [];
-    const learnedHtml = learnedEntries.length
-      ? learnedEntries.slice().reverse().map(entry => {
+    const learnedPoints = leaf.learned_points || [];
+    const learnedPointsHtml = learnedPoints.length
+      ? '<ul class="learned-list">' + learnedPoints.slice().reverse().map(item =>
+          '<li class="learned-item">' +
+          '<div class="note-time">' + esc(item.at || "") + "</div>" +
+          '<div class="note-content">' + esc(item.content || "") + "</div></li>"
+        ).join("") + "</ul>"
+      : '<div class="drawer-empty">暂无知识要点记录。</div>';
+
+    const contexts = leaf.contexts || [];
+    const contextsHtml = contexts.length
+      ? '<details class="drawer-collapse">' +
+        '<summary class="drawer-collapse-summary">' +
+        '<span class="drawer-collapse-left"><span class="drawer-collapse-chevron" aria-hidden="true">▸</span>' +
+        '<span>共 ' + contexts.length + ' 条学习背景与来源</span></span>' +
+        '<span class="drawer-collapse-hint">点击展开详情</span></summary>' +
+        '<ul class="context-list">' + contexts.slice().reverse().map(entry => {
           const sources = entry.sources || [];
           const sourceHtml = sources.map(source => {
             if (source.exists === false) {
@@ -452,12 +465,11 @@
               (sourceHtml ? (context ? "（附件：" : "") + sourceHtml + (context ? "）" : "") : "") +
               "</div>"
             : "";
-          return '<div class="learning-card">' +
-            '<div class="learning-time">' + esc(entry.at) + "</div>" +
-            (entry.content ? '<div class="learning-line">新学内容：' + esc(entry.content) + "</div>" : "") +
-            backgroundHtml + "</div>";
-        }).join("")
-      : '<div class="drawer-empty">暂无新学内容记录。</div>';
+          return '<li class="context-card">' +
+            '<div class="note-time">' + esc(entry.at || "") + "</div>" +
+            backgroundHtml + "</li>";
+        }).join("") + "</ul></details>"
+      : '<div class="drawer-empty">暂无学习背景与来源记录。</div>';
 
     const hist = leaf.history || [];
     const histHtml = hist.length
@@ -487,7 +499,8 @@
       '<div class="drawer-section"><h3>上限策略与解锁进度</h3>' + ceilingHtml + "</div>" +
       '<div class="drawer-section"><h3>历史误区</h3>' + misconceptionsHtml + "</div>" +
       '<div class="drawer-section"><h3>个人感悟</h3>' + insightsHtml + "</div>" +
-      '<div class="drawer-section"><h3>新学内容与背景</h3><div class="learning-list">' + learnedHtml + "</div></div>" +
+      '<div class="drawer-section"><h3>知识要点</h3>' + learnedPointsHtml + "</div>" +
+      '<div class="drawer-section"><h3>学习背景与来源</h3>' + contextsHtml + "</div>" +
       '<div class="drawer-section"><h3>节点专属变更轨迹</h3><div class="history-list">' + histHtml + "</div></div>";
 
     document.getElementById("drawer-backdrop").classList.add("open");
