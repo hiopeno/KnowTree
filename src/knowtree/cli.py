@@ -23,8 +23,9 @@ from knowtree.core.models import (
 )
 from knowtree.core.attachments import normalize_source_inputs
 from knowtree.briefing.feeds import (
-    BriefingReport, DEFAULT_FETCH_TIMEOUT, fetch_briefings, init_feeds,
-    load_recent_briefings, save_curated_briefing,
+    BRIEFING_CHANNELS, BRIEFING_PERSPECTIVE_PREFIXES, BriefingReport, DEFAULT_FETCH_TIMEOUT,
+    build_briefing_payload, fetch_briefings, init_feeds, load_recent_briefings,
+    save_curated_briefing,
 )
 from knowtree.briefing.curator import build_briefing_curation_prompt, run_briefing_pipeline
 from knowtree.agent_runner import DEFAULT_PRINT_TIMEOUT
@@ -584,11 +585,64 @@ def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> 
     return {"ok": True, **result.report.to_dict()}
 
 
+def _render_briefing_get_text(payload: dict[str, Any]) -> str:
+    if not payload["found"]:
+        avail = "、".join(payload["available_dates"][:10]) if payload["available_dates"] else "无"
+        if payload["requested_date"]:
+            return f"未找到 {payload['requested_date']} 的前沿简报快照；本地可用日期：{avail}"
+        return f"本地暂无前沿简报快照；可用日期：{avail}"
+    lines: list[str] = []
+    for report in payload["reports"]:
+        s = report["sources_summary"]
+        lines.append(
+            f"# 前沿简报 {report['date']} · {report['mode']} · "
+            f"{report['item_count']}/{report['total_item_count']} 条"
+        )
+        if report["overview"]:
+            lines.append(report["overview"])
+        status_line = f"信源状态：{s['ok']}/{s['total']} 正常（新增 {s['new_total']} / 抓取 {s['fetched_total']}）"
+        if s["failed"]:
+            names = "、".join(item["feed_name"] for item in s["failed_feeds"])
+            status_line += f" · {s['failed']} 路异常：{names}"
+        lines.append(status_line)
+        for detail in report.get("sources_status", []):
+            if detail["ok"]:
+                lines.append(f"  [OK] {detail['feed_name']}：新增 {detail['new_count']} / 抓取 {detail['fetched_count']}")
+            else:
+                lines.append(f"  [异常] {detail['feed_name']}：{detail['error']}")
+        if not report["items"]:
+            lines.append("（当前筛选条件下暂无条目）")
+        for item in report["items"]:
+            title = f"[{item['channel']}] {item['title']}"
+            if item.get("url"):
+                title += f" {item['url']}"
+            lines.append(f"- {title}")
+            if item.get("takeaway"):
+                lines.append(f"  {item['takeaway']}")
+            if item.get("summary"):
+                lines.append(f"  {item['summary']}")
+            if item.get("related_modules"):
+                lines.append("  关联模块：" + "、".join(item["related_modules"]))
+    return "\n".join(lines)
+
+
 def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
                   output_fn: Callable[[str], None]) -> int:
     directory = store.briefings_dir
     if args.briefing_action == "init":
         payload = {"ok": True, "feeds": [feed.to_dict() for feed in init_feeds(directory, force=args.force)]}
+    elif args.briefing_action == "get":
+        payload = build_briefing_payload(
+            directory,
+            date=args.date,
+            days=args.days,
+            channel=args.channel,
+            perspective=args.perspective,
+            keyword=args.keyword,
+            include_sources_status=args.include_sources_status,
+        )
+        output_fn(_dump_json(payload) if args.json else _render_briefing_get_text(payload))
+        return 0
     elif args.briefing_action == "list":
         reports = load_recent_briefings(directory, limit=args.limit)
         payload = {"ok": True, "count": len(reports), "briefings": [
@@ -726,12 +780,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     briefing = add("briefing", "Manage the independent frontier briefing inbox", _cmd_briefing)
     actions = briefing.add_subparsers(dest="briefing_action", required=True)
-    for action in ("init", "fetch", "save", "list", "curate"):
+    for action in ("init", "get", "fetch", "save", "list", "curate"):
         sub = actions.add_parser(action)
         sub.add_argument("--data-dir", default=argparse.SUPPRESS)
         sub.add_argument("--json", action="store_true")
         if action == "init":
             sub.add_argument("--force", action="store_true")
+        elif action == "get":
+            sub.add_argument("--date", help="Exact briefing date (YYYY-MM-DD)")
+            sub.add_argument("--days", type=_parse_int_strict, help="Latest N days (1..14, mutually exclusive with --date)")
+            sub.add_argument("--channel", choices=list(BRIEFING_CHANNELS))
+            sub.add_argument("--perspective", choices=list(BRIEFING_PERSPECTIVE_PREFIXES))
+            sub.add_argument("--keyword")
+            sub.add_argument("--include-sources-status", action="store_true")
         elif action == "list":
             sub.add_argument("--limit", type=_parse_int_strict, default=30)
         else:

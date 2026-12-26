@@ -731,3 +731,105 @@ def test_compute_feed_health_counts_newest_failure_streaks() -> None:
                                  "last_error_date":"2026-12-26", "last_ok_date":""}
     assert health["healthy"]["consecutive_failures"] == 0
     assert health["healthy"]["last_ok_date"] == "2026-12-26"
+
+
+def test_build_briefing_payload_and_cli_get_contract(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    briefings_dir = data_dir / "briefings"
+
+    # Empty/missing directory returns found=False without creating folders.
+    empty = b.build_briefing_payload(briefings_dir)
+    assert empty == {
+        "ok": True, "found": False, "requested_date": None,
+        "available_dates": [], "count": 0, "total_items": 0, "reports": [],
+    }
+    assert not briefings_dir.exists()
+
+    b.save_curated_briefing(briefings_dir, {
+        "date": "2026-12-25",
+        "overview": "昨日概况",
+        "sources_status": [
+            {"feed_id": "gh-1", "feed_name": "GH 1", "channel": "github", "ok": True, "fetched_count": 3, "new_count": 2},
+        ],
+        "items": [{
+            "id": "i-25", "feed_id": "gh-1", "feed_name": "GH 1", "channel": "github",
+            "title": "沙箱并发设计", "url": "https://github.com/org/repo/pull/1",
+            "summary": "讨论 SandboxWarmPool 并发限制。", "takeaway": "【设计取舍】采用按池独立信号量避免互相饥饿。",
+            "tags": ["Harness", "Sandbox"], "related_modules": ["CMU 11-768/运行时"],
+        }],
+    })
+    b.save_curated_briefing(briefings_dir, {
+        "date": "2026-12-26",
+        "overview": "今日概况",
+        "sources_status": [
+            {"feed_id": "ax-1", "feed_name": "arXiv 1", "channel": "arxiv", "ok": True, "fetched_count": 5, "new_count": 4},
+            {"feed_id": "manus", "feed_name": "Manus Blog", "channel": "blog", "ok": False, "error": "timed out"},
+        ],
+        "items": [
+            {
+                "id": "i-26-a", "feed_id": "ax-1", "feed_name": "arXiv 1", "channel": "arxiv",
+                "title": "KV Cache 前缀失效分析", "url": "https://arxiv.org/abs/2612.0001",
+                "summary": "分析了滑动窗口下的前缀缓存失效边界。", "takeaway": "【踩坑与边界】SWA 窗口淘汰快于全注意力导致复用率骤降。",
+                "tags": ["KV", "Context"], "related_modules": ["CS336/推理"],
+            },
+            {
+                "id": "i-26-b", "feed_id": "gh-2", "feed_name": "GH 2", "channel": "github",
+                "title": "MCP 无状态握手", "url": "https://github.com/modelcontextprotocol/x/pull/2",
+                "summary": "移除会话握手以简化多副本负载。", "takeaway": "【设计取舍】状态显式下放给业务层 Handle。",
+                "tags": ["MCP"], "related_modules": [],
+            },
+        ],
+    })
+
+    # Defaults to latest 1 day and omits full sources_status unless requested.
+    latest = b.build_briefing_payload(briefings_dir)
+    assert_no_floats(latest)
+    assert latest["found"] is True and latest["count"] == 1 and latest["total_items"] == 2
+    assert latest["available_dates"] == ["2026-12-26", "2026-12-25"]
+    rep = latest["reports"][0]
+    assert rep["date"] == "2026-12-26" and "sources_status" not in rep
+    assert rep["sources_summary"] == {
+        "total": 2, "ok": 1, "failed": 1, "fetched_total": 5, "new_total": 4,
+        "failed_feeds": [{"feed_id": "manus", "feed_name": "Manus Blog", "channel": "blog", "error": "timed out"}],
+    }
+
+    # Exact date, missing date, multi-day window, and filters.
+    exact = b.build_briefing_payload(briefings_dir, date="2026-12-25", include_sources_status=True)
+    assert exact["found"] is True and exact["reports"][0]["sources_status"][0]["feed_id"] == "gh-1"
+    missing = b.build_briefing_payload(briefings_dir, date="2026-12-20")
+    assert missing["found"] is False and missing["requested_date"] == "2026-12-20"
+    assert missing["available_dates"] == ["2026-12-26", "2026-12-25"]
+    filtered = b.build_briefing_payload(
+        briefings_dir, days=2, channel="arxiv", perspective="boundary", keyword="swa",
+    )
+    assert filtered["count"] == 2 and filtered["total_items"] == 1
+    assert [it["id"] for it in filtered["reports"][0]["items"]] == ["i-26-a"]
+    assert filtered["reports"][1]["items"] == []
+
+    # Invalid arguments rejected.
+    for kwargs in (
+        {"date": "2026-12-26", "days": 2},
+        {"days": 0},
+        {"days": 15},
+        {"date": "../feeds"},
+        {"channel": "discord"},
+        {"perspective": "opinion"},
+        {"keyword": 123},
+        {"include_sources_status": "yes"},
+    ):
+        with pytest.raises((ValueError, TypeError)):
+            b.build_briefing_payload(briefings_dir, **kwargs)
+
+    # CLI `briefing get` JSON & text modes.
+    out: list[str] = []
+    assert main(["briefing", "get", "--data-dir", str(data_dir), "--date", "2026-12-26", "--json"],
+                output_fn=out.append, error_fn=lambda _: None) == 0
+    assert json.loads(out[-1])["reports"][0]["date"] == "2026-12-26"
+    assert main(["briefing", "get", "--data-dir", str(data_dir), "--days", "2", "--channel", "github",
+                 "--perspective", "design", "--include-sources-status"],
+                output_fn=out.append, error_fn=lambda _: None) == 0
+    text = out[-1]
+    assert "# 前沿简报 2026-12-26" in text and "MCP 无状态握手" in text and "[异常] Manus Blog" in text
+    assert main(["briefing", "get", "--data-dir", str(data_dir), "--date", "2026-12-20"],
+                output_fn=out.append, error_fn=lambda _: None) == 0
+    assert "未找到 2026-12-20" in out[-1] and "2026-12-26" in out[-1]

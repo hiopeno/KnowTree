@@ -211,6 +211,12 @@ def _date(value: str) -> str:
 DEFAULT_FETCH_TIMEOUT = 30
 DEFAULT_PER_CHANNEL_CONCURRENCY = 2
 SEEN_RETENTION_DAYS = 90
+MAX_BRIEFING_QUERY_DAYS = 14
+BRIEFING_CHANNELS: tuple[str, ...] = ("github", "arxiv", "x", "blog", "telegram")
+BRIEFING_PERSPECTIVE_PREFIXES: dict[str, str] = {
+    "design": "【设计取舍】",
+    "boundary": "【踩坑与边界】",
+}
 CHANNEL_MAX_CONCURRENCY: dict[str, int] = {
     # arXiv API rate-limits concurrent requests with HTTP 429.
     "arxiv": 1,
@@ -678,6 +684,162 @@ def load_recent_briefings(briefings_dir: Path, *, limit: int = 30) -> list[dict[
         if len(reports) >= limit:
             break
     return reports
+
+
+def load_briefing_by_date(briefings_dir: Path, target_date: str) -> dict[str, Any] | None:
+    """Read and validate a single YYYY-MM-DD briefing snapshot without creating directories."""
+    day = _date(target_date)
+    path = Path(briefings_dir) / f"{day}.json"
+    if not path.is_file():
+        return None
+    report = BriefingReport.from_dict(json.loads(path.read_text(encoding="utf-8")))
+    if report.date != day:
+        raise ValueError(f"briefing snapshot date mismatch: expected {day}, got {report.date}")
+    return report.to_dict()
+
+
+def list_briefing_dates(briefings_dir: Path, *, limit: int = 30) -> list[str]:
+    """Return available valid briefing dates in newest-first order."""
+    _integer(limit, "limit", minimum=1)
+    return [report["date"] for report in load_recent_briefings(briefings_dir, limit=limit)]
+
+
+def _summarize_sources_status(statuses: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    ok_count = fetched_total = new_total = 0
+    failed_feeds: list[dict[str, str]] = []
+    for status in statuses:
+        if status.get("ok") is True:
+            ok_count += 1
+            fetched_total += int(status.get("fetched_count", 0))
+            new_total += int(status.get("new_total", status.get("new_count", 0)))
+        else:
+            failed_feeds.append({
+                "feed_id": str(status.get("feed_id", "")),
+                "feed_name": str(status.get("feed_name", "")),
+                "channel": str(status.get("channel", "")),
+                "error": str(status.get("error", "")),
+            })
+    return {
+        "total": len(statuses),
+        "ok": ok_count,
+        "failed": len(failed_feeds),
+        "fetched_total": fetched_total,
+        "new_total": new_total,
+        "failed_feeds": failed_feeds,
+    }
+
+
+def _briefing_item_matches(
+    item: Mapping[str, Any],
+    *,
+    channel: str | None,
+    perspective_prefix: str | None,
+    keyword_lower: str | None,
+) -> bool:
+    if channel is not None and str(item.get("channel", "")).lower() != channel:
+        return False
+    if perspective_prefix is not None:
+        takeaway = str(item.get("takeaway", "")).strip()
+        if not takeaway.startswith(perspective_prefix):
+            return False
+    if keyword_lower is not None:
+        haystacks = [
+            item.get("title", ""),
+            item.get("summary", ""),
+            item.get("takeaway", ""),
+            item.get("author", ""),
+            item.get("feed_name", ""),
+            *(item.get("tags") or []),
+            *(item.get("related_modules") or []),
+        ]
+        if not any(keyword_lower in str(value or "").lower() for value in haystacks):
+            return False
+    return True
+
+
+def build_briefing_payload(
+    briefings_dir: Path,
+    *,
+    date: str | None = None,
+    days: int | None = None,
+    channel: str | None = None,
+    perspective: str | None = None,
+    keyword: str | None = None,
+    include_sources_status: bool = False,
+) -> dict[str, Any]:
+    """Build a compact, pure-integer read-only payload for CLI and MCP briefing queries."""
+    if date is not None and days is not None:
+        raise ValueError("date and days cannot be used together")
+    requested_date = _date(date) if date is not None else None
+    if days is not None:
+        _integer(days, "days", minimum=1)
+        if days > MAX_BRIEFING_QUERY_DAYS:
+            raise ValueError(f"days must be between 1 and {MAX_BRIEFING_QUERY_DAYS}")
+    normalized_channel: str | None = None
+    if channel is not None:
+        normalized_channel = _text(channel, "channel", required=True).lower()
+        if normalized_channel not in BRIEFING_CHANNELS:
+            raise ValueError(f"channel must be one of {', '.join(BRIEFING_CHANNELS)}")
+    perspective_prefix: str | None = None
+    if perspective is not None:
+        normalized_perspective = _text(perspective, "perspective", required=True).lower()
+        if normalized_perspective not in BRIEFING_PERSPECTIVE_PREFIXES:
+            raise ValueError(f"perspective must be one of {', '.join(BRIEFING_PERSPECTIVE_PREFIXES)}")
+        perspective_prefix = BRIEFING_PERSPECTIVE_PREFIXES[normalized_perspective]
+    keyword_lower: str | None = None
+    if keyword is not None:
+        if not isinstance(keyword, str):
+            raise TypeError("keyword must be a string")
+        cleaned = keyword.strip()
+        keyword_lower = cleaned.lower() if cleaned else None
+    if not isinstance(include_sources_status, bool):
+        raise TypeError("include_sources_status must be a boolean")
+
+    available_dates = list_briefing_dates(briefings_dir, limit=30)
+    if requested_date is not None:
+        single = load_briefing_by_date(briefings_dir, requested_date)
+        selected = [single] if single is not None else []
+    else:
+        selected = load_recent_briefings(briefings_dir, limit=days if days is not None else 1)
+
+    reports_out: list[dict[str, Any]] = []
+    total_items = 0
+    for report in selected:
+        all_items = list(report.get("items", []))
+        filtered_items = [
+            item for item in all_items
+            if _briefing_item_matches(
+                item,
+                channel=normalized_channel,
+                perspective_prefix=perspective_prefix,
+                keyword_lower=keyword_lower,
+            )
+        ]
+        total_items += len(filtered_items)
+        statuses = list(report.get("sources_status", []))
+        entry: dict[str, Any] = {
+            "date": report["date"],
+            "generated_at": report["generated_at"],
+            "mode": report["mode"],
+            "overview": report.get("overview", ""),
+            "sources_summary": _summarize_sources_status(statuses),
+            "total_item_count": len(all_items),
+            "item_count": len(filtered_items),
+            "items": filtered_items,
+        }
+        if include_sources_status:
+            entry["sources_status"] = statuses
+        reports_out.append(entry)
+
+    return {
+        "ok": True,
+        "found": bool(selected),
+        "requested_date": requested_date,
+        "available_dates": available_dates,
+        "count": len(reports_out),
+        "total_items": total_items,
+        "reports": reports_out,
+    }
 
 
 def prune_seen(seen: dict[str, Any], *, anchor_date: str | date,

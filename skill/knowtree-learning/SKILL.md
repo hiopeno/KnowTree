@@ -93,7 +93,7 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
    ```
 4. **New Courses/Topics**: If the user wants to add a brand-new subject not in `summary`, delegate to the **`knowtree-curriculum`** sub-skill (web-researched syllabus → user preview → `knowtree import-course --spec <file> --json`), or use `knowtree import-course --builtin "<课程>" --rating <0|10|30|60|90> --json`.
 
-## On-Demand Review & History Commands
+## On-Demand Review, History & Frontier Briefings
 
 When the user explicitly asks what to review, what changed today, or requests a daily recap, run:
 
@@ -101,6 +101,8 @@ When the user explicitly asks what to review, what changed today, or requests a 
 knowtree review                 # Markdown forgetting-curve unlock checklist
 knowtree history --days 7        # Recent 7-day learning delta & timeline
 ```
+
+When the user asks for today's, a specific day's, or recent frontier briefings, call `knowtree_briefing` (or `knowtree briefing get --date YYYY-MM-DD --json`; defaults to the latest 1 day). Simply listing or browsing briefings **must never trigger `knowtree_update`**; log signals (with the item's `url`/`title` in `sources`) only when the user explicitly drills into or applies a specific item.
 
 ## Read-Only Fallback
 

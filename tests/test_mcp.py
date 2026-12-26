@@ -44,8 +44,11 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     assert dispatch(store, {"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}) is None
     assert dispatch(store, {"jsonrpc": "2.0", "id": 2, "method": "ping"})["result"] == {}
     tools = dispatch(store, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 7
+    assert len(tools) == 8
     assert all(tool["annotations"]["openWorldHint"] is False for tool in tools)
+    briefing_tool = next(tool for tool in tools if tool["name"] == "knowtree_briefing")
+    assert briefing_tool["annotations"]["readOnlyHint"] is True
+    assert "knowtree_briefing" in initialized["result"]["instructions"]
     update_tool = next(tool for tool in tools if tool["name"] == "knowtree_update")
     for category in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济", "哲学"):
         assert category in update_tool["description"]
@@ -104,6 +107,47 @@ def test_mcp_history_limit_and_search_review_tools(tmp_path: Path) -> None:
     assert "items" in call_tool(store, "knowtree_review", {"date": "2026-12-14"})
     invalid_limit = _tool_result(store, {"name": "knowtree_history", "arguments": {"limit": 0}})
     assert invalid_limit["isError"]
+
+
+def test_mcp_briefing_tool_reads_local_snapshots_and_validates_args(tmp_path: Path) -> None:
+    from knowtree.briefing.feeds import save_curated_briefing
+    from knowtree.mcp_server import _tool_result, call_tool
+
+    store = _store(tmp_path / "data")
+    empty = call_tool(store, "knowtree_briefing", {})
+    assert empty["found"] is False and empty["available_dates"] == []
+    assert not store.briefings_dir.exists()
+
+    save_curated_briefing(store.briefings_dir, {
+        "date": "2026-12-25", "overview": "昨日简报", "sources_status": [],
+        "items": [{
+            "id": "b1", "feed_id": "ax", "feed_name": "arXiv", "channel": "arxiv",
+            "title": "递归自我改进边界", "summary": "交叉复核可降低选优偏差。",
+            "takeaway": "【踩坑与边界】接受后仍可能残留过拟合偏差。", "tags": ["RSI"],
+        }],
+    })
+    save_curated_briefing(store.briefings_dir, {
+        "date": "2026-12-26", "overview": "今日简报", "sources_status": [],
+        "items": [{
+            "id": "b2", "feed_id": "gh", "feed_name": "GitHub", "channel": "github",
+            "title": "Agent 沙箱预热池", "summary": "引入 WarmPool 降低冷启动。",
+            "takeaway": "【设计取舍】用常驻内存换取更低启动延迟。", "tags": ["Sandbox"],
+        }],
+    })
+
+    latest = call_tool(store, "knowtree_briefing", {})
+    assert latest["found"] is True and latest["count"] == 1
+    assert latest["reports"][0]["date"] == "2026-12-26"
+    assert "sources_status" not in latest["reports"][0]
+    yesterday = call_tool(store, "knowtree_briefing", {"date": "2026-12-25", "channel": "arxiv", "perspective": "boundary"})
+    assert yesterday["total_items"] == 1 and yesterday["reports"][0]["items"][0]["id"] == "b1"
+    missing = call_tool(store, "knowtree_briefing", {"date": "2026-12-20"})
+    assert missing["found"] is False and missing["available_dates"] == ["2026-12-26", "2026-12-25"]
+
+    bad = _tool_result(store, {"name": "knowtree_briefing", "arguments": {"date": "2026-12-26", "days": 3}})
+    assert bad["isError"] and _content_payload(bad)["error"]["code"] == "ERR_INVALID_ARGUMENT"
+    bad_path = _tool_result(store, {"name": "knowtree_briefing", "arguments": {"date": "../feeds"}})
+    assert bad_path["isError"] and _content_payload(bad_path)["error"]["code"] == "ERR_INVALID_ARGUMENT"
 
 
 def test_mcp_update_persists_learning_fields_and_rejects_bad_text(tmp_path: Path) -> None:

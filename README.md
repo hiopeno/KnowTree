@@ -9,7 +9,7 @@ AI 时代个人动态知识树与伴随式学习工具（Python 3.11+，纯文�
 - **语义路由两步检索与遗忘曲线解锁追踪（`cli.py` / `queries.py` / `review.py`）**：覆盖 `summary`（全局 L2 课程概述与 L3 模块目录）/ `get`（一次批量拉取多路径，`--full` 展开全树）/ `search`（名称、误区、个人感悟、新学内容和背景标签多关键词 OR 检索）/ `update`（可选记录 `insight`、`learned` 与 `context`）/ `set` / `import-course` / `review` / `history` / `export-viz`。
 - **模块化初始化引擎与双 Agent Skill（`curriculum_agent.py` / `onboarding.py` / `skill/`）**：日常伴随学习（`knowtree-learning`）与联网忠实目录建树（`knowtree-curriculum`），支持流式进度输出；中断后重跑会跳过已导入课程并复用有效归档大纲。
 - **固定大类兜底树与跨课程检索**：`knowtree search` 接受多个中英文关键词做 OR 检索，结果按命中数排序并跨课程轮询；初始化时即存在 L1 `其他知识` 下的 12 门固定空大类课程（`数学` / `英语` / `语文` / `化学` / `物理` / `地理` / `生物` / `历史` / `政治` / `计算机` / `电子` / `经济`），无专业课程归属的概念按 `<大类>/<模块>/<概念>` 动态建模块落位，不污染专业课程。
-- **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 summary/get/search/update/set/review/history 七个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
+- **本地 MCP 接口（`knowtree-mcp`）**：纯标准库 stdio MCP 服务，提供 `summary`/`get`/`search`/`update`/`set`/`review`/`history`/`briefing` 八个工具，与 CLI 共用查询 payload 和 `KnowTreeStore` 原子写入；不开放任意文件或 shell 工具。
 - **零依赖静态可视化看板与运维脚本（`viz.py` / `scripts/`）**：一键导出并打开本地单页交互看板，提供节点历史误区、新学内容、学习背景和分钟级变更时间轴；配套一体化初始化（支持幂等续跑）、清理与 Skill 卸载脚本。
 
 > **内置精简默认课程**：冷启动默认包含 **`线性代数`**（10 模块 / 60 预设知识点，`full` 模式），自选前沿默认包含 **`CS336`**（Stanford *Language Modeling from Scratch*，17 模块 / 109 预设知识点，`ebbinghaus` 遗忘曲线模式）、**`Learn Claude Code`**（`shareAI-lab/learn-claude-code`，忠实映射官方 `s01`–`s17` 共 17 模块 / 98 预设知识点，`ebbinghaus` 模式）与 **`CMU 11-768`**（CMU *AI Agents*，忠实映射 Fall 2026 官方大纲 23 模块 / 138 预设知识点，`ebbinghaus` 模式）；其余任意课程均可通过 `knowtree-curriculum` 子 Skill 优先按官方原目录忠实建树、归档至 `data/specs/` 并经 `knowtree import-course` 导入。
@@ -107,6 +107,7 @@ knowtree import-course --builtin cs336_llm_scratch --rating 0        # 离线导
 knowtree import-course --spec data/specs/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲
 knowtree review                                                        # 生成 Markdown 遗忘曲线到期解锁清单
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
+knowtree briefing get --date 2026-12-26 --json                         # 只读按天拉取前沿简报（默认最新 1 期；支持 --days / --channel / --perspective / --keyword）
 knowtree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板
 python3 scripts/open_dashboard.py                                      # 前台运行本地交互看板（输出实时日志，按 Ctrl+C 停止看板与托管 RSSHub）
 python3 scripts/open_dashboard.py --status                             # 查看本地看板与 RSSHub 状态

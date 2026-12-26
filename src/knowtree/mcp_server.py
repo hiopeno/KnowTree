@@ -8,6 +8,9 @@ import sys
 from typing import Any
 
 from knowtree import __version__
+from knowtree.briefing.feeds import (
+    BRIEFING_CHANNELS, BRIEFING_PERSPECTIVE_PREFIXES, build_briefing_payload,
+)
 from knowtree.setup.integrations import COMPANION_PROTOCOL_INSTRUCTIONS
 from knowtree.core.models import ERR_INVALID_ARGUMENT, NonLeafPolicy, Signal, SourceKind
 from knowtree.core.queries import build_get_payload, build_history_payload, build_search_payload, build_summary_payload
@@ -59,6 +62,16 @@ TOOLS = [
     {"name": "knowtree_history", "description": "Read recent change history.",
      "inputSchema": _schema({"days": _INT, "filter_date": _STRING, "date": _STRING,
                               "limit": _INT, "course": _STRING}),
+     "annotations": {"readOnlyHint": True, "openWorldHint": False}},
+    {"name": "knowtree_briefing", "description": "Read locally saved frontier briefing snapshots without fetching the network. Defaults to the latest 1 day; pass date (YYYY-MM-DD) for a specific day or days (1..14, mutually exclusive with date) for recent days, with optional channel/perspective/keyword filters and include_sources_status (default false for token efficiency).",
+     "inputSchema": _schema({
+         "date": _STRING,
+         "days": _INT,
+         "channel": {"type": "string", "enum": list(BRIEFING_CHANNELS)},
+         "perspective": {"type": "string", "enum": list(BRIEFING_PERSPECTIVE_PREFIXES)},
+         "keyword": _STRING,
+         "include_sources_status": _BOOL,
+     }),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
 ]
 
@@ -122,6 +135,16 @@ def call_tool(store: KnowTreeStore, name: str, args: dict[str, Any]) -> dict[str
         return build_history_payload(store, days=args.get("days", 7),
                                      date=args.get("date"), filter_date=args.get("filter_date"),
                                      course=args.get("course"), limit=args.get("limit"))
+    if name == "knowtree_briefing":
+        return build_briefing_payload(
+            store.briefings_dir,
+            date=args.get("date"),
+            days=args.get("days"),
+            channel=args.get("channel"),
+            perspective=args.get("perspective"),
+            keyword=args.get("keyword"),
+            include_sources_status=_opt_bool(args, "include_sources_status", False),
+        )
     raise KeyError(f"Unknown KnowTree tool: {name}")
 
 
