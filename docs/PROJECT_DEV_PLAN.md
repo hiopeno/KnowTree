@@ -206,7 +206,7 @@ KnowTree/
 | `knowtree update` | 确定性单条/批量更新，可选记录个人感悟、新学内容与背景 | `--path`, `--signal`, `--note`, `--insight`, `--learned`, `--context`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree set` | 用户人工纠偏覆盖 | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
 | `knowtree import-course` | 从 Spec 或内置模板导入课程 | `--spec` / `--builtin`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
-| `knowtree review` | 遗忘曲线到期解锁清单 | `--course`, `--date`, `--json` |
+| `knowtree review` | 今日可巩固涨分清单（按最近变更倒序，含出题素材） | `--course`, `--date`, `--limit`, `--exclude-path`, `--json` |
 | `knowtree history` | 查看变更流与日趋势 | `--days`, `--course`, `--date`, `--filter-date`, `--json` |
 | `knowtree export-viz` | 导出零依赖静态 HTML 看板 | `--output`, `--date`, `--open` |
 

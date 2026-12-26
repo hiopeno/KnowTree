@@ -137,19 +137,24 @@
       : '<div class="empty-state">当前筛选条件下暂无变更记录。</div>';
   }
 
-  // ---- View 4: Pending Consolidation & Forgetting-Curve Unlock Queue ----
+  // ---- View 4: Pending Consolidation & Today's Gainable Queue ----
   let reviewFilter = "ALL";
+  const GAIN_REASON_BADGE_PREFIX = {
+    cooldown_ready: "遗忘曲线到期 → 可升至 ",
+    recovery: "掉分恢复期 → 可升至 ",
+    full_mode: "可巩固涨分 → 可升至 "
+  };
 
   function renderReviewQueue() {
     const rq = DATA.review_queue || {};
-    const ebbReady = rq.items || [];
+    const gainableList = rq.items || [];
     const misLeaves = rq.weak_leaves || [];
 
     const weakPool = misLeaves;
 
     // Deduplicated ALL pool
     const allMap = new Map();
-    for (const item of ebbReady) allMap.set(item.path, item);
+    for (const item of gainableList) allMap.set(item.path, item);
     for (const item of weakPool) {
       if (!allMap.has(item.path)) allMap.set(item.path, item);
     }
@@ -157,7 +162,7 @@
 
     const chips = [
       { key: "ALL", label: "全部待关注 (" + allPool.length + ")" },
-      { key: "EBBINGHAUS_READY", label: "遗忘曲线到期可解锁 +10 (" + ebbReady.length + ")" },
+      { key: "GAINABLE", label: "今日可涨分 +10 (" + gainableList.length + ")" },
       { key: "WEAK", label: "历史误区与薄弱点 (" + weakPool.length + ")" }
     ];
     document.getElementById("review-filter-chips").innerHTML = chips.map(c =>
@@ -165,17 +170,18 @@
       '" data-rev-filter="' + c.key + '">' + esc(c.label) + "</button>"
     ).join("");
 
-    const list = reviewFilter === "EBBINGHAUS_READY" ? ebbReady : (reviewFilter === "WEAK" ? weakPool : allPool);
+    const list = reviewFilter === "GAINABLE" ? gainableList : (reviewFilter === "WEAK" ? weakPool : allPool);
     const root = document.getElementById("review-root");
     if (!list.length) {
-      root.innerHTML = '<div class="empty-state">当前分类下暂无待复习或可解锁节点 🎉</div>';
+      root.innerHTML = '<div class="empty-state">当前分类下暂无待复习或可涨分节点 🎉</div>';
       return;
     }
 
     root.innerHTML = list.map(item => {
       const badges = [];
-      if (item.unlock_target_mastery != null) {
-        badges.push('<span class="ready-badge">遗忘曲线到期 → 可解锁 ' + esc(item.unlock_target_mastery) + "</span>");
+      if (item.target_mastery != null) {
+        const prefix = GAIN_REASON_BADGE_PREFIX[item.gain_reason] || "今日可涨分 → 可升至 ";
+        badges.push('<span class="ready-badge">' + esc(prefix + item.target_mastery) + "</span>");
       }
       const misconceptionCount = (item.misconceptions || []).length;
       const misTag = misconceptionCount

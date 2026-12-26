@@ -109,6 +109,92 @@ def test_mcp_history_limit_and_search_review_tools(tmp_path: Path) -> None:
     assert invalid_limit["isError"]
 
 
+def test_mcp_review_gainable_recency_limit_exclude_and_validation(tmp_path: Path) -> None:
+    from knowtree.core.models import CourseOrigin
+    from knowtree.core.templates import build_custom_course
+    from knowtree.mcp_server import _tool_result, call_tool
+
+    store = KnowTreeStore(tmp_path / "review_data")
+    full_course = build_custom_course(
+        course_id="full_math", discipline="数学", name="全量数学", initial_rating=60,
+        modules=[{"id": "m", "name": "核心", "concepts": [f"概念{i}" for i in range(1, 13)]}],
+        origin=CourseOrigin.COLD_START,
+    )
+    ebb_course = build_custom_course(
+        course_id="ebb_ai", discipline="AI", name="前沿课", initial_rating=0,
+        modules=[{"id": "m", "name": "推理", "concepts": ["到期节点", "恢复节点", "未测节点"]}],
+        origin=CourseOrigin.ADDED,
+    )
+    store.initialize_cold_start(
+        user=UserProfile(education="研一", major="CS"),
+        courses=[full_course, ebb_course],
+        today="2026-12-01",
+    )
+
+    # 10 full_mode nodes updated on 12-01..12-10 (leaves 概念11, 概念12 untouched)
+    for i in range(1, 11):
+        store.update_node(
+            f"全量数学/核心/概念{i}", "exposed",
+            learned=f"要点{i}", insight=f"感悟{i}",
+            today=f"2026-12-{i:02d}", now_iso=f"2026-12-{i:02d}T10:00:00+08:00",
+        )
+    # 1 cooldown_ready node (latest: 12-15)
+    store.update_node(
+        "前沿课/推理/到期节点", "exposed",
+        learned="到期要点", today="2026-12-15", now_iso="2026-12-15T12:00:00+08:00",
+    )
+    # 1 recovery node (0->10->20->30 on 12-01..12-03, misconception 30->10 on 12-14 -> recovery 10->20)
+    for d in ("2026-12-01", "2026-12-02", "2026-12-03"):
+        store.update_node("前沿课/推理/恢复节点", "applied", today=d, now_iso=f"{d}T09:00:00+08:00")
+    store.update_node(
+        "前沿课/推理/恢复节点", "misconception", note="误区说明",
+        today="2026-12-14", now_iso="2026-12-14T15:30:00+08:00",
+    )
+
+    # Default limit=10 returns 10 most recently changed out of 12 total eligible
+    default_res = call_tool(store, "knowtree_review", {"date": "2026-12-26"})
+    assert default_res["total_eligible"] == 12
+    assert default_res["count"] == 10
+    assert "unlock_target_mastery" not in default_res["items"][0]
+    assert [it["name"] for it in default_res["items"][:3]] == ["到期节点", "恢复节点", "概念10"]
+    assert default_res["items"][0]["gain_reason"] == "cooldown_ready"
+    assert default_res["items"][0]["target_mastery"] == 20
+    assert default_res["items"][0]["learned_points"][0]["content"] == "到期要点"
+    assert default_res["items"][1]["gain_reason"] == "recovery"
+    assert default_res["items"][1]["target_mastery"] == 20
+    assert default_res["items"][1]["misconceptions"][0]["content"] == "误区说明"
+    assert default_res["items"][2]["gain_reason"] == "full_mode"
+    assert default_res["items"][2]["target_mastery"] == 70
+    assert default_res["items"][2]["insights"][0]["content"] == "感悟10"
+
+    # Temporary limit=5 returns 5 while total_eligible stays 12; next default call reverts to 10
+    five_res = call_tool(store, "knowtree_review", {"date": "2026-12-26", "limit": 5})
+    assert five_res["total_eligible"] == 12 and five_res["count"] == 5
+    reverted = call_tool(store, "knowtree_review", {"date": "2026-12-26"})
+    assert reverted["count"] == 10
+
+    # exclude_paths skips non-gained items without distorting total_eligible
+    excluded = call_tool(store, "knowtree_review", {
+        "date": "2026-12-26", "limit": 2, "exclude_paths": ["前沿课/推理/到期节点"],
+    })
+    assert excluded["total_eligible"] == 12
+    assert [it["name"] for it in excluded["items"]] == ["恢复节点", "概念10"]
+
+    # Committing applied today automatically removes the gained node from eligible pool
+    store.update_node("前沿课/推理/到期节点", "applied", today="2026-12-26")
+    after_apply = call_tool(store, "knowtree_review", {"date": "2026-12-26"})
+    assert after_apply["total_eligible"] == 11
+    assert all(it["name"] != "到期节点" for it in after_apply["items"])
+
+    # Invalid arguments
+    for bad_limit in (0, -1, 51, "5", True):
+        err = _tool_result(store, {"name": "knowtree_review", "arguments": {"limit": bad_limit}})
+        assert err["isError"] and _content_payload(err)["error"]["code"] == "ERR_INVALID_ARGUMENT"
+    for bad_excl in ("前沿课/推理/到期节点", [123]):
+        err = _tool_result(store, {"name": "knowtree_review", "arguments": {"exclude_paths": bad_excl}})
+        assert err["isError"] and _content_payload(err)["error"]["code"] == "ERR_INVALID_ARGUMENT"
+
+
 def test_mcp_briefing_tool_reads_local_snapshots_and_validates_args(tmp_path: Path) -> None:
     from knowtree.briefing.feeds import save_curated_briefing
     from knowtree.mcp_server import _tool_result, call_tool

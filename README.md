@@ -105,7 +105,7 @@ knowtree update --path "..." --signal applied --insight "..." --learned "..." --
 knowtree set --path "..." --value 60 --json                            # 人工纠偏
 knowtree import-course --builtin cs336_llm_scratch --rating 0        # 离线导入内置课程
 knowtree import-course --spec data/specs/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲
-knowtree review                                                        # 生成 Markdown 遗忘曲线到期解锁清单
+knowtree review --limit 10                                             # 生成今日可巩固涨分清单（默认最近变更前 10 项）
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
 knowtree briefing get --date 2026-12-26 --json                         # 只读按天拉取前沿简报（默认最新 1 期；支持 --days / --channel / --perspective / --keyword）
 knowtree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板

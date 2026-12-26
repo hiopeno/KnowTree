@@ -34,6 +34,7 @@ from knowtree.core.scoring import (
     get_mastery_label,
     get_mastery_tier,
     get_next_eligible_date,
+    get_today_gain_info,
     initial_ceiling,
     is_ebbinghaus_cooldown_ready,
     make_leaf,
@@ -1603,3 +1604,55 @@ class TestSchemaSerializationAndInvariants:
                     "children": [{"id": "c", "name": "C", "mastery": 10, "ceiling": 100, "stage": 10}],
                 }
             )
+
+    def test_get_today_gain_info_all_branches(self) -> None:
+        # 1. Untouched nodes (is_measured=False or last_seen_at=None) are excluded
+        untouched_ebb = make_leaf("u1", "未测艾宾浩斯", 0, CeilingMode.EBBINGHAUS)
+        assert get_today_gain_info(untouched_ebb, CeilingMode.EBBINGHAUS, "2026-12-26") is None
+        untouched_full = make_leaf("u2", "未测置顶", 60, CeilingMode.FULL)
+        assert get_today_gain_info(untouched_full, CeilingMode.FULL, "2026-12-26") is None
+        no_seen = LeafNode(
+            id="u3", name="缺时间戳", mastery=60, ceiling=100,
+            last_applied_date="2026-12-01", last_seen_at=None, evidence_count=1,
+        )
+        assert get_today_gain_info(no_seen, CeilingMode.FULL, "2026-12-26") is None
+
+        # 2. Full mode: measured < 100 gains +10; same-day applied or 100 excluded
+        full_leaf = make_leaf("f1", "线性代数", 60, CeilingMode.FULL)
+        apply_signal(full_leaf, Signal.EXPOSED, CeilingMode.FULL, today="2026-12-20")
+        assert get_today_gain_info(full_leaf, CeilingMode.FULL, "2026-12-26") == ("full_mode", 70)
+        apply_signal(full_leaf, Signal.APPLIED, CeilingMode.FULL, today="2026-12-26")
+        assert get_today_gain_info(full_leaf, CeilingMode.FULL, "2026-12-26") is None
+        mastered = LeafNode(
+            id="f2", name="已精通", mastery=100, ceiling=100,
+            last_applied_date="2026-12-01", last_seen_at="2026-12-01T10:00:00+08:00",
+            evidence_count=5,
+        )
+        assert get_today_gain_info(mastered, CeilingMode.FULL, "2026-12-26") is None
+
+        # 3. Ebbinghaus recovery (mastery < ceiling) gains +10 up to ceiling
+        rec_leaf = LeafNode(
+            id="r1", name="恢复期", mastery=20, ceiling=50,
+            last_applied_date="2026-12-25", last_seen_at="2026-12-25T10:00:00+08:00",
+            evidence_count=3,
+        )
+        assert get_today_gain_info(rec_leaf, CeilingMode.EBBINGHAUS, "2026-12-26") == ("recovery", 30)
+        assert get_today_gain_info(rec_leaf, CeilingMode.EBBINGHAUS, "2026-12-25") is None
+
+        # 4. Ebbinghaus cooldown_ready vs cooldown_active vs cooldown_anchored
+        ebb_leaf = make_leaf("e1", "冷却节点", 0, CeilingMode.EBBINGHAUS)
+        apply_signal(ebb_leaf, Signal.EXPOSED, CeilingMode.EBBINGHAUS, today="2026-12-20")
+        assert get_today_gain_info(ebb_leaf, CeilingMode.EBBINGHAUS, "2026-12-20") is None
+        assert get_today_gain_info(ebb_leaf, CeilingMode.EBBINGHAUS, "2026-12-21") == ("cooldown_ready", 20)
+        # Advance to 20 (stage=2, cooldown=1) then 30 (stage=3, cooldown=2)
+        apply_signal(ebb_leaf, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-21")
+        apply_signal(ebb_leaf, Signal.APPLIED, CeilingMode.EBBINGHAUS, today="2026-12-22")
+        assert get_today_gain_info(ebb_leaf, CeilingMode.EBBINGHAUS, "2026-12-23") is None  # cooldown_active
+        assert get_today_gain_info(ebb_leaf, CeilingMode.EBBINGHAUS, "2026-12-24") == ("cooldown_ready", 40)
+
+        anchored_pending = LeafNode(
+            id="e2", name="待锚定", mastery=30, ceiling=30,
+            last_applied_date=None, last_seen_at="2026-12-20T10:00:00+08:00",
+            evidence_count=1,
+        )
+        assert get_today_gain_info(anchored_pending, CeilingMode.EBBINGHAUS, "2026-12-26") is None

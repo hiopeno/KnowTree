@@ -180,6 +180,25 @@ def test_import_builtin_review_history_and_export_viz(tmp_path: Path, monkeypatc
     assert code == 0, error
     code, output, error = run(["review", "--data-dir", str(data), "--date", "2026-12-14", "--json"])
     assert code == 0 and any(item["name"] == "新暴露节点" for item in json.loads(output)["items"]), error
+    for idx in (1, 2):
+        code, _, error = run([
+            "update", "--data-dir", str(data), "--path",
+            f"CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/巩固节点{idx}",
+            "--signal", "exposed", "--date", "2026-12-13", "--json",
+        ])
+        assert code == 0, error
+    code, output, error = run([
+        "review", "--data-dir", str(data), "--date", "2026-12-14",
+        "--limit", "2", "--exclude-path", "CS336/GPU 与 TPU 硬件体系结构（GPUs & TPUs）/新暴露节点",
+        "--json",
+    ])
+    assert code == 0, error
+    rev_payload = json.loads(output)
+    assert rev_payload["total_eligible"] == 3 and rev_payload["count"] == 2
+    assert all(item["name"] != "新暴露节点" for item in rev_payload["items"])
+    code, md_output, error = run(["review", "--data-dir", str(data), "--date", "2026-12-14", "--limit", "2"])
+    assert code == 0, error
+    assert "今日共可涨分：**3** 项" in md_output and "本次按最近变更展示：**2** 项" in md_output
     code, output, error = run(["history", "--data-dir", str(data), "--date", "2026-12-13", "--json"])
     assert code == 0 and "timeline" in json.loads(output), error
 

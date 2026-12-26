@@ -140,7 +140,7 @@ def search_nodes(courses: Sequence[Course], keywords: str | Sequence[str], *, li
 def build_summary_payload(store: KnowTreeStore, *, today: str | None = None) -> dict[str, Any]:
     config = store.load_config()
     courses = store.list_courses()
-    review = build_review_report(courses, today=today)
+    review = build_review_report(courses, today=today, limit=3)
     summaries = []
     for course in courses:
         course_leaves = [leaf for module in course.modules for leaf in collect_leaves(module.children)]
@@ -165,8 +165,9 @@ def build_summary_payload(store: KnowTreeStore, *, today: str | None = None) -> 
         "disciplines": compute_discipline_mastery(courses), "courses": summaries,
         "weak_nodes": _select_recent_weak_nodes(courses, limit=5),
         "review_due": [{"path": item.path, "mastery": item.mastery,
-                        "unlock_target_mastery": item.unlock_target_mastery}
-                       for item in review.items[:3]],
+                        "target_mastery": item.target_mastery,
+                        "gain_reason": item.gain_reason}
+                       for item in review.items],
     }
 
 

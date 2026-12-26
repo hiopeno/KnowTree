@@ -139,10 +139,11 @@ def build_dashboard_data(
         if entry.source != ChangeSource.INIT:
             leaf_history_map[entry.resolved_path].append(entry.to_dict())
 
-    # Review candidates (forgetting-curve cooldown ready)
+    # Consolidation candidates (all leaves gainable today across cooldown/recovery/full)
     review_report = build_review_report(
         courses,
         today=anchor_date,
+        limit=None,
     )
 
     # Discipline aggregation & hierarchical tree
@@ -291,7 +292,7 @@ def build_dashboard_data(
             "measured_leaf_count": total_measured_leaves,
             "average_mastery": average_mastery,
             "today_changes": today_changes,
-            "unlock_ready_count": len(review_report.items),
+            "gainable_count": review_report.total_eligible,
             "weak_leaf_count": len(weak_leaves),
             "tier_distribution": tier_distribution,
         },

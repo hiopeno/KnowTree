@@ -93,12 +93,15 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
    ```
 4. **New Courses/Topics**: If the user wants to add a brand-new subject not in `summary`, delegate to the **`knowtree-curriculum`** sub-skill (web-researched syllabus → user preview → `knowtree import-course --spec <file> --json`), or use `knowtree import-course --builtin "<课程>" --rating <0|10|30|60|90> --json`.
 
-## On-Demand Review, History & Frontier Briefings
+## On-Demand Consolidation Quiz, History & Frontier Briefings
 
-When the user explicitly asks what to review, what changed today, or requests a daily recap, run:
+When the user asks to consolidate/quiz knowledge (e.g., "帮我巩固知识", "考考我", "再来 N 道题"), call `knowtree_review(limit=N, exclude_paths=[...])` (or CLI `knowtree review --limit N --json`). `limit` is stateless and defaults to `10` (temporary overrides like "再来五道题" pass `limit=5` and revert to `10` next session; pass already-quizzed non-gained paths from this session in `exclude_paths`).
+- Report `total_eligible` and `count` first (e.g., "当前共有 X 个可涨分知识点，本次按最近变更抽取 N 个"), then quiz **一题一问** (one question at a time).
+- Ground each question in the item's `learned_points`, `misconceptions`, and `insights` (mechanisms, boundaries, past pitfalls—not rote definitions).
+- After each answer, give brief feedback, immediately commit that node via `knowtree_update` (`applied` / `misconception` with `note` / `unfamiliar`, optional `insight`) with the score echo, then ask the next question; summarize gains and remaining eligible count after the final question.
 
 ```bash
-knowtree review                 # Markdown forgetting-curve unlock checklist
+knowtree review --limit 10       # Today's gainable checklist (sorted by last_seen_at desc)
 knowtree history --days 7        # Recent 7-day learning delta & timeline
 ```
 

@@ -398,6 +398,16 @@ class TestEmptyDashboard:
             }}
             const review = elements["review-root"].innerHTML;
             if (!review.includes("review-breadcrumb") || !review.includes("语义检索")) throw new Error("review path hierarchy missing");
+            DATA.review_queue.items = [
+              {{path:"A/M/冷却", mastery:10, tier:"VAGUE", label:"略有印象", target_mastery:20, gain_reason:"cooldown_ready", misconceptions:[]}},
+              {{path:"A/M/恢复", mastery:20, tier:"VAGUE", label:"略有印象", target_mastery:30, gain_reason:"recovery", misconceptions:[]}},
+              {{path:"A/M/全量", mastery:60, tier:"FAMILIAR", label:"熟悉", target_mastery:70, gain_reason:"full_mode", misconceptions:[]}}
+            ];
+            reviewFilter = "GAINABLE"; renderReviewQueue();
+            const gainHtml = elements["review-root"].innerHTML;
+            for (const badge of ["遗忘曲线到期 → 可升至 20", "掉分恢复期 → 可升至 30", "可巩固涨分 → 可升至 70"]) {{
+              if (!gainHtml.includes(badge)) throw new Error("missing gain badge: " + badge);
+            }}
             print("jsc learning UI OK");
             """,
             encoding="utf-8",
@@ -520,7 +530,7 @@ class TestRichDashboardFeatures:
         assert s["total_leaf_count"] == 169  # 60 LA + 109 CS336
         assert s["measured_leaf_count"] == 3
         assert s["today_changes"] == 1
-        assert s["unlock_ready_count"] == 1
+        assert s["gainable_count"] == 2
         assert s["weak_leaf_count"] == 2
 
         # Raising SVD to 60 (>= 60) removes its historical misconception from weak_leaves.
@@ -558,8 +568,10 @@ class TestRichDashboardFeatures:
         assert pca_leaf["is_measured"] is False
 
         rq = embedded["review_queue"]
+        assert rq["total_eligible"] == 2
         assert [i["name"] for i in rq["items"]] == [
-            "PagedAttention 虚拟分页显存管理与前缀共享"
+            "PagedAttention 虚拟分页显存管理与前缀共享",
+            "奇异值、左右奇异向量与完整 SVD",
         ]
         assert any(i["name"] == "奇异值、左右奇异向量与完整 SVD" for i in rq["weak_leaves"])
 

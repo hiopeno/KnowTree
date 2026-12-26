@@ -29,7 +29,7 @@ from knowtree.briefing.feeds import (
 )
 from knowtree.briefing.curator import build_briefing_curation_prompt, run_briefing_pipeline
 from knowtree.agent_runner import DEFAULT_PRINT_TIMEOUT
-from knowtree.core.review import build_store_review_report
+from knowtree.core.review import DEFAULT_REVIEW_LIMIT, build_store_review_report
 from knowtree.core.scoring import (
     collect_leaves,
 )
@@ -112,11 +112,11 @@ def _cmd_summary(
     if payload["review_due"]:
         due_str = "；".join(
             f"{d['path']}({d['mastery']}"
-            + (f"→{d['unlock_target_mastery']}" if "unlock_target_mastery" in d else "")
+            + (f"→{d['target_mastery']}" if "target_mastery" in d else "")
             + ")"
             for d in payload["review_due"]
         )
-        lines.append(f"待复习到期：{due_str}")
+        lines.append(f"今日可涨分：{due_str}")
 
     output_fn("\n".join(lines))
     return 0
@@ -427,6 +427,13 @@ def _cmd_import_course(
 # ---------------------------------------------------------------------------
 
 
+_GAIN_REASON_LABELS = {
+    "cooldown_ready": "遗忘曲线到期",
+    "recovery": "掉分恢复期",
+    "full_mode": "可巩固涨分",
+}
+
+
 def _cmd_review(
     args: argparse.Namespace,
     store: KnowTreeStore,
@@ -437,22 +444,30 @@ def _cmd_review(
         store,
         today=args.date,
         course_filter=args.course,
+        limit=args.limit,
+        exclude_paths=args.exclude_paths,
     )
     if args.json:
         output_fn(_dump_json(report.to_dict()))
     else:
         lines = [
-            f"# KnowTree 遗忘曲线复习与解锁清单（{report.as_of_date}）", "",
-            f"> 今日可突破上限：**{len(report.items)}** 项", "",
+            f"# KnowTree 今日可巩固涨分清单（{report.as_of_date}）", "",
+            f"> 今日共可涨分：**{report.total_eligible}** 项｜本次按最近变更展示：**{len(report.items)}** 项", "",
         ]
         if not report.items:
-            lines.append("今日暂无冷却到期的遗忘曲线节点，继续按节奏巩固即可！")
+            lines.append("今日暂无符合条件的待巩固涨分节点，继续按节奏学习即可！")
         else:
             for item in report.items:
+                reason_label = _GAIN_REASON_LABELS.get(item.gain_reason, item.gain_reason)
+                seen = (
+                    format_timestamp_minute(item.last_seen_at, report.as_of_date)
+                    if item.last_seen_at
+                    else "-"
+                )
                 note = f" — 历史误区：{item.misconceptions[-1]['content']}" if item.misconceptions else ""
                 lines.append(f"- [ ] `{item.path}`：`{item.mastery}`（{item.label}，"
-                             f"今日巩固可解锁 `{item.unlock_target_mastery}`，"
-                             f"上次巩固 `{item.last_applied_date}`）{note}")
+                             f"{reason_label}，今日答对可升至 `{item.target_mastery}`，"
+                             f"最近变更 `{seen}`）{note}")
         output_fn("\n".join(lines))
     return 0
 
@@ -547,7 +562,7 @@ def _cmd_export_viz(
             f"已导出本地可视化看板：{out_path.resolve()} "
             f"（学科 {s['discipline_count']}｜课程 {s['course_count']}｜"
             f"实测叶 {s['measured_leaf_count']}｜平均分 {s['average_mastery']}｜"
-            f"到期解锁 {s['unlock_ready_count']}）"
+            f"今日可涨分 {s['gainable_count']}）"
         )
     return 0
 
@@ -760,9 +775,11 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--date")
     imp.add_argument("--json", action="store_true")
 
-    review = add("review", "List forgetting-curve review items", _cmd_review)
+    review = add("review", "List today's gainable consolidation items", _cmd_review)
     review.add_argument("--course")
     review.add_argument("--date")
+    review.add_argument("--limit", type=_parse_int_strict, default=DEFAULT_REVIEW_LIMIT)
+    review.add_argument("--exclude-path", dest="exclude_paths", action="append", default=None)
     review.add_argument("--json", action="store_true")
 
     history = add("history", "Read daily change history", _cmd_history)

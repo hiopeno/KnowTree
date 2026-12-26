@@ -20,7 +20,7 @@
       { label: "已实测 / 总知识点", val: (s.measured_leaf_count || 0) + " / " + (s.total_leaf_count || 0), sub: "已对话实测叶子与预设大纲总计" },
       { label: "全局平均掌握度", val: String(s.average_mastery || 0), sub: "0 ~ 100 纯整数课程均值" },
       { label: "今日变更数", val: String(s.today_changes || 0), sub: "日期 " + ((DATA.meta && DATA.meta.as_of_date) || "-") },
-      { label: "遗忘曲线到期解锁", val: String(s.unlock_ready_count || 0), sub: "到期可突破 +10 · 薄弱/误区 " + (s.weak_leaf_count || 0) }
+      { label: "今日可巩固涨分", val: String(s.gainable_count || 0), sub: "今日答对可 +10 · 薄弱/误区 " + (s.weak_leaf_count || 0) }
     ];
     document.getElementById("kpi-grid").innerHTML = cards.map(c =>
       '<div class="kpi-card"><div class="kpi-label">' + esc(c.label) +

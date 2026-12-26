@@ -14,7 +14,7 @@ from knowtree.briefing.feeds import (
 from knowtree.setup.integrations import COMPANION_PROTOCOL_INSTRUCTIONS
 from knowtree.core.models import ERR_INVALID_ARGUMENT, NonLeafPolicy, Signal, SourceKind
 from knowtree.core.queries import build_get_payload, build_history_payload, build_search_payload, build_summary_payload
-from knowtree.core.review import build_store_review_report
+from knowtree.core.review import DEFAULT_REVIEW_LIMIT, build_store_review_report
 from knowtree.core.storage import KnowTreeError, KnowTreeStore
 from knowtree.core.attachments import normalize_source_inputs
 
@@ -56,8 +56,9 @@ TOOLS = [
                               "allow_new_module": _BOOL, "non_leaf_policy": {"type": "string", "enum": ["fallback", "reject"]},
                               "date": _STRING}, ["path", "value"]),
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}},
-    {"name": "knowtree_review", "description": "List due forgetting-curve review items.",
-     "inputSchema": _schema({"course": _STRING, "date": _STRING}),
+    {"name": "knowtree_review", "description": "List today's gainable knowledge nodes (measured + previously changed across cooldown_ready, recovery, and full_mode), sorted by last_seen_at descending. Returns total_eligible, count, and per-item learned_points/misconceptions/insights for one-by-one quizzing. Stateless default limit is 10 (1..50); pass exclude_paths to skip already-quizzed non-gained items in the same session.",
+     "inputSchema": _schema({"course": _STRING, "date": _STRING, "limit": _INT,
+                              "exclude_paths": {"type": "array", "items": _STRING}}),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "knowtree_history", "description": "Read recent change history.",
      "inputSchema": _schema({"days": _INT, "filter_date": _STRING, "date": _STRING,
@@ -129,8 +130,22 @@ def call_tool(store: KnowTreeStore, name: str, args: dict[str, Any]) -> dict[str
                                  today=args.get("date"))
         return {"ok": True, "update": outcome.to_dict()}
     if name == "knowtree_review":
-        return build_store_review_report(store, today=args.get("date"),
-                                         course_filter=args.get("course")).to_dict()
+        limit = args.get("limit", DEFAULT_REVIEW_LIMIT)
+        if limit is None:
+            limit = DEFAULT_REVIEW_LIMIT
+        exclude_paths = args.get("exclude_paths")
+        if exclude_paths is not None and (
+            not isinstance(exclude_paths, list)
+            or not all(isinstance(p, str) for p in exclude_paths)
+        ):
+            raise TypeError("exclude_paths must be an array of strings")
+        return build_store_review_report(
+            store,
+            today=args.get("date"),
+            course_filter=args.get("course"),
+            limit=limit,
+            exclude_paths=exclude_paths,
+        ).to_dict()
     if name == "knowtree_history":
         return build_history_payload(store, days=args.get("days", 7),
                                      date=args.get("date"), filter_date=args.get("filter_date"),

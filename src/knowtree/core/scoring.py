@@ -433,6 +433,39 @@ def is_ebbinghaus_cooldown_ready(
     return eligible is not None and today_date >= eligible
 
 
+def get_today_gain_info(
+    node: LeafNode,
+    ceiling_mode: CeilingMode | str,
+    today: date | str | None = None,
+    *,
+    cooldown_days: Sequence[int] = EBBINGHAUS_COOLDOWN_DAYS,
+) -> tuple[str, int] | None:
+    """Return `(gain_reason, target_mastery)` if `applied` today immediately raises mastery.
+
+    Excludes untouched nodes (`not is_measured` or missing `last_seen_at`),
+    already-mastered nodes (`100`), same-day `applied` nodes, and nodes that
+    would be skipped as `cooldown_anchored` or `cooldown_active`.
+    """
+    if not node.is_measured or not node.last_seen_at or node.mastery >= MAX_MASTERY:
+        return None
+    anchor = resolve_date(today)
+    if node.last_applied_date == anchor.isoformat():
+        return None
+
+    mode = CeilingMode(ceiling_mode)
+    if mode == CeilingMode.FULL:
+        target = min(MAX_MASTERY, node.mastery + STEP_UP)
+        return ("full_mode", target) if target > node.mastery else None
+    if node.mastery < node.ceiling:
+        target = min(node.ceiling, node.mastery + STEP_UP)
+        return ("recovery", target) if target > node.mastery else None
+    if is_ebbinghaus_cooldown_ready(node, mode, anchor, cooldown_days=cooldown_days):
+        new_ceiling = min(MAX_MASTERY, (node.stage + 1) * STAGE_STEP)
+        target = min(new_ceiling, node.mastery + STEP_UP)
+        return ("cooldown_ready", target) if target > node.mastery else None
+    return None
+
+
 def round_half_up_div(numerator: int, denominator: int) -> int:
     """Pure-integer half-up division (四舍五入) with zero floating-point error."""
     validate_non_negative_int(numerator, "numerator")
