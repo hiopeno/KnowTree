@@ -97,10 +97,41 @@ def test_merge_locks_metadata_status_and_filters_unknown_ids_modules(raw):
     {"items": [{"id": "0", "tags": [1]}]},
     {"items": [{"id": "0", "related_modules": "Agent/运行时"}]},
     {"items": [{"id": "0", "title": 42}]},
+    {"overview": "占位"},
+    {"items": [{"id": "0", "title": "占位", "summary": "真实有效的摘要说明。", "takeaway": "【踩坑与边界】真实有效的边界说明。", "tags": ["Harness"]}]},
+    {"items": [{"id": "0", "title": "真实标题说明", "summary": "占位", "takeaway": "【踩坑与边界】真实有效的边界说明。", "tags": ["Harness"]}]},
+    {"items": [{"id": "0", "title": "真实标题说明", "summary": "真实有效的摘要说明。", "takeaway": "【踩坑与边界】占位", "tags": ["Harness"]}]},
+    {"items": [{"id": "0", "title": "真实标题说明", "summary": "真实有效的摘要说明。", "takeaway": "【踩坑与边界】过短", "tags": ["Harness"]}]},
+    {"items": [{"id": "0", "title": "真实标题说明", "summary": "真实有效的摘要说明。", "takeaway": "【踩坑与边界】真实有效的边界说明。", "tags": ["占位", "TBD"]}]},
 ])
 def test_merge_rejects_invalid_output_and_floats_even_in_ignored_metadata(raw, changes):
     with pytest.raises((ValueError, TypeError)):
         c.validate_and_merge_curated_report(raw, dict(payload(), **changes), allowed_modules=[])
+
+
+def test_merge_deduplicates_tags_and_retries_on_placeholder_output(store, raw):
+    data = payload()
+    data["items"][0]["tags"] = ["Harness", "事件流", "Harness"]
+    merged = c.validate_and_merge_curated_report(raw, data, allowed_modules=["Agent/运行时"])
+    assert merged.items[0].tags == ["Harness", "事件流"]
+
+    placeholder_json = json.dumps({
+        "overview": "本轮有若干真实候选条目。",
+        "items": [{"id": "0", "title": "占位", "summary": "占位", "takeaway": "【踩坑与边界】占位", "tags": ["占位", "占位"]}],
+    }, ensure_ascii=False)
+    prompts = []
+
+    def runner(prompt, **kwargs):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return 0, placeholder_json, ""
+        return 0, json.dumps(payload(), ensure_ascii=False), ""
+
+    report = c.curate_briefing(store, raw, runner_fn=runner)
+    assert len(prompts) == 2
+    assert "严禁输出任何" in prompts[0]
+    assert "占位" in prompts[1] and "上次输出无效" in prompts[1]
+    assert report.items[0].title == "精炼标题"
 
 
 @pytest.mark.parametrize("failure", [
@@ -356,21 +387,21 @@ def test_cli_curate_zero_new_preserves_existing_and_include_seen_overwrites(stor
         return 0, json.dumps({
             "overview": f"精炼第 {len(calls)} 次",
             "items": [{
-                "id": item_id, "title": f"标题 {len(calls)}", "summary": "摘要",
-                "takeaway": "【设计取舍】边界", "tags": ["Harness", "上下文"],
+                "id": item_id, "title": f"精炼标题第 {len(calls)} 版", "summary": "精炼后的真实核心事实摘要。",
+                "takeaway": "【设计取舍】明确说明方案前提与代价。", "tags": ["Harness", "上下文"],
             }],
         }), ""
     monkeypatch.setattr(agent, "run_agent_prompt", fake_runner)
     base = ["briefing", "curate", "--data-dir", str(store.data_dir), "--date", "2026-12-19", "--json"]
     out, err = [], []
     assert main(base, output_fn=out.append, error_fn=err.append) == 0, err
-    assert json.loads(out[-1])["items"][0]["title"] == "标题 1"
+    assert json.loads(out[-1])["items"][0]["title"] == "精炼标题第 1 版"
     # Second run finds 0 new unread items -> skips LLM and keeps existing curated item
     assert main(base, output_fn=out.append, error_fn=err.append) == 0, err
     second = json.loads(out[-1])
-    assert len(calls) == 1 and [i["title"] for i in second["items"]] == ["标题 1"]
+    assert len(calls) == 1 and [i["title"] for i in second["items"]] == ["精炼标题第 1 版"]
     assert second["overview"] == "精炼第 1 次"
     # Explicit --include-seen re-curates and overwrites
     assert main([*base, "--include-seen"], output_fn=out.append, error_fn=err.append) == 0, err
     third = json.loads(out[-1])
-    assert len(calls) == 2 and [i["title"] for i in third["items"]] == ["标题 2"]
+    assert len(calls) == 2 and [i["title"] for i in third["items"]] == ["精炼标题第 2 版"]

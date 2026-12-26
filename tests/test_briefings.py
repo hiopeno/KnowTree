@@ -638,3 +638,50 @@ def test_fetch_timeout_reports_timeout_hint_instead_of_down_service(tmp_path, ex
     assert "请求超时（超过 30s）" in status.error
     assert "--timeout" in status.error
     assert "是否已启动" not in status.error
+
+
+def test_fetch_briefings_limits_arxiv_concurrency_to_one(tmp_path: Path) -> None:
+    directory = tmp_path / "briefings"
+    feeds = [
+        b.FeedConfig("arxiv-1", "arXiv 1", "arxiv", "https://example.test/arxiv/1"),
+        b.FeedConfig("arxiv-2", "arXiv 2", "arxiv", "https://example.test/arxiv/2"),
+        b.FeedConfig("github-1", "GH 1", "github", "https://example.test/github/1"),
+        b.FeedConfig("github-2", "GH 2", "github", "https://example.test/github/2"),
+    ]
+    b.save_feeds_config(directory, feeds)
+    lock = threading.Lock()
+    active: dict[str, int] = {}
+    max_active: dict[str, int] = {}
+
+    def fetch(url: str, *, timeout: int) -> bytes:
+        channel = "arxiv" if "/arxiv/" in url else "github"
+        with lock:
+            active[channel] = active.get(channel, 0) + 1
+            max_active[channel] = max(max_active.get(channel, 0), active[channel])
+        time.sleep(0.05)
+        with lock:
+            active[channel] -= 1
+        key = url.rsplit("/", 1)[-1]
+        return f"<rss><channel><item><guid>{channel}-{key}</guid><title>{channel}-{key}</title></item></channel></rss>".encode()
+
+    report = b.fetch_briefings(directory, fetch_fn=fetch, per_channel_concurrency=2)
+    assert max_active["arxiv"] == 1
+    assert max_active["github"] == 2
+    assert len(report.items) == 4
+
+
+def test_save_curated_briefing_prefers_raw_title_in_seen(tmp_path: Path) -> None:
+    raw_item = b.BriefingItem("item-1", "feed-1", "Feed 1", "x", "Original Raw Title", "https://x.com/a/1")
+    curated_payload = {
+        "date": "2026-12-26",
+        "overview": "本轮入选一条真实内容。",
+        "items": [{
+            "id": "item-1", "feed_id": "feed-1", "feed_name": "Feed 1", "channel": "x",
+            "title": "精炼后的中文标题", "url": "https://x.com/a/1",
+            "takeaway": "【踩坑与边界】明确说明了失效条件与防护措施。",
+        }],
+        "sources_status": [],
+    }
+    b.save_curated_briefing(tmp_path, curated_payload, date="2026-12-26", extra_seen_items=[raw_item])
+    seen = b.load_seen(tmp_path)
+    assert seen["items"]["item-1"]["title"] == "Original Raw Title"

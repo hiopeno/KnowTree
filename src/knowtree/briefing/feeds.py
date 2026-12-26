@@ -210,6 +210,14 @@ def _date(value: str) -> str:
 
 DEFAULT_FETCH_TIMEOUT = 30
 DEFAULT_PER_CHANNEL_CONCURRENCY = 2
+CHANNEL_MAX_CONCURRENCY: dict[str, int] = {
+    # arXiv API rate-limits concurrent requests with HTTP 429.
+    "arxiv": 1,
+}
+CHANNEL_MIN_INTERVAL_SECONDS: dict[str, int] = {
+    # arXiv API guidance recommends spacing sequential requests by >= 3s.
+    "arxiv": 3,
+}
 CHANNEL_MIN_SINCE_HOURS: dict[str, int] = {
     # arXiv API `published` reflects submission time rather than announcement time
     # (review + weekend delay typically lags 24–85h); `seen.json` handles dedup.
@@ -462,7 +470,12 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
     fetch = fetch_fn or fetch_feed_bytes
     total = len(target_feeds)
     channels = list(dict.fromkeys(feed.channel for feed in target_feeds))
-    channel_sems = {channel: threading.Semaphore(per_channel_concurrency) for channel in channels}
+    channel_sems = {
+        channel: threading.Semaphore(max(1, min(per_channel_concurrency, CHANNEL_MAX_CONCURRENCY.get(channel, per_channel_concurrency))))
+        for channel in channels
+    }
+    channel_last_done: dict[str, float] = {}
+    apply_pacing = fetch_fn is None
     progress_lock = threading.Lock()
     completed = ok_count = fail_count = fetched_total = new_total = 0
     fetch_started = time.monotonic()
@@ -475,6 +488,13 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
         status: FeedFetchStatus
         kept_items: list[BriefingItem] = []
         with channel_sems[feed.channel]:
+            min_interval = CHANNEL_MIN_INTERVAL_SECONDS.get(feed.channel, 0) if apply_pacing else 0
+            if min_interval > 0:
+                last_done = channel_last_done.get(feed.channel)
+                if last_done is not None:
+                    remaining = min_interval - (time.monotonic() - last_done)
+                    if remaining > 0:
+                        time.sleep(remaining)
             started = time.monotonic()
             if progress_fn:
                 with progress_lock:
@@ -508,6 +528,9 @@ def fetch_briefings(briefings_dir: Path, *, feed_id: str | None = None, save: bo
                 else:
                     error = str(exc)
                 status = FeedFetchStatus(feed.id, feed.name, feed.channel, False, error=error)
+            finally:
+                if min_interval > 0:
+                    channel_last_done[feed.channel] = time.monotonic()
         duration_ms = int((time.monotonic() - started) * 1000)
         with progress_lock:
             completed += 1
@@ -632,7 +655,7 @@ def save_curated_briefing(briefings_dir: Path, payload: dict[str, Any], *, date:
                 if old.overview and old.overview != _EMPTY_CURATED_OVERVIEW and old.overview != report.overview:
                     report.overview = f"{report.overview}\n{old.overview}" if report.overview else old.overview
     seen = load_seen(briefings_dir)
-    _register_items(seen, [*report.items, *extra_seen_items], report.date)
+    _register_items(seen, [*extra_seen_items, *report.items], report.date)
     atomic_write_json(target, report.to_dict())
     save_seen(briefings_dir, seen)
     return report
