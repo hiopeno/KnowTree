@@ -443,13 +443,16 @@ def get_today_gain_info(
     """Return `(gain_reason, target_mastery)` if `applied` today immediately raises mastery.
 
     Excludes untouched nodes (`not is_measured` or missing `last_seen_at`),
-    already-mastered nodes (`100`), same-day `applied` nodes, and nodes that
-    would be skipped as `cooldown_anchored` or `cooldown_active`.
+    already-mastered nodes (`100`), same-day `applied` nodes, nodes already
+    seen/changed today (`last_seen_at[:10] >= today`, preventing same-day quiz
+    loops on `recovery`/`full_mode` nodes), and nodes that would be skipped as
+    `cooldown_anchored` or `cooldown_active`.
     """
     if not node.is_measured or not node.last_seen_at or node.mastery >= MAX_MASTERY:
         return None
     anchor = resolve_date(today)
-    if node.last_applied_date == anchor.isoformat():
+    today_str = anchor.isoformat()
+    if node.last_applied_date == today_str or node.last_seen_at[:10] >= today_str:
         return None
 
     mode = CeilingMode(ceiling_mode)

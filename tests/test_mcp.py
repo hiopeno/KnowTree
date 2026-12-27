@@ -206,10 +206,26 @@ def test_mcp_review_gainable_recency_limit_exclude_and_validation(tmp_path: Path
     assert [it["name"] for it in excluded["items"]] == ["恢复节点", "概念10"]
 
     # Committing applied today automatically removes the gained node from eligible pool
-    store.update_node("前沿课/推理/到期节点", "applied", today="2026-12-26")
+    store.update_node(
+        "前沿课/推理/到期节点", "applied",
+        today="2026-12-26", now_iso="2026-12-26T10:00:00+08:00",
+    )
     after_apply = call_tool(store, "onetree_review", {"date": "2026-12-26"})
     assert after_apply["total_eligible"] == 11
     assert all(it["name"] != "到期节点" for it in after_apply["items"])
+
+    # Marking a recovery node (ceiling >= 20) unfamiliar today removes it from today's queue
+    # (no same-day #1 repeat loop), and surfaces it at #1 the very next day.
+    store.update_node(
+        "前沿课/推理/恢复节点", "unfamiliar",
+        today="2026-12-26", now_iso="2026-12-26T18:29:38+08:00",
+    )
+    same_day = call_tool(store, "onetree_review", {"date": "2026-12-26"})
+    assert same_day["total_eligible"] == 10
+    assert all(it["name"] != "恢复节点" for it in same_day["items"])
+    next_day = call_tool(store, "onetree_review", {"date": "2026-12-27"})
+    assert next_day["items"][0]["name"] == "恢复节点"
+    assert next_day["items"][0]["gain_reason"] == "recovery"
 
     # Invalid arguments
     for bad_limit in (0, -1, 51, "5", True):

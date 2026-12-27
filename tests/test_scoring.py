@@ -1656,3 +1656,25 @@ class TestSchemaSerializationAndInvariants:
             evidence_count=1,
         )
         assert get_today_gain_info(anchored_pending, CeilingMode.EBBINGHAUS, "2026-12-26") is None
+
+        # 5. Same-day seen/changed recovery and full_mode nodes stay out today, return tomorrow
+        pulse_like = LeafNode(
+            id="r2", name="PULSE", mastery=20, ceiling=20,
+            last_applied_date="2026-12-20", last_seen_at="2026-12-20T10:00:00+08:00",
+            evidence_count=2,
+        )
+        apply_signal(
+            pulse_like, Signal.UNFAMILIAR, CeilingMode.EBBINGHAUS,
+            today="2026-12-27", now_iso="2026-12-27T18:29:38+08:00",
+        )
+        assert pulse_like.mastery == 10 and pulse_like.ceiling == 20 and pulse_like.last_applied_date is None
+        assert get_today_gain_info(pulse_like, CeilingMode.EBBINGHAUS, "2026-12-27") is None
+        assert get_today_gain_info(pulse_like, CeilingMode.EBBINGHAUS, "2026-12-28") == ("recovery", 20)
+
+        full_touched = make_leaf("f3", "线性代数回归", 60, CeilingMode.FULL)
+        apply_signal(
+            full_touched, Signal.EXPOSED, CeilingMode.FULL,
+            today="2026-12-27", now_iso="2026-12-27T14:00:00+08:00",
+        )
+        assert get_today_gain_info(full_touched, CeilingMode.FULL, "2026-12-27") is None
+        assert get_today_gain_info(full_touched, CeilingMode.FULL, "2026-12-28") == ("full_mode", 70)
