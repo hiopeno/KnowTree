@@ -80,7 +80,7 @@ onetree --help && which onetree-mcp
 
 ### 3.2 一体化初始化（Skills + 用户画像 + 知识树 + MCP + Sticky Rule）
 
-Skill 源文件位于仓库内的 `skill/onetree-learning/SKILL.md` 与 `skill/onetree-curriculum/SKILL.md`。`--target` 控制目标客户端：`agents`（默认，对应 Codex）、`antigravity`、`claude`、`all`（全部三个）。建议始终加上 `--install-sticky-rule`。
+Skill 源文件位于仓库内的 `skill/onetree/SKILL.md`（按需建树参考文档为同目录下的 `skill/onetree/references/curriculum.md`，不单独暴露为顶层 Skill）。`--target` 控制目标客户端：`agents`（默认，对应 Codex）、`antigravity`、`claude`、`all`（全部三个）。建议始终加上 `--install-sticky-rule`。
 
 ```bash
 # 路径 A（推荐首次体验）：离线快速初始化，使用内置 4 门默认课程模板，不依赖 `agy`
@@ -110,18 +110,15 @@ python3 scripts/remove_skills.py --yes
 ```bash
 # Antigravity / Codex / 兼容 .agents/skills 的客户端
 mkdir -p ~/.agents/skills
-ln -s "$(pwd)/skill/onetree-learning" ~/.agents/skills/onetree-learning
-ln -s "$(pwd)/skill/onetree-curriculum" ~/.agents/skills/onetree-curriculum
+ln -s "$(pwd)/skill/onetree" ~/.agents/skills/onetree
 
 # 或挂载到 Antigravity 全局配置目录
 mkdir -p ~/.gemini/config/skills
-ln -s "$(pwd)/skill/onetree-learning" ~/.gemini/config/skills/onetree-learning
-ln -s "$(pwd)/skill/onetree-curriculum" ~/.gemini/config/skills/onetree-curriculum
+ln -s "$(pwd)/skill/onetree" ~/.gemini/config/skills/onetree
 
 # Claude Code
 mkdir -p ~/.claude/skills
-ln -s "$(pwd)/skill/onetree-learning" ~/.claude/skills/onetree-learning
-ln -s "$(pwd)/skill/onetree-curriculum" ~/.claude/skills/onetree-curriculum
+ln -s "$(pwd)/skill/onetree" ~/.claude/skills/onetree
 ```
 
 ## 4. 前沿简报与本地 RSSHub 配置（可选）

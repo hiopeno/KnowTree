@@ -472,7 +472,7 @@ def _collect_interactive_plan(args: argparse.Namespace, specs_dir: Path,
     mode_desc = (
         "离线内置预设模板模式"
         if use_builtin
-        else f"Agent 实时联网检索建树模式（模型：{args.model} + onetree-curriculum）"
+        else f"Agent 实时联网检索建树模式（模型：{args.model}）"
     )
     output_fn(f"\n=== 步骤 2/3：用户信息记录与课程选择（{mode_desc}） ===")
     education = existing_user.education if existing_user else (
@@ -690,7 +690,7 @@ def _import_single_course(
         for attempt in range(1, total_attempts + 1):
             retry_tag = f"（第 {attempt}/{total_attempts} 次尝试）" if attempt > 1 else ""
             output_fn(
-                f"  {index_label} [Agent:{model}] 正在配合 onetree-curriculum 检索并构建《{entry['name']}》{retry_tag}..."
+                f"  {index_label} [Agent:{model}] 正在检索并构建《{entry['name']}》{retry_tag}..."
             )
             prompt = build_curriculum_prompt(
                 course_entry=entry,

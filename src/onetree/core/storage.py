@@ -645,7 +645,7 @@ class OneTreeStore:
         today: date | str | None = None,
         now_iso: str | None = None,
     ) -> Course:
-        """Validate a curriculum spec JSON (from `onetree-curriculum`) and persist it."""
+        """Validate a curriculum spec JSON (from curriculum builder / spec) and persist it."""
         course = validate_and_build_course_spec(
             spec,
             rating_override=rating_override,

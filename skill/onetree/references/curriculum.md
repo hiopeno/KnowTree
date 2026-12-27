@@ -1,16 +1,4 @@
----
-name: onetree-curriculum
-description: >-
-  Web-assisted course curriculum builder for OneTree. Activate when the user
-  wants to add, initialize, or expand a course/subject by name (e.g., "帮我添加
-  CS336", "初始化 MIT 6.S081 课程目录", "把概率论加入知识树"). Searches authoritative
-  syllabi, lecture notes, textbooks, or curated blogs, structures a drift-proof
-  L3 module + L4 atomic concept tree, gets user confirmation and course-level
-  5-tier self-assessment, and deterministically imports it via
-  `onetree import-course`.
----
-
-# OneTree Course Curriculum Builder (Anti-Drift Sub-Skill)
+# OneTree Course Curriculum Reference (On-Demand)
 
 > **Core Principle (LLM Researches & Structures, Python Validates & Persists)**: Use web search to ground every course in authoritative sources, preserve the official course directory and its unit boundaries whenever available, ask **only one course-level 5-tier rating**, and persist strictly via `onetree import-course` (never hand-edit `data/trees/*.json`). When no explicit directory exists, organize concepts by coherent knowledge domain rather than week or lecture.
 

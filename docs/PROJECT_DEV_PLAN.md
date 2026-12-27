@@ -30,8 +30,9 @@ OneTree/
 ├── docs/
 │   └── PROJECT_DEV_PLAN.md              # 本架构与接口规范文档
 ├── skill/
-│   ├── onetree-learning/SKILL.md       # 日常伴随式学习协议 Skill
-│   └── onetree-curriculum/SKILL.md     # 联网检索课程目录（忠于官方目录优先）子 Skill
+│   └── onetree/
+│       ├── SKILL.md                    # 唯一对外暴露的伴随式学习协议 Skill
+│       └── references/curriculum.md    # 按需读取的联网建树参考规则（不暴露为独立 Skill）
 ├── scripts/
 │   ├── init_skills.py                   # 一体化初始化薄包装入口（调用 onboarding / curriculum_agent）
 │   ├── remove_skills.py                 # 独立安全卸载各客户端 OneTree Skills
@@ -218,7 +219,7 @@ OneTree/
 - **内置默认课程（4 门）**：
   - 冷启动基础课（`cold_start / full`）：**`线性代数`**（10 模块 / 60 知识点）
   - 自选前沿课（`added / ebbinghaus`）：**`CS336`**（17 模块 / 109 知识点）、**`Learn Claude Code`**（忠实映射 `s01`–`s17` 共 17 模块 / 98 知识点）、**`CMU 11-768`**（忠实映射 Fall 2026 官方大纲 23 模块 / 138 知识点）
-- **忠于课程官方目录优先（`onetree-curriculum` + `validate_and_build_course_spec`）**：
+- **忠于课程官方目录优先（`skill/onetree/references/curriculum.md` + `validate_and_build_course_spec`）**：
   - 优先联网检索最新一期/最新年份官方课程主页、GitHub 仓库或经典教材目录；
   - 有明确官方分节/章目录时 1:1 忠实保留官方分层与顺序（上限 `30` 个 L3 模块、`12` 个 L4 概念/模块、`200` 个总概念/课程），仅剔除纯行政日程噪声；
   - 仅在实在找不到明确官方目录时才由 Agent 自行归纳 5~10 个概念模块；

@@ -1,5 +1,5 @@
 ---
-name: onetree-learning
+name: onetree
 description: >-
   Personal dynamic knowledge tree and adaptive learning companion backed by the
   local `onetree` CLI and MCP server. Activate during technical, scientific, or
@@ -91,7 +91,7 @@ Only when the queried branch (or `summary.review_due`) contains an `ebbinghaus` 
    ```bash
    onetree set --path "线性代数/Ch7 奇异值分解（Singular Value Decomposition）/奇异值、左右奇异向量与完整 SVD" --value 60 --note "用户手动纠偏" --json
    ```
-4. **New Courses/Topics**: If the user wants to add a brand-new subject not in `summary`, delegate to the **`onetree-curriculum`** sub-skill (web-researched syllabus → user preview → `onetree import-course --spec <file> --json`), or use `onetree import-course --builtin "<课程>" --rating <0|10|30|60|90> --json`.
+4. **New Courses/Topics**: If the user wants to add a brand-new subject not in `summary`, read `references/curriculum.md` in this skill directory and follow its workflow (web-researched syllabus → user preview → `onetree import-course --spec <file> --json`), or use `onetree import-course --builtin "<课程>" --rating <0|10|30|60|90> --json`.
 
 ## On-Demand Consolidation Quiz, History & Frontier Briefings
 

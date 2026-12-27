@@ -13,8 +13,8 @@ from onetree.core.storage import OneTreeStore
 from onetree.core.templates import build_course_from_template, find_template
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SKILL_MD = REPO_ROOT / "skill" / "onetree-learning" / "SKILL.md"
-CURRICULUM_SKILL_MD = REPO_ROOT / "skill" / "onetree-curriculum" / "SKILL.md"
+SKILL_MD = REPO_ROOT / "skill" / "onetree" / "SKILL.md"
+CURRICULUM_REF_MD = REPO_ROOT / "skill" / "onetree" / "references" / "curriculum.md"
 README_MD = REPO_ROOT / "README.md"
 SETUP_FOR_AI_MD = REPO_ROOT / "SETUP_FOR_AI.md"
 
@@ -67,7 +67,7 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
 
 
 # ---------------------------------------------------------------------------
-# 1. SKILL.md, onetree-curriculum/SKILL.md & README.md Contract Compliance
+# 1. SKILL.md, references/curriculum.md & README.md Contract Compliance
 # ---------------------------------------------------------------------------
 
 
@@ -79,7 +79,9 @@ class TestSkillDocumentContract:
         assert 80 <= line_count <= 120, f"Expected 80..120 lines, got {line_count}"
 
         fm, body = _parse_frontmatter(text)
-        assert fm.get("name") == "onetree-learning"
+        assert fm.get("name") == "onetree"
+        assert not (REPO_ROOT / "skill" / "onetree-curriculum").exists()
+        assert not (REPO_ROOT / "skill" / "onetree-learning").exists()
         assert fm.get("description") and len(fm["description"]) >= 40
         assert "onetree" in fm["description"]
 
@@ -134,7 +136,7 @@ class TestSkillDocumentContract:
             "--full",
             "onetree set",
             "onetree import-course --builtin",
-            "onetree-curriculum",
+            "references/curriculum.md",
             "onetree import-course",
             "onetree review",
             "onetree_review",
@@ -160,15 +162,12 @@ class TestSkillDocumentContract:
         assert "非常熟悉" not in text
         assert "onetree_briefing(days=7" not in text
 
-    def test_curriculum_subskill_frontmatter_and_anti_drift_guardrails(self) -> None:
-        assert CURRICULUM_SKILL_MD.exists(), f"Missing {CURRICULUM_SKILL_MD}"
-        text = CURRICULUM_SKILL_MD.read_text(encoding="utf-8")
+    def test_curriculum_reference_has_no_frontmatter_and_keeps_anti_drift_guardrails(self) -> None:
+        assert CURRICULUM_REF_MD.exists(), f"Missing {CURRICULUM_REF_MD}"
+        text = CURRICULUM_REF_MD.read_text(encoding="utf-8")
+        assert not text.startswith("---"), "references/curriculum.md must not be a standalone Skill"
         line_count = len(text.splitlines())
-        assert 60 <= line_count <= 120, f"Expected 60..120 lines, got {line_count}"
-
-        fm, body = _parse_frontmatter(text)
-        assert fm.get("name") == "onetree-curriculum"
-        assert fm.get("description") and "import-course" in fm["description"]
+        assert 55 <= line_count <= 110, f"Expected 55..110 lines, got {line_count}"
 
         for token in (
             "LLM Researches & Structures, Python Validates & Persists",
@@ -188,10 +187,9 @@ class TestSkillDocumentContract:
             "掌握",
             "evidence_count = 0",
         ):
-            assert token in body, f"Curriculum SKILL.md missing guardrail: {token!r}"
+            assert token in text, f"references/curriculum.md missing guardrail: {token!r}"
         assert "比较熟悉" not in text
         assert "非常熟悉" not in text
-        assert "onetree_briefing(days=7" not in text
 
     def test_skill_batch_json_example_executes_cleanly_against_cli(
         self,
@@ -243,12 +241,10 @@ class TestSkillDocumentContract:
 
         text = SETUP_FOR_AI_MD.read_text(encoding="utf-8")
         for token in (
-            "skill/onetree-learning/SKILL.md",
-            "skill/onetree-curriculum/SKILL.md",
-            "~/.agents/skills/onetree-learning",
-            "~/.agents/skills/onetree-curriculum",
-            "~/.claude/skills/onetree-learning",
-            "~/.claude/skills/onetree-curriculum",
+            "skill/onetree/SKILL.md",
+            "skill/onetree/references/curriculum.md",
+            "~/.agents/skills/onetree",
+            "~/.claude/skills/onetree",
             "onetree import-course",
             "Smoke Test",
             "onetree set",

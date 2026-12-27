@@ -216,7 +216,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     )
 
     discovered = mod.discover_skills()
-    assert [p.name for p in discovered] == ["onetree-curriculum", "onetree-learning"]
+    assert [p.name for p in discovered] == ["onetree"]
 
     # 1. --non-interactive --dry-run creates neither symlinks nor data dir
     out: list[str] = []
@@ -259,9 +259,9 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         which_fn=lambda _: "/Users/me/.local/bin/onetree",
     )
     assert code == 0, "\n".join(out)
-    assert (fake_home / ".agents" / "skills" / "onetree-learning").is_symlink()
-    assert (fake_home / ".gemini" / "config" / "skills" / "onetree-curriculum").is_symlink()
-    assert (fake_home / ".claude" / "skills" / "onetree-learning").is_symlink()
+    assert (fake_home / ".agents" / "skills" / "onetree").is_symlink()
+    assert (fake_home / ".gemini" / "config" / "skills" / "onetree").is_symlink()
+    assert (fake_home / ".claude" / "skills" / "onetree").is_symlink()
     assert viz_out.is_file()
     # Checkpoint file cleaned up upon full completion
     assert not (fake_home / ".onetree" / ".init_state.json").exists()
@@ -392,7 +392,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
 
     # 6. Conflict protection without --force vs overwrite with --force --copy --skip-data
     conflict_dir = tmp_path / "conflict_skills"
-    existing = conflict_dir / "onetree-learning"
+    existing = conflict_dir / "onetree"
     existing.mkdir(parents=True)
     (existing / "old.txt").write_text("old", encoding="utf-8")
 
@@ -421,7 +421,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
 def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
     tmp_path: Path,
 ) -> None:
-    """Default agent mode invokes Gemini 4 Neon (High) + onetree-curriculum, retries validation errors."""
+    """Default agent mode invokes Gemini 4 Neon (High) curriculum prompt and retries validation errors."""
     mod = onboarding
     fake_home = tmp_path / "home"
     fake_home.mkdir()
@@ -776,7 +776,7 @@ def test_init_skills_stream_json_realtime_progress_rendering(tmp_path: Path) -> 
                 "import json, sys",
                 "events = [",
                 '    {"event":"init","conversation_id":"abcdef1234567890","init":{"model":"gemini-4-neon-high"}},',
-                '    {"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"parameters":{"Path":"/repo/skill/onetree-curriculum/SKILL.md"}}}},',
+                '    {"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"parameters":{"Path":"/repo/skill/onetree/references/curriculum.md"}}}},',
                 '    {"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"search_web","tool_info":{"parameters":{"query":"MIT 18.06 Linear Algebra syllabus"}}}},',
                 '    {"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","duration_seconds":4.2,"usage":{"thinking_tokens":320}}},',
                 '    {"event":"step_update","step_update":{"step_index":4,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"parameters":{"Path":"/tmp/math_linear_algebra_spec.json"}}}},',
@@ -899,42 +899,42 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
     custom_dir.mkdir()
     foreign_target = tmp_path / "foreign_repo"
     foreign_target.mkdir()
-    (custom_dir / "onetree-learning").symlink_to(foreign_target, target_is_directory=True)
+    (custom_dir / "onetree").symlink_to(foreign_target, target_is_directory=True)
 
-    # 1. --dry-run lists all 6 installed OneTree skills across 3 preset dirs without removing
+    # 1. --dry-run lists all 3 installed OneTree skills across 3 preset dirs without removing
     out: list[str] = []
     code = rm_mod.main(["--dry-run"], home_dir=fake_home, output_fn=out.append)
     assert code == 0
-    assert "发现以下 6 项可移除的 OneTree Skill" in "\n".join(out)
-    assert (fake_home / ".agents" / "skills" / "onetree-learning").is_symlink()
+    assert "发现以下 3 项可移除的 OneTree Skill" in "\n".join(out)
+    assert (fake_home / ".agents" / "skills" / "onetree").is_symlink()
 
     # 2. Interactive cancel ('n') keeps everything intact
     out.clear()
     code = rm_mod.main([], home_dir=fake_home, input_fn=lambda _: "n", output_fn=out.append)
     assert code == 0
     assert "已取消" in "\n".join(out)
-    assert (fake_home / ".claude" / "skills" / "onetree-curriculum").is_dir()
+    assert (fake_home / ".claude" / "skills" / "onetree").is_dir()
 
-    # 3. Selective removal (--skill onetree-curriculum --target agents --yes)
+    # 3. Selective removal (--skill onetree --target agents --yes)
     out.clear()
     code = rm_mod.main(
-        ["--skill", "onetree-curriculum", "--target", "agents", "--yes"],
+        ["--skill", "onetree", "--target", "agents", "--yes"],
         home_dir=fake_home,
         output_fn=out.append,
     )
     assert code == 0
-    assert not (fake_home / ".agents" / "skills" / "onetree-curriculum").exists()
-    assert (fake_home / ".agents" / "skills" / "onetree-learning").is_symlink()
+    assert not (fake_home / ".agents" / "skills" / "onetree").exists()
+    assert (fake_home / ".gemini" / "config" / "skills" / "onetree").is_symlink()
 
-    # 4. Full removal (--yes) removes all remaining 5 OneTree skills (symlinks + copies),
+    # 4. Full removal (--yes) removes all remaining 2 OneTree skills (symlink + copy),
     #    while preserving third-party skills AND ~/.onetree learning data!
     out.clear()
     code = rm_mod.main(["--yes"], home_dir=fake_home, output_fn=out.append)
     assert code == 0
-    assert "共移除 5 项" in "\n".join(out)
-    assert not (fake_home / ".agents" / "skills" / "onetree-learning").exists()
-    assert not (fake_home / ".gemini" / "config" / "skills" / "onetree-learning").exists()
-    assert not (fake_home / ".claude" / "skills" / "onetree-curriculum").exists()
+    assert "共移除 2 项" in "\n".join(out)
+    assert not (fake_home / ".agents" / "skills" / "onetree").exists()
+    assert not (fake_home / ".gemini" / "config" / "skills" / "onetree").exists()
+    assert not (fake_home / ".claude" / "skills" / "onetree").exists()
     assert third_party.is_dir()
     assert (fake_home / ".onetree" / "config.json").is_file()
 
@@ -942,7 +942,7 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
     out.clear()
     code = rm_mod.main(["--dir", str(custom_dir), "--yes"], home_dir=fake_home, output_fn=out.append)
     assert code == 1
-    assert (custom_dir / "onetree-learning").is_symlink()
+    assert (custom_dir / "onetree").is_symlink()
 
     out.clear()
     code = rm_mod.main(
@@ -951,7 +951,7 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
         output_fn=out.append,
     )
     assert code == 0
-    assert not (custom_dir / "onetree-learning").exists()
+    assert not (custom_dir / "onetree").exists()
     assert foreign_target.is_dir()  # Never deletes the foreign symlink's target!
 
 

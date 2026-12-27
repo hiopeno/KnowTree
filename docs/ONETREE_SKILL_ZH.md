@@ -1,6 +1,6 @@
 # OneTree 学习伴侣 Skill 中文译解
 
-本文是 [`onetree-learning` Skill](../skill/onetree-learning/SKILL.md) 的中文译文与阅读说明。原 Skill 是 Agent 执行协议；本译解帮助维护者和使用者理解它的流程、约束与边界。若译文与源文件不一致，以源文件为准。
+本文是 [`onetree` Skill](../skill/onetree/SKILL.md) 的中文译文与阅读说明。原 Skill 是 Agent 执行协议；本译解帮助维护者和使用者理解它的流程、约束与边界。若译文与源文件不一致，以源文件为准。
 
 ## 这份 Skill 负责什么
 
@@ -100,7 +100,7 @@
    onetree set --path "线性代数/奇异值分解与矩阵分解/奇异值分解（SVD）" --value 60 --note "用户手动纠偏" --json
    ```
 
-4. **新增课程或主题**：如果用户要添加的主题不在 `summary` 中，使用 `onetree-curriculum` 子 Skill（基于网络资料构建大纲 → 给用户预览 → `onetree import-course --spec <file> --json`）；或者运行 `onetree add-course --name "<课程>" --rating <0|10|30|60|90> [--discipline "<学科>" --modules "<模块1,模块2>"] --json`。后者默认使用 `ebbinghaus` 遗忘曲线模式。
+4. **新增课程或主题**：如果用户要添加的主题不在 `summary` 中，按需读取同目录下的 `references/curriculum.md`（基于网络资料构建大纲 → 给用户预览 → `onetree import-course --spec <file> --json`）；或者运行 `onetree import-course --builtin "<课程>" --rating <0|10|30|60|90> --json`。
 
 ### 按需查看复习和历史
 
