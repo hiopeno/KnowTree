@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for KnowTree storage (`storage.py`) and templates (`templates.py`).
+"""Comprehensive unit tests for OneTree storage (`storage.py`) and templates (`templates.py`).
 
 Covers built-in templates, direct L4 preset leaf creation (`evidence_count=0`,
 `is_measured=False`), anti-drift curriculum spec validation (`import_course_spec`),
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from knowtree.core.models import (
+from onetree.core.models import (
     CeilingMode,
     ChangeSource,
     Course,
@@ -29,26 +29,26 @@ from knowtree.core.models import (
     UpdateStatus,
     UserProfile,
 )
-from knowtree.core.maintenance import reset_interactions
-from knowtree.core.queries import search_nodes
-from knowtree.core.scoring import collect_leaves
-from knowtree.core.storage import (
+from onetree.core.maintenance import reset_interactions
+from onetree.core.queries import search_nodes
+from onetree.core.scoring import collect_leaves
+from onetree.core.storage import (
     AlreadyInitializedError,
     ConfigNotFoundError,
     CourseAlreadyExistsError,
     CourseModuleNotFoundError,
     CourseNotFoundError,
     DEFAULT_DATA_DIR,
-    ENV_KNOWTREE_HOME,
+    ENV_ONETREE_HOME,
     InvalidPathError,
-    KnowTreeStore,
+    OneTreeStore,
     NonLeafTargetError,
     PathNotFoundError,
     atomic_write_json,
     parse_path,
     resolve_data_dir,
 )
-from knowtree.core.templates import (
+from onetree.core.templates import (
     OTHER_KNOWLEDGE_COURSE_IDS,
     OTHER_KNOWLEDGE_COURSE_NAMES,
     OTHER_KNOWLEDGE_TEMPLATES,
@@ -77,9 +77,9 @@ def _init_os_store(
     tmp_path: Path,
     *,
     os_rating: int = 60,
-) -> KnowTreeStore:
+) -> OneTreeStore:
     """Create a clean custom OS course store (no preset L4 leaves) for tree-growth tests."""
-    store = KnowTreeStore(tmp_path)
+    store = OneTreeStore(tmp_path)
     os_course = build_custom_course(
         course_id="cs_os",
         discipline="计算机核心专业课",
@@ -199,7 +199,7 @@ class TestTemplatesAndCurriculumImport:
             for lf in cs_leaves
         )
 
-        store = KnowTreeStore(tmp_path)
+        store = OneTreeStore(tmp_path)
         store.initialize_cold_start(
             user=_make_user(),
             courses=[la, cs336],
@@ -261,7 +261,7 @@ class TestTemplatesAndCurriculumImport:
                 },
             ],
         }
-        store = KnowTreeStore(tmp_path)
+        store = OneTreeStore(tmp_path)
         imported = store.import_course_spec(valid_spec, today="2026-12-12")
         assert imported.course_id == "mit_6s081"
         assert imported.ceiling_mode == CeilingMode.EBBINGHAUS
@@ -431,11 +431,11 @@ class TestDataDirAndAtomicWrites:
         env_dir = tmp_path / "from_env"
         explicit_dir = tmp_path / "from_arg"
 
-        monkeypatch.setenv(ENV_KNOWTREE_HOME, str(env_dir))
+        monkeypatch.setenv(ENV_ONETREE_HOME, str(env_dir))
         assert resolve_data_dir(explicit_dir) == explicit_dir
         assert resolve_data_dir(None) == env_dir
 
-        monkeypatch.delenv(ENV_KNOWTREE_HOME, raising=False)
+        monkeypatch.delenv(ENV_ONETREE_HOME, raising=False)
         assert resolve_data_dir(None) == DEFAULT_DATA_DIR
 
     def test_atomic_write_cleans_temp_files_and_preserves_existing_on_failure(
@@ -465,7 +465,7 @@ class TestDataDirAndAtomicWrites:
         assert list(target.parent.glob("*.tmp")) == []
 
     def test_load_config_raises_when_uninitialized(self, tmp_path: Path) -> None:
-        store = KnowTreeStore(tmp_path)
+        store = OneTreeStore(tmp_path)
         assert store.is_initialized() is False
         with pytest.raises(ConfigNotFoundError):
             store.load_config()
@@ -534,8 +534,8 @@ class TestDynamicPathGrowthAndMatching:
         self,
         tmp_path: Path,
     ) -> None:
-        from knowtree.core.models import ERR_MODULE_NOT_FOUND
-        from knowtree.core.storage import CourseModuleNotFoundError
+        from onetree.core.models import ERR_MODULE_NOT_FOUND
+        from onetree.core.storage import CourseModuleNotFoundError
 
         store = _init_os_store(tmp_path, os_rating=30)
         with pytest.raises(CourseModuleNotFoundError) as exc_info:
@@ -611,7 +611,7 @@ class TestDynamicPathGrowthAndMatching:
         tmp_path: Path,
     ) -> None:
 
-        store = KnowTreeStore(tmp_path)
+        store = OneTreeStore(tmp_path)
         la = build_course_from_template(find_template("线性代数"), 60)
         lcc = build_course_from_template(find_template("Learn Claude Code"), 0)
         store.initialize_cold_start(
@@ -645,7 +645,7 @@ class TestDynamicPathGrowthAndMatching:
         assert res_colon.transition.after == 10
 
         # File lock was created and supports reentrant acquisition
-        assert (tmp_path / ".knowtree.lock").exists()
+        assert (tmp_path / ".onetree.lock").exists()
         with store._write_lock():
             with store._write_lock():
                 assert store.is_initialized() is True
@@ -726,7 +726,7 @@ class TestDynamicPathGrowthAndMatching:
         """Untouched preset L4 leaves promote to GroupNode cleanly (no ghost 基础概念);
         measured L4 leaves preserve their historical mastery in `<L4>/基础概念`.
         """
-        store = KnowTreeStore(tmp_path)
+        store = OneTreeStore(tmp_path)
         la = build_course_from_template(find_template("线性代数"), 60)
         cs336 = build_course_from_template(find_template("CS336"), 0)
         store.initialize_cold_start(user=_make_user(), courses=[la, cs336], today="2026-12-11")
@@ -977,7 +977,7 @@ class TestNonLeafProtectionPolicy:
 
 class TestChangelogSearchAndEdgeCases:
     def test_write_outcome_records_only_nodes_created_by_the_mutation(self, tmp_path: Path) -> None:
-        store = KnowTreeStore(tmp_path / "data")
+        store = OneTreeStore(tmp_path / "data")
         course = build_custom_course(
             course_id="created_paths", discipline="工程", name="创建路径课程",
             initial_rating=0,
@@ -1013,7 +1013,7 @@ class TestChangelogSearchAndEdgeCases:
         assert all(not path.endswith("/基础概念") for path in promoted.created_paths)
 
     def test_other_knowledge_category_alias_and_l1_rejection(self, tmp_path: Path) -> None:
-        store = KnowTreeStore(tmp_path / "data")
+        store = OneTreeStore(tmp_path / "data")
         store.initialize_cold_start(
             user=UserProfile(education="研究生", major="计算机"), courses=[],
             today="2026-12-13",
@@ -1165,7 +1165,7 @@ class TestChangelogSearchAndEdgeCases:
                        if hit.course_id == "cs_os")
 
     def test_update_batch_handles_multiple_other_knowledge_categories_and_aliases(self, tmp_path: Path) -> None:
-        store = KnowTreeStore(tmp_path / "data")
+        store = OneTreeStore(tmp_path / "data")
         outcomes = store.update_batch([
             {"path": "计算机/运行时/REPL", "signal": "unfamiliar"},
             {"path": "CS/网络基础/POSIX 信号", "signal": "applied"},
@@ -1199,7 +1199,7 @@ class TestChangelogSearchAndEdgeCases:
             )
 
     def test_failed_other_knowledge_batch_leaves_no_disk_artifacts(self, tmp_path: Path) -> None:
-        store = KnowTreeStore(tmp_path / "fresh")
+        store = OneTreeStore(tmp_path / "fresh")
         with pytest.raises(CourseNotFoundError):
             store.update_batch([
                 {"path": "计算机/编程语言与运行时/REPL", "signal": "unfamiliar"},
@@ -1228,7 +1228,7 @@ class TestChangelogSearchAndEdgeCases:
         self,
         tmp_path: Path,
     ) -> None:
-        store = KnowTreeStore(tmp_path / "data")
+        store = OneTreeStore(tmp_path / "data")
         spec_dir = tmp_path / "specs"
         spec_dir.mkdir()
 
@@ -1390,7 +1390,7 @@ class TestChangelogSearchAndEdgeCases:
         assert second["changed"] is False
 
     def test_reset_interactions_ignores_mismatched_archived_spec(self, tmp_path: Path) -> None:
-        store = KnowTreeStore(tmp_path / "data")
+        store = OneTreeStore(tmp_path / "data")
         spec_dir = tmp_path / "specs"
         spec_dir.mkdir()
         # Write a different spec sharing the same course_id

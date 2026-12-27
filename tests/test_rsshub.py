@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from knowtree.briefing import rsshub
+from onetree.briefing import rsshub
 
 
 def _make_rsshub(tmp_path: Path) -> Path:

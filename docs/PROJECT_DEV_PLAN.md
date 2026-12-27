@@ -1,6 +1,6 @@
-# KnowTree：个人动态知识树与伴随式学习系统架构规范
+# OneTree：个人动态知识树与伴随式学习系统架构规范
 
-> **文档说明**：本文档已与当前代码库完全对齐，作为 KnowTree 的唯一架构与接口契约规范（取代早期 Phase 1~5 开发草稿）。
+> **文档说明**：本文档已与当前代码库完全对齐，作为 OneTree 的唯一架构与接口契约规范（取代早期 Phase 1~5 开发草稿）。
 
 ---
 
@@ -24,27 +24,27 @@
 
 ### 2.1 仓库与数据目录结构
 ```text
-KnowTree/
-├── pyproject.toml                       # Python 3.11+ 项目配置，注册 `knowtree` CLI
+OneTree/
+├── pyproject.toml                       # Python 3.11+ 项目配置，注册 `onetree` CLI
 ├── README.md                            # 使用说明与常用命令
 ├── docs/
 │   └── PROJECT_DEV_PLAN.md              # 本架构与接口规范文档
 ├── skill/
-│   ├── knowtree-learning/SKILL.md       # 日常伴随式学习协议 Skill
-│   └── knowtree-curriculum/SKILL.md     # 联网检索课程目录（忠于官方目录优先）子 Skill
+│   ├── onetree-learning/SKILL.md       # 日常伴随式学习协议 Skill
+│   └── onetree-curriculum/SKILL.md     # 联网检索课程目录（忠于官方目录优先）子 Skill
 ├── scripts/
 │   ├── init_skills.py                   # 一体化初始化薄包装入口（调用 onboarding / curriculum_agent）
-│   ├── remove_skills.py                 # 独立安全卸载各客户端 KnowTree Skills
+│   ├── remove_skills.py                 # 独立安全卸载各客户端 OneTree Skills
 │   ├── clean_local_data.py              # 本地课程、curriculum、知识树、锁文件与看板清理脚本
 │   └── open_dashboard.py                # 前台运行本地交互看板（实时日志、Ctrl+C 联动停止 RSSHub）
-├── data/                                # 默认本地学习数据目录（支持 $KNOWTREE_HOME / --data-dir 覆盖，已 gitignore）
+├── data/                                # 默认本地学习数据目录（支持 $ONETREE_HOME / --data-dir 覆盖，已 gitignore）
 │   ├── config.json                      # 用户画像与基础元数据
-│   ├── .knowtree.lock                   # 跨进程并发写入文件锁（fcntl.flock）
+│   ├── .onetree.lock                   # 跨进程并发写入文件锁（fcntl.flock）
 │   ├── trees/<course_id>.json           # 每门课程独立知识树文件
 │   ├── specs/<course_id>.json           # 联网检索归档的结构化课程大纲 Spec
 │   ├── chat_file_source/                # 对话附件按月归档（YYYY-MM/）与 links.md
 │   └── changelog.jsonl                  # 追加式变更日志
-├── src/knowtree/
+├── src/onetree/
 │   ├── models.py                        # 数据模型、枚举、校验器与 JSON 序列化
 │   ├── utils.py                         # 单一事实来源：日期解析、标点容错归一化、薄弱判定与变更汇总
 │   ├── scoring.py                       # 6 档语义、3 信号转移、单调遗忘曲线上限、逐层等权整数均值聚合
@@ -71,9 +71,9 @@ KnowTree/
 ```
 
 ### 2.5 伴随工作流接入层
-- `knowtree search <kw1> [kw2 ...]` 支持多关键词 OR 检索、关键词命中数排序和跨课程轮询。
+- `onetree search <kw1> [kw2 ...]` 支持多关键词 OR 检索、关键词命中数排序和跨课程轮询。
 - L1 `其他知识` 下初始化即存在 13 门固定 L2 大类空课（`数学`、`英语`、`语文`、`化学`、`物理`、`地理`、`生物`、`历史`、`政治`、`计算机`、`电子`、`经济`、`哲学`，对应 `other_*`）；这 13 门课程允许写入时按 `<大类>/<模块>/<概念>` 动态创建 L3 模块，且空大类不稀释其他专业课与本学科有效均分。
-- `knowtree-mcp` 通过标准库实现 stdio MCP，暴露 `summary`/`get`/`search`/`update`/`set`/`review`/`history`/`briefing` 八个领域工具；所有持久化仍由 `KnowTreeStore` 完成，`knowtree_briefing` 为纯本地只读查询（默认返回最新 1 期，并附带固定排版的无损 `markdown` 字段供 Agent 原样汇报）。
+- `onetree-mcp` 通过标准库实现 stdio MCP，暴露 `summary`/`get`/`search`/`update`/`set`/`review`/`history`/`briefing` 八个领域工具；所有持久化仍由 `OneTreeStore` 完成，`onetree_briefing` 为纯本地只读查询（默认返回最新 1 期，并附带固定排版的无损 `markdown` 字段供 Agent 原样汇报）。
 - 初始化按 `--target` 注册对应 MCP（默认 `agents` 对应 Codex，`all` 包含 Codex 与 Antigravity）；`--skip-skills` 时需显式 `--install-mcp`。Skill 挂载卸载、Sticky Rule 与 MCP 配置统一由 `integrations.py` 幂等管理，卸载脚本按目标客户端移除对应项并保留其他用户配置。
 
 ### 2.2 `config.json` Schema
@@ -87,7 +87,7 @@ KnowTree/
   },
   "created_at": "2026-12-12T10:00:00+08:00",
   "updated_at": "2026-12-12T20:00:00+08:00",
-  "source_dir": "/path/to/KnowTree/data/chat_file_source"
+  "source_dir": "/path/to/OneTree/data/chat_file_source"
 }
 ```
 
@@ -153,7 +153,7 @@ KnowTree/
 ### 2.4 `changelog.jsonl` Schema
 每行记录单次事件：`timestamp`、`date`、`course_id`、`discipline`、`requested_path`、`resolved_path`、`redirected_from`、`signal`、`source`（`skill|manual|init`）、`created_node`、`created_module`、`created_paths`、`before`、`after`、`delta`、`ceiling_after`、`status`（`applied|skipped`）、`skip_reason`、`note`、`insight`、`learned`、`context`、`sources`、`course_mastery_after`。`sources` 是本次关联文件/URL 的 `SourceRef` 列表；`stage` 从 `ceiling` 推导，不持久化；叶子无 `children` 字段，变更记录不存 `stage_before` / `stage_after`。
 
-对话来源集中归档在 `data/chat_file_source/`：附件按月保存并在 `.index.json` 中仅存文件 SHA-256 跨月去重索引，`YYYY-MM/links.md` 按月幂等列出关联 URL。`KnowTreeConfig.source_dir` 可覆盖归档根目录。
+对话来源集中归档在 `data/chat_file_source/`：附件按月保存并在 `.index.json` 中仅存文件 SHA-256 跨月去重索引，`YYYY-MM/links.md` 按月幂等列出关联 URL。`OneTreeConfig.source_dir` 可覆盖归档根目录。
 
 ---
 
@@ -200,17 +200,17 @@ KnowTree/
 
 | 命令 | 职责 | 关键参数 |
 | :--- | :--- | :--- |
-| `knowtree summary` | 首轮全局 L2+L3 目录概览 | `--json`, `--date` |
-| `knowtree get <path...>` | 单次批量拉取多路径节点 | `--json`, `--depth N`, `--full`, `--date` |
-| `knowtree search <kw...>` | 多关键词 OR 辅助反查 | `--limit N`, `--json` |
-| `knowtree update` | 确定性单条/批量更新，可选记录个人感悟、新学内容与背景 | `--path`, `--signal`, `--note`, `--insight`, `--learned`, `--context`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
-| `knowtree set` | 用户人工纠偏覆盖 | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
-| `knowtree import-course` | 从 Spec 或内置模板导入课程 | `--spec` / `--builtin`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
-| `knowtree review` | 今日可巩固涨分清单（按最近变更倒序，含出题素材） | `--course`, `--date`, `--limit`, `--exclude-path`, `--json` |
-| `knowtree history` | 查看变更流与日趋势 | `--days`, `--course`, `--date`, `--filter-date`, `--json` |
-| `knowtree export-viz` | 导出零依赖静态 HTML 看板 | `--output`, `--date`, `--open` |
+| `onetree summary` | 首轮全局 L2+L3 目录概览 | `--json`, `--date` |
+| `onetree get <path...>` | 单次批量拉取多路径节点 | `--json`, `--depth N`, `--full`, `--date` |
+| `onetree search <kw...>` | 多关键词 OR 辅助反查 | `--limit N`, `--json` |
+| `onetree update` | 确定性单条/批量更新，可选记录个人感悟、新学内容与背景 | `--path`, `--signal`, `--note`, `--insight`, `--learned`, `--context`, `--batch-json`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
+| `onetree set` | 用户人工纠偏覆盖 | `--path`, `--value`, `--note`, `--non-leaf-policy`, `--allow-new-module`, `--date`, `--json` |
+| `onetree import-course` | 从 Spec 或内置模板导入课程 | `--spec` / `--builtin`, `--rating`, `--origin`, `--ceiling-mode`, `--force`, `--json` |
+| `onetree review` | 今日可巩固涨分清单（按最近变更倒序，含出题素材） | `--course`, `--date`, `--limit`, `--exclude-path`, `--json` |
+| `onetree history` | 查看变更流与日趋势 | `--days`, `--course`, `--date`, `--filter-date`, `--json` |
+| `onetree export-viz` | 导出零依赖静态 HTML 看板 | `--output`, `--date`, `--open` |
 
-初始化统一由 `python3 scripts/init_skills.py` 负责。中断后重跑会跳过已导入课程，并复用校验通过的归档 Spec；流程不依赖 `.init_state.json`。内置大纲作为 `src/knowtree/builtin_curricula/*.json` 随包发布，交互重置逻辑位于 `maintenance.py`。
+初始化统一由 `python3 scripts/init_skills.py` 负责。中断后重跑会跳过已导入课程，并复用校验通过的归档 Spec；流程不依赖 `.init_state.json`。内置大纲作为 `src/onetree/builtin_curricula/*.json` 随包发布，交互重置逻辑位于 `maintenance.py`。
 ---
 
 ## 5. 课程大纲构建与默认课程体系
@@ -218,7 +218,7 @@ KnowTree/
 - **内置默认课程（4 门）**：
   - 冷启动基础课（`cold_start / full`）：**`线性代数`**（10 模块 / 60 知识点）
   - 自选前沿课（`added / ebbinghaus`）：**`CS336`**（17 模块 / 109 知识点）、**`Learn Claude Code`**（忠实映射 `s01`–`s17` 共 17 模块 / 98 知识点）、**`CMU 11-768`**（忠实映射 Fall 2026 官方大纲 23 模块 / 138 知识点）
-- **忠于课程官方目录优先（`knowtree-curriculum` + `validate_and_build_course_spec`）**：
+- **忠于课程官方目录优先（`onetree-curriculum` + `validate_and_build_course_spec`）**：
   - 优先联网检索最新一期/最新年份官方课程主页、GitHub 仓库或经典教材目录；
   - 有明确官方分节/章目录时 1:1 忠实保留官方分层与顺序（上限 `30` 个 L3 模块、`12` 个 L4 概念/模块、`200` 个总概念/课程），仅剔除纯行政日程噪声；
   - 仅在实在找不到明确官方目录时才由 Agent 自行归纳 5~10 个概念模块；

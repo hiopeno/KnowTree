@@ -7,20 +7,20 @@ from pathlib import Path
 import re
 from typing import Any, Sequence
 
-from knowtree.cli import main
-from knowtree.core.models import ChangeSource, CourseOrigin, Signal, SkipReason, UpdateStatus, UserProfile
-from knowtree.core.storage import KnowTreeStore
-from knowtree.core.templates import build_course_from_template, find_template
+from onetree.cli import main
+from onetree.core.models import ChangeSource, CourseOrigin, Signal, SkipReason, UpdateStatus, UserProfile
+from onetree.core.storage import OneTreeStore
+from onetree.core.templates import build_course_from_template, find_template
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SKILL_MD = REPO_ROOT / "skill" / "knowtree-learning" / "SKILL.md"
-CURRICULUM_SKILL_MD = REPO_ROOT / "skill" / "knowtree-curriculum" / "SKILL.md"
+SKILL_MD = REPO_ROOT / "skill" / "onetree-learning" / "SKILL.md"
+CURRICULUM_SKILL_MD = REPO_ROOT / "skill" / "onetree-curriculum" / "SKILL.md"
 README_MD = REPO_ROOT / "README.md"
 SETUP_FOR_AI_MD = REPO_ROOT / "SETUP_FOR_AI.md"
 
 
 def _initialize_learning_store(data_dir: Path) -> None:
-    store = KnowTreeStore(data_dir)
+    store = OneTreeStore(data_dir)
     store.initialize_cold_start(
         user=UserProfile(education="研究生一年级", major="计算机科学与技术", focus_topics=["CS336"]),
         courses=[build_course_from_template(find_template("线性代数"), 60),
@@ -67,7 +67,7 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
 
 
 # ---------------------------------------------------------------------------
-# 1. SKILL.md, knowtree-curriculum/SKILL.md & README.md Contract Compliance
+# 1. SKILL.md, onetree-curriculum/SKILL.md & README.md Contract Compliance
 # ---------------------------------------------------------------------------
 
 
@@ -79,9 +79,9 @@ class TestSkillDocumentContract:
         assert 80 <= line_count <= 120, f"Expected 80..120 lines, got {line_count}"
 
         fm, body = _parse_frontmatter(text)
-        assert fm.get("name") == "knowtree-learning"
+        assert fm.get("name") == "onetree-learning"
         assert fm.get("description") and len(fm["description"]) >= 40
-        assert "knowtree" in fm["description"]
+        assert "onetree" in fm["description"]
 
         required_tokens = [
             "LLM Classifies, Python Computes",
@@ -98,15 +98,15 @@ class TestSkillDocumentContract:
             "Fine-Grained Sub-Concept Growth",
             "Session Sticky",
             "Semantic Routing",
-            "knowtree_summary",
-            "knowtree_get(paths=",
+            "onetree_summary",
+            "onetree_get(paths=",
             "Fallback Search",
             "Four-Way Placement",
             "Context-Free Concept Test",
             "Anti-Anchoring",
             "Cross-Course Sync",
             "insight",
-            "knowtree_*",
+            "onetree_*",
             "其他知识",
             "数学",
             "计算机",
@@ -122,31 +122,31 @@ class TestSkillDocumentContract:
             "掌握",
             "Preserve Terminology",
             "Side Chat",
-            "knowtree summary",
-            "knowtree get",
-            "knowtree search",
-            "knowtree update --batch-json",
+            "onetree summary",
+            "onetree get",
+            "onetree search",
+            "onetree update --batch-json",
             "sources:",
             "data/chat_file_source",
             "http(s)://",
             "ERR_MODULE_NOT_FOUND",
             "--allow-new-module",
             "--full",
-            "knowtree set",
-            "knowtree import-course --builtin",
-            "knowtree-curriculum",
-            "knowtree import-course",
-            "knowtree review",
-            "knowtree_review",
+            "onetree set",
+            "onetree import-course --builtin",
+            "onetree-curriculum",
+            "onetree import-course",
+            "onetree review",
+            "onetree_review",
             "latest_context",
             "**第 ",
             "（回忆 ",
             "一题一问",
-            "knowtree history",
-            "knowtree_briefing",
+            "onetree history",
+            "onetree_briefing",
             "concrete triggering background",
             "omit `sources` without extra lookups",
-            "knowtree briefing get",
+            "onetree briefing get",
             "verbatim",
             "知识树更新",
             "daily_cap_reached",
@@ -158,7 +158,7 @@ class TestSkillDocumentContract:
             assert token in body, f"Missing required instruction token: {token!r}"
         assert "比较熟悉" not in text
         assert "非常熟悉" not in text
-        assert "knowtree_briefing(days=7" not in text
+        assert "onetree_briefing(days=7" not in text
 
     def test_curriculum_subskill_frontmatter_and_anti_drift_guardrails(self) -> None:
         assert CURRICULUM_SKILL_MD.exists(), f"Missing {CURRICULUM_SKILL_MD}"
@@ -167,14 +167,14 @@ class TestSkillDocumentContract:
         assert 60 <= line_count <= 120, f"Expected 60..120 lines, got {line_count}"
 
         fm, body = _parse_frontmatter(text)
-        assert fm.get("name") == "knowtree-curriculum"
+        assert fm.get("name") == "onetree-curriculum"
         assert fm.get("description") and "import-course" in fm["description"]
 
         for token in (
             "LLM Researches & Structures, Python Validates & Persists",
             "Recency First",
             "Course-Faithful Official Directory First",
-            "knowtree import-course",
+            "onetree import-course",
             "Discipline Reuse",
             "NEVER use `/`",
             "grounding-api-redirect",
@@ -191,7 +191,7 @@ class TestSkillDocumentContract:
             assert token in body, f"Curriculum SKILL.md missing guardrail: {token!r}"
         assert "比较熟悉" not in text
         assert "非常熟悉" not in text
-        assert "knowtree_briefing(days=7" not in text
+        assert "onetree_briefing(days=7" not in text
 
     def test_skill_batch_json_example_executes_cleanly_against_cli(
         self,
@@ -200,7 +200,7 @@ class TestSkillDocumentContract:
         """Verify the exact `--batch-json` snippet in SKILL.md works verbatim with built-in templates."""
         text = SKILL_MD.read_text(encoding="utf-8")
         match = re.search(
-            r"knowtree update --batch-json '(\[.*?\])' --json",
+            r"onetree update --batch-json '(\[.*?\])' --json",
             text,
             flags=re.DOTALL,
         )
@@ -243,15 +243,15 @@ class TestSkillDocumentContract:
 
         text = SETUP_FOR_AI_MD.read_text(encoding="utf-8")
         for token in (
-            "skill/knowtree-learning/SKILL.md",
-            "skill/knowtree-curriculum/SKILL.md",
-            "~/.agents/skills/knowtree-learning",
-            "~/.agents/skills/knowtree-curriculum",
-            "~/.claude/skills/knowtree-learning",
-            "~/.claude/skills/knowtree-curriculum",
-            "knowtree import-course",
+            "skill/onetree-learning/SKILL.md",
+            "skill/onetree-curriculum/SKILL.md",
+            "~/.agents/skills/onetree-learning",
+            "~/.agents/skills/onetree-curriculum",
+            "~/.claude/skills/onetree-learning",
+            "~/.claude/skills/onetree-curriculum",
+            "onetree import-course",
             "Smoke Test",
-            "knowtree set",
+            "onetree set",
         ):
             assert token in text, f"SETUP_FOR_AI.md missing expected guidance: {token!r}"
 
@@ -269,7 +269,7 @@ class TestFiveDialogueSmokeScenarios:
 
     def test_five_dialogue_smoke_scenarios(self, tmp_path: Path) -> None:
         data_dir = self._setup_workspace(tmp_path)
-        store = KnowTreeStore(data_dir)
+        store = OneTreeStore(data_dir)
 
         # Step 1 (Session Start): global L2+L3 catalog
         code, out_sum, err = _run_cli(
@@ -393,7 +393,7 @@ class TestFiveDialogueSmokeScenarios:
         assert len(store.read_changelog()) == len(logs_before)
         assert store.course_path("math_linear_algebra").read_text(encoding="utf-8") == la_snapshot_before
 
-        # Scenario (5): User disputes AI judgment -> immediate `knowtree set` override
+        # Scenario (5): User disputes AI judgment -> immediate `onetree set` override
         code, out_s5, err = _run_cli(
             [
                 "set",

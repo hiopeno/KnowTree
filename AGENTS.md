@@ -1,4 +1,4 @@
-# KnowTree Development Guardrails
+# OneTree Development Guardrails
 
 1. **替换即删除（Zero Parallel Paths）**：用新方案、新 Schema、新命令或新字段替代旧实现时，必须在同一次改动中删除被替代的旧代码、旧参数与旧测试。除非用户明确要求，禁止保留向后兼容壳、废弃别名、模块级 `__getattr__` 转发或双套并行路径。
 2. **不为旧测试保留兼容层**：若旧测试绑定了已废弃的内部结构，直接同步更新或删除该测试，绝不为了哄旧测试变绿而保留过渡代码。

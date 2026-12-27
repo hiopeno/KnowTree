@@ -1,1 +1,0 @@
-"""KnowTree core subsystem."""

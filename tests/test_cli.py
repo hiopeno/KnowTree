@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from knowtree.cli import build_parser, main
-from knowtree.core.models import CourseOrigin, Signal, UserProfile
-from knowtree.core.storage import KnowTreeStore
-from knowtree.core.templates import build_custom_course
+from onetree.cli import build_parser, main
+from onetree.core.models import CourseOrigin, Signal, UserProfile
+from onetree.core.storage import OneTreeStore
+from onetree.core.templates import build_custom_course
 
 
 def run(args: list[str]) -> tuple[int, str, str]:
@@ -16,8 +16,8 @@ def run(args: list[str]) -> tuple[int, str, str]:
     return code, "\n".join(out), "\n".join(err)
 
 
-def make_store(path: Path) -> KnowTreeStore:
-    store = KnowTreeStore(path)
+def make_store(path: Path) -> OneTreeStore:
+    store = OneTreeStore(path)
     course = build_custom_course(
         course_id="course_a", discipline="工程", name="课程甲", initial_rating=0,
         modules=[{"id": "runtime", "name": "运行时", "concepts": ["REPL"]}],
@@ -48,7 +48,7 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
         calls["count"] += 1
         return original()
     store.list_courses = counting_list
-    from knowtree.core.queries import build_get_payload
+    from onetree.core.queries import build_get_payload
     batch = build_get_payload(store, ["课程甲", "课程甲/运行时/REPL", "不存在/模块"])
     assert calls["count"] == 1
     assert batch["count"] == 2 and len(batch["errors"]) == 1
@@ -57,7 +57,7 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     code, output, error = run([
         "update", "--data-dir", str(store.data_dir), "--path", "课程甲/运行时/REPL",
         "--signal", "applied", "--learned", "对话历史与上下文可以分离保存",
-        "--context", "KnowTree 调试", "--date", "2026-12-13", "--json",
+        "--context", "OneTree 调试", "--date", "2026-12-13", "--json",
     ])
     assert code == 0, error
     assert json.loads(output)["updates"][0]["learned"] == "对话历史与上下文可以分离保存"
@@ -68,10 +68,10 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     assert got["misconceptions"] == []
     assert got["insights"] == []
     assert got["learned_points"][0]["content"] == "对话历史与上下文可以分离保存"
-    assert got["contexts"][0]["context"] == "KnowTree 调试"
+    assert got["contexts"][0]["context"] == "OneTree 调试"
     code, output, error = run(["get", "--data-dir", str(store.data_dir),
                                "课程甲/运行时/REPL"])
-    assert code == 0 and "要点 [" in output and "对话历史与上下文可以分离保存" in output and "背景 [" in output and "KnowTree 调试" in output, error
+    assert code == 0 and "要点 [" in output and "对话历史与上下文可以分离保存" in output and "背景 [" in output and "OneTree 调试" in output, error
     assert output.index("要点 [") < output.index("背景 [")
 
     code, output, error = run([
@@ -93,7 +93,7 @@ def test_summary_get_update_set_and_search_contract(tmp_path: Path) -> None:
     code, output, error = run([
         "update", "--data-dir", str(store.data_dir), "--path", "课程甲/运行时/REPL",
         "--signal", "applied", "--learned", "对话历史与上下文可以分离保存",
-        "--context", "KnowTree 调试", "--source", str(attachment), "--source",
+        "--context", "OneTree 调试", "--source", str(attachment), "--source",
         "https://example.org/repl", "--date", "2026-12-13", "--json",
     ])
     assert code == 0, error
@@ -203,7 +203,7 @@ def test_import_builtin_review_history_and_export_viz(tmp_path: Path, monkeypatc
     assert code == 0 and "timeline" in json.loads(output), error
 
     opened = []
-    monkeypatch.setattr("knowtree.cli.open_in_browser", lambda path: opened.append(path) or True)
+    monkeypatch.setattr("onetree.cli.open_in_browser", lambda path: opened.append(path) or True)
     out = tmp_path / "dashboard.html"
     code, output, error = run(["export-viz", "--data-dir", str(data), "--output", str(out), "--open", "--json"])
     assert code == 0 and out.exists(), error

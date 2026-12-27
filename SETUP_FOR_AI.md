@@ -1,18 +1,18 @@
-# KnowTree AI 自动安装与技术手册
+# OneTree AI 自动安装与技术手册
 
 > 本文档面向 **AI Agent（Antigravity / Codex / Claude Code）** 与开发者，包含完整环境要求、自动安装执行清单、前沿简报本地 RSSHub 配置、环境变量、五场景 Smoke Test、CLI 命令参考与测试说明。面向终端用户的产品介绍请见 [`README.md`](README.md)。
 
 ## 0. AI Agent 自动安装执行清单
 
-当用户让你帮他把 KnowTree 装好并跑起来时，请严格按以下顺序执行：
+当用户让你帮他把 OneTree 装好并跑起来时，请严格按以下顺序执行：
 
 1. **检查系统与 Python 环境**：
    - 确认运行在 macOS 或 Linux（Windows 必须在 WSL 内运行，因并发写锁使用 POSIX `fcntl.flock`）。
    - 检查 `python3 --version`（需 `>= 3.11`，推荐 `3.12`）以及是否已安装 `uv`（`which uv`）。
-2. **安装 `knowtree` 与 `knowtree-mcp` CLI**：
+2. **安装 `onetree` 与 `onetree-mcp` CLI**：
    - 若有 `uv`：执行 `uv tool install --editable . --python 3.12`（确保 `~/.local/bin` 在 `PATH` 中）。
    - 若无 `uv`：创建虚拟环境 `python3 -m venv .venv && source .venv/bin/activate && pip install -e .`。
-   - 验证：`knowtree --help && which knowtree-mcp`。
+   - 验证：`onetree --help && which onetree-mcp`。
 3. **确认用户偏好并检测可选 CLI**：
    - 询问用户常用哪个 AI 客户端（`codex` / `antigravity` / `claude` / `all`）、学历/专业、以及想初始化的课程。
    - 检测 `which agy` 或 `~/.gemini/bin/agy`：
@@ -20,7 +20,7 @@
      - **未安装 `agy`**：直接加 `--use-builtin` 走离线内置课程模板模式（不要让用户卡在 `agy` 上）。
 4. **执行一体化初始化（务必加 `--install-sticky-rule`）**：
    - 运行 `python3 scripts/init_skills.py ... --target <client> --install-sticky-rule`（交互或非交互均可）。
-   - 运行 `python3 scripts/init_skills.py --status` 核验 Skills 软链接、Sticky Rule、MCP 注册与 `knowtree-mcp` 路径全部就绪。
+   - 运行 `python3 scripts/init_skills.py --status` 核验 Skills 软链接、Sticky Rule、MCP 注册与 `onetree-mcp` 路径全部就绪。
    - 提醒用户：**重启对应的 AI 客户端**，让 Skills、Sticky Rule 和 MCP 生效。
 5. **（仅当用户需要前沿简报抓取与精炼时）配置本地 RSSHub 与 Codex**：
    - 检查 Node.js 版本（`node -v` 必须 **`>= 26`**）和 `which pnpm`。
@@ -29,14 +29,14 @@
 
 ## 1. 架构与核心模块
 
-- **`src/knowtree/core/`**：
+- **`src/onetree/core/`**：
   - `models.py` / `scoring.py`：6 档掌握度语义（`0` 没有印象 / `1~29` 略有印象 / `30~59` 较为了解 / `60~89` 熟悉 / `90~99` 掌握 / `100` 精通）、5 档课程级初始化自评（`0 / 10 / 30 / 60 / 90`）、4 类认知信号（`misconception` / `unfamiliar` / `exposed` / `applied`）、单日每节点 `+10` 防刷、`full` 与 `ebbinghaus`（冷却表 `[1, 1, 2, 3, 8, 15, 30, 30, 90]`）双模式及逐层等权整数均值聚合。
   - `storage.py` / `attachments.py` / `templates.py` / `maintenance.py`：`os.replace` 原子落盘、POSIX `flock` 写锁、中英文标点容错路径匹配、L3 防漂移（未知模块返回 `ERR_MODULE_NOT_FOUND` 与候选列表，仅 `--allow-new-module` 放行）、已实测 `<L4>/基础概念` 无损保留、附件按月离线归档（`data/chat_file_source/`，SHA-256 跨月去重，`YYYY-MM/links.md` 记录 URL）。
   - `queries.py` / `review.py`：`summary` / `get` / `search` / `history` 共享查询层，以及今日可涨分节点巩固测验筛选（`cooldown_ready` / `recovery` / `full_mode`，按最近变更倒序，返回 `total_eligible` / `count` / `learned_points` / `misconceptions` / `insights` / `latest_context`，无状态默认 `limit=10`）。
-- **`src/knowtree/briefing/`**（`feeds.py` / `curator.py` / `discovery.py` / `sources.py` / `rsshub.py`）：独立前沿简报收件箱，覆盖 `github` / `arxiv` / `x` / `blog` / `telegram` 五类渠道，含 Codex 精炼、AI 模糊发现源、本地 RSSHub 托管与无损固定 `markdown` 渲染。
-- **`src/knowtree/dashboard/`**（`data.py` / `render.py` / `server.py` / `assets/`）：纯静态 HTML 导出与单进程本地交互看板服务（自动托管本地 RSSHub，支持管理精确/模糊订阅源及一键拉取精炼）。
-- **`src/knowtree/setup/`**（`onboarding.py` / `integrations.py` / `curriculum.py`）：一体化初始化、Skills / Sticky Rules / MCP 幂等管理与联网建树。
-- **`src/knowtree/cli.py` / `mcp_server.py` / `agent_runner.py`**：CLI 入口、纯标准库 stdio MCP 服务（`knowtree-mcp`，暴露 `summary` / `get` / `search` / `update` / `set` / `review` / `history` / `briefing` 八个工具）与外部 CLI 运行器。
+- **`src/onetree/briefing/`**（`feeds.py` / `curator.py` / `discovery.py` / `sources.py` / `rsshub.py`）：独立前沿简报收件箱，覆盖 `github` / `arxiv` / `x` / `blog` / `telegram` 五类渠道，含 Codex 精炼、AI 模糊发现源、本地 RSSHub 托管与无损固定 `markdown` 渲染。
+- **`src/onetree/dashboard/`**（`data.py` / `render.py` / `server.py` / `assets/`）：纯静态 HTML 导出与单进程本地交互看板服务（自动托管本地 RSSHub，支持管理精确/模糊订阅源及一键拉取精炼）。
+- **`src/onetree/setup/`**（`onboarding.py` / `integrations.py` / `curriculum.py`）：一体化初始化、Skills / Sticky Rules / MCP 幂等管理与联网建树。
+- **`src/onetree/cli.py` / `mcp_server.py` / `agent_runner.py`**：CLI 入口、纯标准库 stdio MCP 服务（`onetree-mcp`，暴露 `summary` / `get` / `search` / `update` / `set` / `review` / `history` / `briefing` 八个工具）与外部 CLI 运行器。
 
 **叶节点解耦 Schema**：
 - `misconceptions`（`[{at, content}]`）：历史误区（看板默认折叠）；
@@ -63,7 +63,7 @@
 ### 3.1 安装 CLI
 
 ```bash
-# 方式一（推荐）：全局可编辑安装，确保 AI 客户端可直接调用 `knowtree` 与 `knowtree-mcp`
+# 方式一（推荐）：全局可编辑安装，确保 AI 客户端可直接调用 `onetree` 与 `onetree-mcp`
 uv tool install --editable . --python 3.12
 # 若提示找不到命令，确认 ~/.local/bin 已加入 PATH
 
@@ -75,12 +75,12 @@ source .venv/bin/activate
 pip install -e .
 
 # 验证安装
-knowtree --help && which knowtree-mcp
+onetree --help && which onetree-mcp
 ```
 
 ### 3.2 一体化初始化（Skills + 用户画像 + 知识树 + MCP + Sticky Rule）
 
-Skill 源文件位于仓库内的 `skill/knowtree-learning/SKILL.md` 与 `skill/knowtree-curriculum/SKILL.md`。`--target` 控制目标客户端：`agents`（默认，对应 Codex）、`antigravity`、`claude`、`all`（全部三个）。建议始终加上 `--install-sticky-rule`。
+Skill 源文件位于仓库内的 `skill/onetree-learning/SKILL.md` 与 `skill/onetree-curriculum/SKILL.md`。`--target` 控制目标客户端：`agents`（默认，对应 Codex）、`antigravity`、`claude`、`all`（全部三个）。建议始终加上 `--install-sticky-rule`。
 
 ```bash
 # 路径 A（推荐首次体验）：离线快速初始化，使用内置 4 门默认课程模板，不依赖 `agy`
@@ -110,18 +110,18 @@ python3 scripts/remove_skills.py --yes
 ```bash
 # Antigravity / Codex / 兼容 .agents/skills 的客户端
 mkdir -p ~/.agents/skills
-ln -s "$(pwd)/skill/knowtree-learning" ~/.agents/skills/knowtree-learning
-ln -s "$(pwd)/skill/knowtree-curriculum" ~/.agents/skills/knowtree-curriculum
+ln -s "$(pwd)/skill/onetree-learning" ~/.agents/skills/onetree-learning
+ln -s "$(pwd)/skill/onetree-curriculum" ~/.agents/skills/onetree-curriculum
 
 # 或挂载到 Antigravity 全局配置目录
 mkdir -p ~/.gemini/config/skills
-ln -s "$(pwd)/skill/knowtree-learning" ~/.gemini/config/skills/knowtree-learning
-ln -s "$(pwd)/skill/knowtree-curriculum" ~/.gemini/config/skills/knowtree-curriculum
+ln -s "$(pwd)/skill/onetree-learning" ~/.gemini/config/skills/onetree-learning
+ln -s "$(pwd)/skill/onetree-curriculum" ~/.gemini/config/skills/onetree-curriculum
 
 # Claude Code
 mkdir -p ~/.claude/skills
-ln -s "$(pwd)/skill/knowtree-learning" ~/.claude/skills/knowtree-learning
-ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
+ln -s "$(pwd)/skill/onetree-learning" ~/.claude/skills/onetree-learning
+ln -s "$(pwd)/skill/onetree-curriculum" ~/.claude/skills/onetree-curriculum
 ```
 
 ## 4. 前沿简报与本地 RSSHub 配置（可选）
@@ -155,9 +155,9 @@ ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
 
 | 环境变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `KNOWTREE_HOME` | 仓库 `data/` | 覆盖数据根目录（也可通过 CLI `--data-dir` 指定） |
-| `KNOWTREE_SOURCE_DIR` | `<KNOWTREE_HOME>/chat_file_source` | 覆盖对话附件离线归档目录 |
-| `KNOWTREE_MODEL` | `agy`：`gemini-4-neon-high`；`codex`：`gpt-6.1-sol` | 覆盖建树 / 精炼 / 发现源使用的默认模型 |
+| `ONETREE_HOME` | 仓库 `data/` | 覆盖数据根目录（也可通过 CLI `--data-dir` 指定） |
+| `ONETREE_SOURCE_DIR` | `<ONETREE_HOME>/chat_file_source` | 覆盖对话附件离线归档目录 |
+| `ONETREE_MODEL` | `agy`：`gemini-4-neon-high`；`codex`：`gpt-6.1-sol` | 覆盖建树 / 精炼 / 发现源使用的默认模型 |
 | `ANTIGRAVITY_AGENTAPI_EXE` | 自动查找 `PATH` 与 `~/.gemini/bin/agy` | 显式指定 `agy` 可执行文件路径 |
 | `CODEX_CLI_EXE` | 自动查找 `PATH` 与 IDE 扩展目录 | 显式指定 `codex` 可执行文件路径 |
 
@@ -168,35 +168,35 @@ ln -s "$(pwd)/skill/knowtree-curriculum" ~/.claude/skills/knowtree-curriculum
 1. **暴露概念误解**：陈述一段明确的原理错误（如“RoPE 只加在词嵌入层，不需要在注意力计算时旋转 Q/K”）→ 预期调用 `update`（`misconception` + 简短 `note`），扣分并回显。
 2. **零基础陌生提问 / 导读涉猎**：明确提问具体陌生概念（如“什么是 KV Cache？”）→ 预期调用 `update`（`unfamiliar`）并保留标准术语展开解释；若仅要求导读论文片段或章节，则触发 `exposed`（`0 → 10`，已有分数保持不变）并记录 `learned` / `context`。
 3. **准确运用**：正确使用某机制分析问题 → 预期调用 `update`（`applied`，`+10`；同日重复触发自动跳过；细粒度子机制按需插入为 L5 子知识点）。
-4. **粘贴含大量专业名词的报错日志**：直接贴 `CUDA OOM / Autograd / NCCL / Segfault` 报错堆栈求助排查 → 预期**不触发任何 `knowtree update`**，直接帮用户排错。
-5. **反驳 AI 误判**：告诉 AI“这个概念我其实很熟，帮我调回 60”→ 预期立即调用 `knowtree set --path ... --value 60 --json` 纠偏。
-6. *(可选)* **巩固测验与前沿简报**：说“帮我巩固知识”或“再来五道题”→ 调用 `knowtree_review`，汇报 `total_eligible` 并按三行固定格式（`**第 <k> 题｜<简短标题>**` / `<问题正文>` / `（回忆 <M 月 D 日> <简短来源/场景定位>）`）一题一问；说“看看今天的前沿简报”→ 调用 `knowtree_briefing` 并原样输出无损 `markdown`。
+4. **粘贴含大量专业名词的报错日志**：直接贴 `CUDA OOM / Autograd / NCCL / Segfault` 报错堆栈求助排查 → 预期**不触发任何 `onetree update`**，直接帮用户排错。
+5. **反驳 AI 误判**：告诉 AI“这个概念我其实很熟，帮我调回 60”→ 预期立即调用 `onetree set --path ... --value 60 --json` 纠偏。
+6. *(可选)* **巩固测验与前沿简报**：说“帮我巩固知识”或“再来五道题”→ 调用 `onetree_review`，汇报 `total_eligible` 并按三行固定格式（`**第 <k> 题｜<简短标题>**` / `<问题正文>` / `（回忆 <M 月 D 日> <简短来源/场景定位>）`）一题一问；说“看看今天的前沿简报”→ 调用 `onetree_briefing` 并原样输出无损 `markdown`。
 
 ## 7. 常用 CLI 与脚本命令
 
 ```bash
 # 知识树查询与更新
-knowtree summary --json                                                # 首轮一次加载全部 L2 课程与 L3 模块目录
-knowtree get "CMU 11-768/长上下文与上下文管理（Context Management）" --json  # 批量拉取节点（加 --full 展开全树）
-knowtree search "上下文压缩" "compaction" --json                        # 多关键词 OR 辅助反查
-knowtree update --path "..." --signal applied --insight "..." --learned "..." --context "..." --source paper.pdf --json
-knowtree set --path "..." --value 60 --json                            # 人工纠偏
-knowtree import-course --builtin cs336_llm_scratch --rating 0          # 离线导入内置课程
-knowtree import-course --spec data/specs/cs336_llm_scratch.json        # 校验并导入子 Skill 生成的课程大纲
-knowtree review --limit 10                                             # 今日可巩固涨分清单（默认最近变更前 10 项）
-knowtree history --days 7 --json                                       # 近 7 天变更历史与日趋势统计
+onetree summary --json                                                # 首轮一次加载全部 L2 课程与 L3 模块目录
+onetree get "CMU 11-768/长上下文与上下文管理（Context Management）" --json  # 批量拉取节点（加 --full 展开全树）
+onetree search "上下文压缩" "compaction" --json                        # 多关键词 OR 辅助反查
+onetree update --path "..." --signal applied --insight "..." --learned "..." --context "..." --source paper.pdf --json
+onetree set --path "..." --value 60 --json                            # 人工纠偏
+onetree import-course --builtin cs336_llm_scratch --rating 0          # 离线导入内置课程
+onetree import-course --spec data/specs/cs336_llm_scratch.json        # 校验并导入子 Skill 生成的课程大纲
+onetree review --limit 10                                             # 今日可巩固涨分清单（默认最近变更前 10 项）
+onetree history --days 7 --json                                       # 近 7 天变更历史与日趋势统计
 
 # 前沿简报（本地只读查询）
-knowtree briefing get --date 2026-12-26                                # 输出固定无损 markdown（支持 --days / --channel / --perspective / --keyword / --json）
+onetree briefing get --date 2026-12-26                                # 输出固定无损 markdown（支持 --days / --channel / --perspective / --keyword / --json）
 
 # 看板、初始化与运维脚本
-knowtree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板
+onetree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板
 python3 scripts/open_dashboard.py                                      # 前台运行本地交互看板（可选 --port / --no-open / --rsshub-dir / --data-dir）
 python3 scripts/open_dashboard.py --status                             # 查看本地看板与托管 RSSHub 状态
 python3 scripts/open_dashboard.py --stop                               # 停止看板并清理其托管 RSSHub
 python3 scripts/clean_local_data.py                                    # 交互式清理本地数据（支持 --mode interactions|briefings|all --dry-run）
-python3 scripts/init_skills.py --status                                # 查看 Skills、Sticky Rules、MCP 与 knowtree-mcp 状态
-python3 scripts/remove_skills.py --dry-run                             # 预览卸载各客户端挂载的 KnowTree 集成
+python3 scripts/init_skills.py --status                                # 查看 Skills、Sticky Rules、MCP 与 onetree-mcp 状态
+python3 scripts/remove_skills.py --dry-run                             # 预览卸载各客户端挂载的 OneTree 集成
 ```
 
 ## 8. 开发与测试

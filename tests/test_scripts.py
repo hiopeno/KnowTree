@@ -10,11 +10,11 @@ import tomllib
 from types import ModuleType
 from typing import Any, Mapping
 
-from knowtree import agent_runner as curriculum_agent
-from knowtree.setup import integrations
-from knowtree.setup import onboarding
-from knowtree.core.models import CeilingMode, CourseOrigin, LeafNode
-from knowtree.core.storage import KnowTreeStore
+from onetree import agent_runner as curriculum_agent
+from onetree.setup import integrations
+from onetree.setup import onboarding
+from onetree.core.models import CeilingMode, CourseOrigin, LeafNode
+from onetree.core.storage import OneTreeStore
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "clean_local_data.py"
 
@@ -28,7 +28,7 @@ def _load_clean_script() -> ModuleType:
     return module
 
 
-def _populate_knowtree_dir(base: Path) -> None:
+def _populate_onetree_dir(base: Path) -> None:
     (base / "trees").mkdir(parents=True, exist_ok=True)
     (base / "specs").mkdir(parents=True, exist_ok=True)
     (base / "chat_file_source" / "2026-12").mkdir(parents=True, exist_ok=True)
@@ -41,13 +41,13 @@ def _populate_knowtree_dir(base: Path) -> None:
     (base / "trees" / "cs336.json").write_text("{}\n", encoding="utf-8")
     (base / "specs" / "cs336_llm_scratch.json").write_text("{}\n", encoding="utf-8")
     (base / "dashboard.html").write_text("<html></html>", encoding="utf-8")
-    (base / ".knowtree.lock").write_text("", encoding="utf-8")
+    (base / ".onetree.lock").write_text("", encoding="utf-8")
     # Unrelated user file must NEVER be deleted
     (base / "unrelated_note.txt").write_text("keep me", encoding="utf-8")
 
 
 def test_briefings_clean_preserves_feeds_with_keep_config_and_interactions(tmp_path: Path) -> None:
-    from knowtree.briefing.feeds import init_feeds
+    from onetree.briefing.feeds import init_feeds
     clean = _load_clean_script()
     workspace = tmp_path / "workspace"
     data_dir = workspace / "data"
@@ -112,10 +112,10 @@ def _sample_spec(
 def test_clean_local_data_dry_run_keep_config_and_full_clean(tmp_path: Path) -> None:
     mod = _load_clean_script()
 
-    fake_home_data = tmp_path / "home_knowtree"
+    fake_home_data = tmp_path / "home_onetree"
     fake_workspace = tmp_path / "workspace"
-    _populate_knowtree_dir(fake_home_data)
-    _populate_knowtree_dir(fake_workspace / "data")
+    _populate_onetree_dir(fake_home_data)
+    _populate_onetree_dir(fake_workspace / "data")
     (fake_workspace / "dashboard.html").write_text("<html></html>", encoding="utf-8")
 
     # 1. --dry-run deletes nothing
@@ -216,7 +216,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     )
 
     discovered = mod.discover_skills()
-    assert [p.name for p in discovered] == ["knowtree-curriculum", "knowtree-learning"]
+    assert [p.name for p in discovered] == ["onetree-curriculum", "onetree-learning"]
 
     # 1. --non-interactive --dry-run creates neither symlinks nor data dir
     out: list[str] = []
@@ -224,11 +224,11 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         ["--non-interactive", "--use-builtin", "--target", "all", "--dry-run"],
         home_dir=fake_home,
         output_fn=out.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
+        which_fn=lambda _: "/usr/local/bin/onetree",
     )
     assert code == 0
     assert not (fake_home / ".agents" / "skills").exists()
-    assert not (fake_home / ".knowtree").exists()
+    assert not (fake_home / ".onetree").exists()
 
     # 2. Full non-interactive offline onboarding: Skills + User Profile + LA + CS336 + extra-spec + viz
     viz_out = tmp_path / "init_dashboard.html"
@@ -256,17 +256,17 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         ],
         home_dir=fake_home,
         output_fn=out.append,
-        which_fn=lambda _: "/Users/me/.local/bin/knowtree",
+        which_fn=lambda _: "/Users/me/.local/bin/onetree",
     )
     assert code == 0, "\n".join(out)
-    assert (fake_home / ".agents" / "skills" / "knowtree-learning").is_symlink()
-    assert (fake_home / ".gemini" / "config" / "skills" / "knowtree-curriculum").is_symlink()
-    assert (fake_home / ".claude" / "skills" / "knowtree-learning").is_symlink()
+    assert (fake_home / ".agents" / "skills" / "onetree-learning").is_symlink()
+    assert (fake_home / ".gemini" / "config" / "skills" / "onetree-curriculum").is_symlink()
+    assert (fake_home / ".claude" / "skills" / "onetree-learning").is_symlink()
     assert viz_out.is_file()
     # Checkpoint file cleaned up upon full completion
-    assert not (fake_home / ".knowtree" / ".init_state.json").exists()
+    assert not (fake_home / ".onetree" / ".init_state.json").exists()
 
-    store = KnowTreeStore(fake_home / ".knowtree")
+    store = OneTreeStore(fake_home / ".onetree")
     assert store.is_initialized() is True
     cfg = store.load_config()
     assert cfg.user.education == "博士一年级"
@@ -274,7 +274,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "CS336" in cfg.user.focus_topics
     assert "Learn Claude Code" in cfg.user.focus_topics
     assert "CMU 11-768" in cfg.user.focus_topics
-    from knowtree.core.templates import OTHER_KNOWLEDGE_COURSE_IDS
+    from onetree.core.templates import OTHER_KNOWLEDGE_COURSE_IDS
     courses = {c.course_id: c for c in store.list_courses()}
     assert set(courses.keys()) == {
         "math_linear_algebra",
@@ -306,7 +306,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         ["--non-interactive", "--use-builtin"],
         home_dir=fake_home,
         output_fn=out.append,
-        which_fn=lambda _: "/Users/me/.local/bin/knowtree",
+        which_fn=lambda _: "/Users/me/.local/bin/onetree",
     )
     assert code == 0
     joined = "\n".join(out)
@@ -321,7 +321,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         home_dir=fake_home,
         input_fn=lambda prompt: (asked.append(prompt) or "n"),
         output_fn=out.append,
-        which_fn=lambda _: "/Users/me/.local/bin/knowtree",
+        which_fn=lambda _: "/Users/me/.local/bin/onetree",
     )
     assert code == 0
     assert asked == []
@@ -335,7 +335,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         ["--status"],
         home_dir=fake_home,
         output_fn=out.append,
-        which_fn=lambda _: "/Users/me/.local/bin/knowtree",
+        which_fn=lambda _: "/Users/me/.local/bin/onetree",
     )
     assert code == 0
     status_text = "\n".join(out)
@@ -343,7 +343,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     assert "博士一年级 · 人工智能" in status_text
     assert "线性代数" in status_text
     assert "CS336" in status_text
-    assert "knowtree-mcp:" in status_text
+    assert "onetree-mcp:" in status_text
 
     # 4. Interactive onboarding (builtin) rejecting 100/精通 cleanly
     interactive_data = tmp_path / "interactive_kt"
@@ -381,7 +381,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
     )
     assert code == 0, "\n".join(out)
     assert "无效输入" in "\n".join(out)
-    int_store = KnowTreeStore(interactive_data)
+    int_store = OneTreeStore(interactive_data)
     assert set(int_store.load_config().user.focus_topics) == {
         "CS336", "Learn Claude Code", "CMU 11-768", "强化学习"
     }
@@ -392,7 +392,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
 
     # 6. Conflict protection without --force vs overwrite with --force --copy --skip-data
     conflict_dir = tmp_path / "conflict_skills"
-    existing = conflict_dir / "knowtree-learning"
+    existing = conflict_dir / "onetree-learning"
     existing.mkdir(parents=True)
     (existing / "old.txt").write_text("old", encoding="utf-8")
 
@@ -401,7 +401,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         ["--dir", str(conflict_dir), "--skip-data"],
         home_dir=fake_home,
         output_fn=out.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
+        which_fn=lambda _: "/usr/local/bin/onetree",
     )
     assert code == 1
     assert (existing / "old.txt").exists()
@@ -411,7 +411,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
         ["--dir", str(conflict_dir), "--copy", "--force", "--skip-data"],
         home_dir=fake_home,
         output_fn=out.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
+        which_fn=lambda _: "/usr/local/bin/onetree",
     )
     assert code == 0
     assert (existing / "SKILL.md").is_file()
@@ -421,7 +421,7 @@ def test_init_skills_builtin_onboarding_interactive_and_safety(
 def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
     tmp_path: Path,
 ) -> None:
-    """Default agent mode invokes Gemini 4 Neon (High) + knowtree-curriculum, retries validation errors."""
+    """Default agent mode invokes Gemini 4 Neon (High) + onetree-curriculum, retries validation errors."""
     mod = onboarding
     fake_home = tmp_path / "home"
     fake_home.mkdir()
@@ -451,7 +451,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         assert "官方章节/单元边界" in prompt
         assert "最多 30 个模块" in prompt
         assert "不超过 200 个" in prompt
-        assert "knowtree import-course --spec" not in prompt
+        assert "onetree import-course --spec" not in prompt
         assert "2026" in prompt
         assert spec_path.parent == (tmp_path / "custom_specs").resolve()
 
@@ -522,7 +522,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         ],
         home_dir=fake_home,
         output_fn=out.append,
-        which_fn=lambda _: "/usr/local/bin/knowtree",
+        which_fn=lambda _: "/usr/local/bin/onetree",
         agent_runner=fake_runner,
     )
     assert code == 0, "\n".join(out)
@@ -539,8 +539,8 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
         "probability_statistics.json",
     ]
 
-    from knowtree.core.templates import OTHER_KNOWLEDGE_COURSE_NAMES
-    store = KnowTreeStore(data_dir)
+    from onetree.core.templates import OTHER_KNOWLEDGE_COURSE_NAMES
+    store = OneTreeStore(data_dir)
     courses = {c.name: c for c in store.list_courses()}
     assert set(courses.keys()) == {
         "线性代数", "CS336", "概率论与数理统计", *OTHER_KNOWLEDGE_COURSE_NAMES,
@@ -555,7 +555,7 @@ def test_init_skills_agent_mode_validation_retry_and_stdout_fallback(
 
 
 def test_init_skills_always_creates_other_knowledge_fallback(tmp_path: Path) -> None:
-    from knowtree.core.templates import OTHER_KNOWLEDGE_COURSE_IDS
+    from onetree.core.templates import OTHER_KNOWLEDGE_COURSE_IDS
     data_dir = tmp_path / "data"
     home = tmp_path / "home"
     home.mkdir()
@@ -566,9 +566,9 @@ def test_init_skills_always_creates_other_knowledge_fallback(tmp_path: Path) -> 
     )
     assert code == 0
     assert OTHER_KNOWLEDGE_COURSE_IDS.issubset(
-        {c.course_id for c in KnowTreeStore(data_dir).list_courses()}
+        {c.course_id for c in OneTreeStore(data_dir).list_courses()}
     )
-    assert KnowTreeStore(data_dir).load_config().source_dir == str(onboarding.DEFAULT_SOURCE_DIR.resolve())
+    assert OneTreeStore(data_dir).load_config().source_dir == str(onboarding.DEFAULT_SOURCE_DIR.resolve())
 
 
 def test_init_skills_source_dir_override_is_persisted(tmp_path: Path) -> None:
@@ -581,7 +581,7 @@ def test_init_skills_source_dir_override_is_persisted(tmp_path: Path) -> None:
         output_fn=lambda _: None,
     )
     assert code == 0
-    assert KnowTreeStore(data_dir).load_config().source_dir == str(source_dir.resolve())
+    assert OneTreeStore(data_dir).load_config().source_dir == str(source_dir.resolve())
 
 
 def test_initialized_onboarding_backfills_source_dir_only_outside_dry_run(tmp_path: Path) -> None:
@@ -595,7 +595,7 @@ def test_initialized_onboarding_backfills_source_dir_only_outside_dry_run(tmp_pa
         "--data-dir", str(data_dir),
     ]
     assert onboarding.run_onboarding(base_args, home_dir=home, output_fn=lambda _: None) == 0
-    store = KnowTreeStore(data_dir)
+    store = OneTreeStore(data_dir)
     config = store.load_config()
     config.source_dir = None
     store.save_config(config)
@@ -639,7 +639,7 @@ def test_init_skills_rerun_skips_imported_courses_and_reuses_archive(tmp_path: P
     ], home_dir=home, output_fn=out.append, agent_runner=runner)
     assert code == 0, "\n".join(out)
     assert not calls
-    assert KnowTreeStore(data_dir).load_course("cs336_llm_scratch").initial_rating == 30
+    assert OneTreeStore(data_dir).load_course("cs336_llm_scratch").initial_rating == 30
     assert not (data_dir / ".init_state.json").exists()
 
     # A second run sees the course file and skips it without any checkpoint flags.
@@ -740,7 +740,7 @@ def test_interactive_rerun_reuses_existing_profile_without_prompting_again(tmp_p
     ], home_dir=home, input_fn=answer, output_fn=lambda _: None)
     assert code == 0
     assert not any("学历/阶段" in prompt or "专业/方向" in prompt for prompt in prompts)
-    assert KnowTreeStore(data_dir).load_config().user.education == "博士"
+    assert OneTreeStore(data_dir).load_config().user.education == "博士"
 
 
 def test_agent_timeout_and_quoted_course_name(tmp_path: Path) -> None:
@@ -776,7 +776,7 @@ def test_init_skills_stream_json_realtime_progress_rendering(tmp_path: Path) -> 
                 "import json, sys",
                 "events = [",
                 '    {"event":"init","conversation_id":"abcdef1234567890","init":{"model":"gemini-4-neon-high"}},',
-                '    {"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"parameters":{"Path":"/repo/skill/knowtree-curriculum/SKILL.md"}}}},',
+                '    {"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"parameters":{"Path":"/repo/skill/onetree-curriculum/SKILL.md"}}}},',
                 '    {"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"search_web","tool_info":{"parameters":{"query":"MIT 18.06 Linear Algebra syllabus"}}}},',
                 '    {"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","duration_seconds":4.2,"usage":{"thinking_tokens":320}}},',
                 '    {"event":"step_update","step_update":{"step_index":4,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"parameters":{"Path":"/tmp/math_linear_algebra_spec.json"}}}},',
@@ -877,7 +877,7 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
             ["--non-interactive", "--use-builtin", "--target", "agents,antigravity"],
             home_dir=fake_home,
             output_fn=lambda _: None,
-            which_fn=lambda _: "/usr/local/bin/knowtree",
+            which_fn=lambda _: "/usr/local/bin/onetree",
         )
         == 0
     )
@@ -899,50 +899,50 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
     custom_dir.mkdir()
     foreign_target = tmp_path / "foreign_repo"
     foreign_target.mkdir()
-    (custom_dir / "knowtree-learning").symlink_to(foreign_target, target_is_directory=True)
+    (custom_dir / "onetree-learning").symlink_to(foreign_target, target_is_directory=True)
 
-    # 1. --dry-run lists all 6 installed KnowTree skills across 3 preset dirs without removing
+    # 1. --dry-run lists all 6 installed OneTree skills across 3 preset dirs without removing
     out: list[str] = []
     code = rm_mod.main(["--dry-run"], home_dir=fake_home, output_fn=out.append)
     assert code == 0
-    assert "发现以下 6 项可移除的 KnowTree Skill" in "\n".join(out)
-    assert (fake_home / ".agents" / "skills" / "knowtree-learning").is_symlink()
+    assert "发现以下 6 项可移除的 OneTree Skill" in "\n".join(out)
+    assert (fake_home / ".agents" / "skills" / "onetree-learning").is_symlink()
 
     # 2. Interactive cancel ('n') keeps everything intact
     out.clear()
     code = rm_mod.main([], home_dir=fake_home, input_fn=lambda _: "n", output_fn=out.append)
     assert code == 0
     assert "已取消" in "\n".join(out)
-    assert (fake_home / ".claude" / "skills" / "knowtree-curriculum").is_dir()
+    assert (fake_home / ".claude" / "skills" / "onetree-curriculum").is_dir()
 
-    # 3. Selective removal (--skill knowtree-curriculum --target agents --yes)
+    # 3. Selective removal (--skill onetree-curriculum --target agents --yes)
     out.clear()
     code = rm_mod.main(
-        ["--skill", "knowtree-curriculum", "--target", "agents", "--yes"],
+        ["--skill", "onetree-curriculum", "--target", "agents", "--yes"],
         home_dir=fake_home,
         output_fn=out.append,
     )
     assert code == 0
-    assert not (fake_home / ".agents" / "skills" / "knowtree-curriculum").exists()
-    assert (fake_home / ".agents" / "skills" / "knowtree-learning").is_symlink()
+    assert not (fake_home / ".agents" / "skills" / "onetree-curriculum").exists()
+    assert (fake_home / ".agents" / "skills" / "onetree-learning").is_symlink()
 
-    # 4. Full removal (--yes) removes all remaining 5 KnowTree skills (symlinks + copies),
-    #    while preserving third-party skills AND ~/.knowtree learning data!
+    # 4. Full removal (--yes) removes all remaining 5 OneTree skills (symlinks + copies),
+    #    while preserving third-party skills AND ~/.onetree learning data!
     out.clear()
     code = rm_mod.main(["--yes"], home_dir=fake_home, output_fn=out.append)
     assert code == 0
     assert "共移除 5 项" in "\n".join(out)
-    assert not (fake_home / ".agents" / "skills" / "knowtree-learning").exists()
-    assert not (fake_home / ".gemini" / "config" / "skills" / "knowtree-learning").exists()
-    assert not (fake_home / ".claude" / "skills" / "knowtree-curriculum").exists()
+    assert not (fake_home / ".agents" / "skills" / "onetree-learning").exists()
+    assert not (fake_home / ".gemini" / "config" / "skills" / "onetree-learning").exists()
+    assert not (fake_home / ".claude" / "skills" / "onetree-curriculum").exists()
     assert third_party.is_dir()
-    assert (fake_home / ".knowtree" / "config.json").is_file()
+    assert (fake_home / ".onetree" / "config.json").is_file()
 
     # 5. Foreign symlink in custom_dir is skipped without --force (returns 1), removed with --force
     out.clear()
     code = rm_mod.main(["--dir", str(custom_dir), "--yes"], home_dir=fake_home, output_fn=out.append)
     assert code == 1
-    assert (custom_dir / "knowtree-learning").is_symlink()
+    assert (custom_dir / "onetree-learning").is_symlink()
 
     out.clear()
     code = rm_mod.main(
@@ -951,7 +951,7 @@ def test_remove_skills_script_safety_dry_run_and_full_uninstall(tmp_path: Path) 
         output_fn=out.append,
     )
     assert code == 0
-    assert not (custom_dir / "knowtree-learning").exists()
+    assert not (custom_dir / "onetree-learning").exists()
     assert foreign_target.is_dir()  # Never deletes the foreign symlink's target!
 
 
@@ -965,7 +965,7 @@ def _load_open_dashboard_script() -> ModuleType:
 
 
 def test_open_dashboard_script_runs_foreground_statuses_and_stops(tmp_path: Path, monkeypatch: Any) -> None:
-    from knowtree.dashboard import server as dashboard
+    from onetree.dashboard import server as dashboard
     init_mod = onboarding
     wrapper = _load_open_dashboard_script()
     home = tmp_path / "home"
@@ -1095,14 +1095,14 @@ def test_sticky_and_mcp_config_install_remove_are_idempotent_and_preserve_user_d
     (home / ".gemini" / "config" / "mcp_config.json").write_text(
         json.dumps({"other": {"enabled": True}}), encoding="utf-8"
     )
-    integrations.install_mcp_config(home_dir=home, mcp_command="/bin/knowtree-mcp")
-    integrations.install_mcp_config(home_dir=home, mcp_command="/bin/knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, mcp_command="/bin/onetree-mcp")
+    integrations.install_mcp_config(home_dir=home, mcp_command="/bin/onetree-mcp")
     toml = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
     assert "model = 'keep'" in toml and "[mcp_servers.other]" in toml
-    assert toml.count("[mcp_servers.knowtree]") == 1
+    assert toml.count("[mcp_servers.onetree]") == 1
     mcp_json = json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8"))
     assert mcp_json["other"]["enabled"] is True
-    assert mcp_json["mcpServers"]["knowtree"]["command"] == "/bin/knowtree-mcp"
+    assert mcp_json["mcpServers"]["onetree"]["command"] == "/bin/onetree-mcp"
 
     integrations.remove_sticky_rule([codex, antigravity, claude])
     integrations.remove_mcp_config(home_dir=home)
@@ -1118,9 +1118,9 @@ def test_mcp_config_accepts_empty_antigravity_placeholder(tmp_path: Path) -> Non
     gemini = home / ".gemini" / "config" / "mcp_config.json"
     gemini.parent.mkdir(parents=True)
     gemini.write_text("", encoding="utf-8")
-    integrations.install_mcp_config(home_dir=home, mcp_command="knowtree-mcp")
+    integrations.install_mcp_config(home_dir=home, mcp_command="onetree-mcp")
     config = json.loads(gemini.read_text(encoding="utf-8"))
-    assert config["mcpServers"]["knowtree"]["command"] == "knowtree-mcp"
+    assert config["mcpServers"]["onetree"]["command"] == "onetree-mcp"
 
 
 def test_integration_cleanup_handles_toml_eof_subtables_and_duplicate_rules(tmp_path: Path) -> None:
@@ -1128,8 +1128,8 @@ def test_integration_cleanup_handles_toml_eof_subtables_and_duplicate_rules(tmp_
     config = home / ".codex" / "config.toml"
     config.parent.mkdir(parents=True)
     config.write_text(
-        "[mcp_servers.knowtree]\ncommand='one'\n"
-        "[mcp_servers.knowtree.env]\nA='b'\n"
+        "[mcp_servers.onetree]\ncommand='one'\n"
+        "[mcp_servers.onetree.env]\nA='b'\n"
         "[mcp_servers.keep]\ncommand='keep'\n",
         encoding="utf-8",
     )
@@ -1142,10 +1142,10 @@ def test_integration_cleanup_handles_toml_eof_subtables_and_duplicate_rules(tmp_
 
     integrations.remove_mcp_config(home_dir=home, clients=("codex",))
     content = config.read_text(encoding="utf-8")
-    assert "knowtree" not in content and "[mcp_servers.keep]" in content
+    assert "onetree" not in content and "[mcp_servers.keep]" in content
     assert tomllib.loads(content)["mcp_servers"]["keep"]["command"] == "keep"
 
-    config.write_text("[mcp_servers.knowtree]\ncommand='alone'", encoding="utf-8")
+    config.write_text("[mcp_servers.onetree]\ncommand='alone'", encoding="utf-8")
     integrations.remove_mcp_config(home_dir=home, clients=("codex",))
     assert config.exists() and config.read_text(encoding="utf-8") == ""
 
@@ -1153,9 +1153,9 @@ def test_integration_status_uses_injected_mcp_lookup(tmp_path: Path, monkeypatch
     home = tmp_path / "home"
     monkeypatch.setattr(integrations, "REPO_ROOT", tmp_path / "repo")
     status = integrations.inspect_integration_status(
-        home, skills_root=tmp_path / "skills", which_fn=lambda name: "/custom/knowtree-mcp",
+        home, skills_root=tmp_path / "skills", which_fn=lambda name: "/custom/onetree-mcp",
     )
-    assert status["mcp_binary"] == "/custom/knowtree-mcp"
+    assert status["mcp_binary"] == "/custom/onetree-mcp"
 
 
 def test_mcp_config_paths_and_formats_follow_client_registry(tmp_path: Path, monkeypatch: Any) -> None:
@@ -1171,7 +1171,7 @@ def test_mcp_config_paths_and_formats_follow_client_registry(tmp_path: Path, mon
         home_dir=home, clients=("codex",), mcp_command="custom-mcp",
     )
     assert installed[0][0] == home / "custom/mcp.json"
-    assert json.loads(installed[0][0].read_text(encoding="utf-8"))["mcpServers"]["knowtree"]["command"] == "custom-mcp"
+    assert json.loads(installed[0][0].read_text(encoding="utf-8"))["mcpServers"]["onetree"]["command"] == "custom-mcp"
     status = integrations.inspect_integration_status(home, skills_root=tmp_path / "skills")
     assert status["clients"]["codex"]["mcp_file"] == home / "custom/mcp.json"
     integrations.remove_mcp_config(home_dir=home, clients=("codex",))
@@ -1190,21 +1190,21 @@ def test_remove_mcp_config_rejects_non_object_json_root(tmp_path: Path) -> None:
 def test_mcp_binary_precedence_and_install_can_target_one_client(tmp_path: Path, monkeypatch) -> None:
     home = tmp_path / "home"
     repo = tmp_path / "repo"
-    project_binary = repo / ".venv" / "bin" / "knowtree-mcp"
+    project_binary = repo / ".venv" / "bin" / "onetree-mcp"
     project_binary.parent.mkdir(parents=True)
     project_binary.write_text("#!/bin/sh\n", encoding="utf-8")
     project_binary.chmod(0o755)
     monkeypatch.setattr(integrations, "REPO_ROOT", repo)
-    global_binary = home / ".local" / "bin" / "knowtree-mcp"
+    global_binary = home / ".local" / "bin" / "onetree-mcp"
     global_binary.parent.mkdir(parents=True)
     global_binary.write_text("#!/bin/sh\n", encoding="utf-8")
     global_binary.chmod(0o755)
-    assert integrations.find_knowtree_mcp_binary(
-        home_dir=home, which_fn=lambda _: "/repo/.venv/bin/knowtree-mcp"
+    assert integrations.find_onetree_mcp_binary(
+        home_dir=home, which_fn=lambda _: "/repo/.venv/bin/onetree-mcp"
     ) == str(project_binary)
     project_binary.unlink()
-    assert integrations.find_knowtree_mcp_binary(
-        home_dir=home, which_fn=lambda _: "/repo/.venv/bin/knowtree-mcp"
+    assert integrations.find_onetree_mcp_binary(
+        home_dir=home, which_fn=lambda _: "/repo/.venv/bin/onetree-mcp"
     ) == str(global_binary)
 
     paths = integrations.install_mcp_config(
@@ -1243,12 +1243,12 @@ def test_onboarding_filters_mcp_targets_and_requires_opt_in_without_skills(tmp_p
     output: list[str] = []
     assert onboarding.run_onboarding(
         ["--skip-data", "--target", "all"], home_dir=home,
-        output_fn=output.append, which_fn=lambda name: "/usr/local/bin/knowtree-mcp" if name == "knowtree-mcp" else None,
+        output_fn=output.append, which_fn=lambda name: "/usr/local/bin/onetree-mcp" if name == "onetree-mcp" else None,
     ) == 0
     config = json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8"))
-    assert config["mcpServers"]["knowtree"]["command"] == integrations.find_knowtree_mcp_binary(home_dir=home)
+    assert config["mcpServers"]["onetree"]["command"] == integrations.find_onetree_mcp_binary(home_dir=home)
     codex_config = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
-    assert f'command = "{integrations.find_knowtree_mcp_binary(home_dir=home)}"' in codex_config
+    assert f'command = "{integrations.find_onetree_mcp_binary(home_dir=home)}"' in codex_config
 
     other_home = tmp_path / "other_home"
     assert onboarding.run_onboarding(
@@ -1311,11 +1311,11 @@ def test_remove_empty_installation_returns_without_confirmation(tmp_path: Path) 
 
 
 def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Path) -> None:
-    from knowtree.core.models import Signal, UserProfile
-    from knowtree.core.templates import build_custom_course
+    from onetree.core.models import Signal, UserProfile
+    from onetree.core.templates import build_custom_course
 
     mod = _load_clean_script()
-    fake_home_data = tmp_path / "home_knowtree"
+    fake_home_data = tmp_path / "home_onetree"
     fake_workspace = tmp_path / "workspace"
     ws_specs = fake_workspace / "data" / "specs"
     ws_specs.mkdir(parents=True)
@@ -1334,7 +1334,7 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
     (fake_home_data / "unrelated_note.txt").parent.mkdir(parents=True, exist_ok=True)
     (fake_home_data / "unrelated_note.txt").write_text("keep me", encoding="utf-8")
 
-    store = KnowTreeStore(fake_home_data)
+    store = OneTreeStore(fake_home_data)
     store.initialize_cold_start(
         user=UserProfile(education="研究生", major="计算机", focus_topics=["示例课程"]),
         courses=[
@@ -1460,19 +1460,19 @@ def test_clean_local_data_interactions_mode_and_interactive_choice(tmp_path: Pat
 
 
 def test_clean_local_data_briefings_mode_and_dashboard_stop_injection(tmp_path: Path) -> None:
-    from knowtree.core.models import UserProfile
-    from knowtree.core.templates import build_custom_course
+    from onetree.core.models import UserProfile
+    from onetree.core.templates import build_custom_course
     mod = _load_clean_script()
     home = tmp_path / "home-data"
     workspace = tmp_path / "workspace"
-    store = KnowTreeStore(home)
+    store = OneTreeStore(home)
     store.initialize_cold_start(
         user=UserProfile(education="研究生", major="计算机"),
         courses=[build_custom_course(discipline="工程", name="Keep tree", initial_rating=0,
                                      modules=[{"id":"m", "name":"M", "concepts":["L"]}])],
         today="2026-12-20",
     )
-    from knowtree.briefing.feeds import init_feeds
+    from onetree.briefing.feeds import init_feeds
     init_feeds(store.briefings_dir)
     snapshot = store.briefings_dir / "2026-12-20.json"
     snapshot.write_text("{}", encoding="utf-8")
@@ -1544,9 +1544,9 @@ def test_interactions_clean_ignores_empty_chat_source_directory(tmp_path: Path) 
 
 
 def test_curriculum_model_env_override_and_unified_client_mapping(monkeypatch: Any) -> None:
-    monkeypatch.delenv("KNOWTREE_MODEL", raising=False)
+    monkeypatch.delenv("ONETREE_MODEL", raising=False)
     assert curriculum_agent.resolve_default_model() == curriculum_agent.DEFAULT_MODEL
-    monkeypatch.setenv("KNOWTREE_MODEL", "custom-model-v2")
+    monkeypatch.setenv("ONETREE_MODEL", "custom-model-v2")
     assert curriculum_agent.resolve_default_model() == "custom-model-v2"
 
     assert integrations.resolve_clients_for_targets(["agents"], None) == ("codex",)

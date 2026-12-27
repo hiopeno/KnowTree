@@ -10,16 +10,16 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import pytest
 
-from knowtree.dashboard import server as ds
-from knowtree.briefing import curator as c
-from knowtree.briefing.feeds import BriefingReport
-from knowtree.core.models import UserProfile
-from knowtree.core.storage import KnowTreeStore
-from knowtree.core.templates import build_custom_course
+from onetree.dashboard import server as ds
+from onetree.briefing import curator as c
+from onetree.briefing.feeds import BriefingReport
+from onetree.core.models import UserProfile
+from onetree.core.storage import OneTreeStore
+from onetree.core.templates import build_custom_course
 
 
-def make_store(path: Path) -> KnowTreeStore:
-    store = KnowTreeStore(path)
+def make_store(path: Path) -> OneTreeStore:
+    store = OneTreeStore(path)
     course = build_custom_course(discipline="工程", name="Test", initial_rating=0,
                                  modules=[{"id":"m", "name":"Runtime", "concepts":["Loop"]}])
     store.initialize_cold_start(UserProfile("研究生", "计算机"), [course], today="2026-12-21")
@@ -48,7 +48,7 @@ def http_service(tmp_path):
 
 def request(service, path, *, method="GET", payload=None, token="secret-session-token", host=None, origin=None):
     headers = {"Host": host or f"127.0.0.1:{service.port}"}
-    if token is not None: headers["X-KnowTree-Token"] = token
+    if token is not None: headers["X-OneTree-Token"] = token
     if origin is not None: headers["Origin"] = origin
     data = None if payload is None else json.dumps(payload).encode()
     if data is not None: headers["Content-Type"] = "application/json"
@@ -85,7 +85,7 @@ def test_host_origin_token_security_body_limit_and_no_token_on_disk(http_service
     assert json.loads(state)["port"] == service.port
     url = f"http://127.0.0.1:{service.port}/api/feeds"
     req = Request(url, data=b"x" * (ds.MAX_BODY_BYTES + 1), headers={"Host": f"127.0.0.1:{service.port}",
-                 "X-KnowTree-Token":"secret-session-token", "Content-Length":str(ds.MAX_BODY_BYTES+1)}, method="POST")
+                 "X-OneTree-Token":"secret-session-token", "Content-Length":str(ds.MAX_BODY_BYTES+1)}, method="POST")
     with pytest.raises(HTTPError) as caught: build_opener(ProxyHandler({})).open(req, timeout=3)
     assert caught.value.code == 400
 
@@ -116,7 +116,7 @@ def test_feed_api_preview_add_patch_delete_and_json_invariants(http_service):
 
 def test_add_feed_same_id_different_url_allocates_unique_id(http_service):
     service, _, _ = http_service
-    from knowtree.briefing.feeds import FeedConfig
+    from onetree.briefing.feeds import FeedConfig
     colliding = FeedConfig("x-elonmusk", "Other X source", "x", "http://localhost:1200/twitter/user/another_user")
     result = service.add_feeds({"feeds":[colliding.to_dict()]})
     assert result["added"] == ["x-elonmusk_2"]
@@ -146,7 +146,7 @@ def test_discovery_job_and_refresh_conflict_and_completion(http_service, monkeyp
     discovery = wait_job(service, started["job_id"])
     assert discovery["status"] == "succeeded" and discovery["result"]["query"] == "MCP"
     assert request(service, "/api/jobs/missing")[0] == 404
-    from knowtree.briefing.feeds import save_curated_briefing
+    from onetree.briefing.feeds import save_curated_briefing
     save_curated_briefing(service.store.briefings_dir, {"date":"2026-12-21", "generated_at":"2026-12-21 09:00",
         "overview":"原有概览", "items":[{"id":"old", "feed_id":"old", "feed_name":"Old", "channel":"github", "title":"保留条目"}]})
     fetch_kwargs = []
@@ -197,11 +197,11 @@ def test_serve_stops_managed_rsshub_on_graceful_shutdown(tmp_path: Path, monkeyp
     assert "http://127.0.0.1:8777/" in joined
     assert "Ctrl+C" in joined
     assert "已停止托管 RSSHub" in joined
-    assert "KnowTree 看板已停止。" in joined
+    assert "OneTree 看板已停止。" in joined
 
 
 def test_stop_dashboard_server_cleans_recorded_or_explicit_managed_rsshub_only(tmp_path: Path) -> None:
-    store = KnowTreeStore(tmp_path / "data")
+    store = OneTreeStore(tmp_path / "data")
     recorded_dir = tmp_path / "recorded-rsshub"
     store.data_dir.mkdir(parents=True, exist_ok=True)
     state_path = store.data_dir / ".dashboard_server.json"
@@ -224,7 +224,7 @@ def test_stop_dashboard_server_cleans_recorded_or_explicit_managed_rsshub_only(t
 
 
 def test_refresh_job_reports_structured_meta_and_terminal_logs(tmp_path: Path, monkeypatch) -> None:
-    from knowtree.briefing import curator as c
+    from onetree.briefing import curator as c
     logs: list[str] = []
     service_store = make_store(tmp_path / "data")
     manager = ds.JobManager(log_fn=logs.append)

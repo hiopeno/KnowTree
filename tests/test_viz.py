@@ -1,4 +1,4 @@
-"""Unit and integration tests for `knowtree.dashboard.render` and `knowtree export-viz`.
+"""Unit and integration tests for `onetree.dashboard.render` and `onetree export-viz`.
 
 Covers static HTML dashboard generation:
 - Empty store export (zero crashes, valid HTML/JSON)
@@ -19,22 +19,22 @@ import re
 import subprocess
 from typing import Any, Sequence
 
-from knowtree.cli import main
-from knowtree.briefing.feeds import save_curated_briefing
-from knowtree.core.queries import build_summary_payload
-from knowtree.core.models import (
+from onetree.cli import main
+from onetree.briefing.feeds import save_curated_briefing
+from onetree.core.queries import build_summary_payload
+from onetree.core.models import (
     CourseOrigin,
     Signal,
     UserProfile,
 )
-from knowtree.core.storage import KnowTreeStore
-from knowtree.core.templates import (
+from onetree.core.storage import OneTreeStore
+from onetree.core.templates import (
     OTHER_KNOWLEDGE_TEMPLATES,
     build_course_from_template,
     build_custom_course,
     find_template,
 )
-from knowtree.dashboard.render import (
+from onetree.dashboard.render import (
     DASHBOARD_JS_MODULES, assemble_dashboard_js, export_dashboard,
     load_dashboard_assets, load_dashboard_js_module,
 )
@@ -91,7 +91,7 @@ class _ScriptExtractor(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "script" and self._in_script:
             content = "".join(self._buf)
-            if self._cur_attrs.get("id") == "knowtree-data":
+            if self._cur_attrs.get("id") == "onetree-data":
                 self.data_json = content
             elif self._cur_attrs.get("type") in (None, "", "text/javascript"):
                 self.inline_js_blocks.append(content)
@@ -109,7 +109,7 @@ def _extract_and_validate_html(html: str) -> tuple[dict[str, Any], list[str]]:
     parser.close()
 
     assert parser.external_refs == [], f"Unexpected external refs: {parser.external_refs}"
-    assert parser.data_json is not None, "Missing embedded #knowtree-data JSON script"
+    assert parser.data_json is not None, "Missing embedded #onetree-data JSON script"
     assert len(parser.inline_js_blocks) == 1, "Expected 1 inline dashboard JS block"
 
     embedded = json.loads(parser.data_json)
@@ -136,7 +136,7 @@ def _extract_and_validate_html(html: str) -> tuple[dict[str, Any], list[str]]:
 
 class TestEmptyDashboard:
     def test_dashboard_js_modules_replace_old_bundle_and_assemble_as_one_scope(self) -> None:
-        assets = Path(__file__).resolve().parent.parent / "src" / "knowtree" / "dashboard" / "assets"
+        assets = Path(__file__).resolve().parent.parent / "src" / "onetree" / "dashboard" / "assets"
         assert not (assets / "dashboard.js").exists()
         assert tuple(sorted(path.name for path in (assets / "js").glob("*.js"))) == tuple(sorted(DASHBOARD_JS_MODULES))
         assembled = assemble_dashboard_js()
@@ -179,7 +179,7 @@ class TestEmptyDashboard:
         if not JSC_PATH.is_file():
             import pytest
             pytest.skip("JavaScriptCore jsc is unavailable")
-        store = KnowTreeStore(tmp_path / "data")
+        store = OneTreeStore(tmp_path / "data")
         store.initialize_cold_start(
             user=UserProfile(education="研究生", major="计算机"),
             courses=[build_course_from_template(tpl, 0) for tpl in OTHER_KNOWLEDGE_TEMPLATES],
@@ -227,7 +227,7 @@ class TestEmptyDashboard:
             import pytest
             pytest.skip("JavaScriptCore jsc is unavailable")
 
-        store = KnowTreeStore(tmp_path / "data")
+        store = OneTreeStore(tmp_path / "data")
         course = build_custom_course(
             course_id="learning_ui",
             discipline="计算机",
@@ -302,8 +302,8 @@ class TestEmptyDashboard:
               innerHTML:"", textContent:"", attrs:{},
               classList:{add(){},remove(){}}, setAttribute(k,v){this.attrs[k]=v}
             })};
-            const window = {__KNOWTREE_SERVER__:null};
-            """ + "elements['knowtree-data'] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + ui_functions + f"""
+            const window = {__ONETREE_SERVER__:null};
+            """ + "elements['onetree-data'] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + ui_functions + f"""
             renderTree();
             if (safeSourceHref("") !== false) throw new Error("empty source href must be rejected");
             const initialTree = elements["tree-root"].innerHTML;
@@ -427,7 +427,7 @@ class TestRichDashboardFeatures:
         self,
         tmp_path: Path,
     ) -> None:
-        store = KnowTreeStore(tmp_path / "kt")
+        store = OneTreeStore(tmp_path / "kt")
         la_course = build_course_from_template(find_template("线性代数"), 60)
         cs336_course = build_course_from_template(find_template("CS336"), 0)
         store.initialize_cold_start(
@@ -584,7 +584,7 @@ class TestRichDashboardFeatures:
 class TestLargeDatasetExport:
     def test_large_dataset_15_courses_100_leaves_200_logs(self, tmp_path: Path) -> None:
         data_dir = tmp_path / "kt_large"
-        store = KnowTreeStore(data_dir)
+        store = OneTreeStore(data_dir)
         ratings = [0, 10, 30, 60, 90]
         courses = [
             build_custom_course(
@@ -666,12 +666,12 @@ class TestLargeDatasetExport:
         total_timeline_entries = sum(len(d["entries"]) for d in embedded["timeline"])
         assert total_timeline_entries == 220
         assert len(embedded["daily_trend"]) >= 25
-        assert "__KNOWTREE_DATA_JSON__" not in html
-        assert re.search(r"<title>KnowTree", html) is not None
+        assert "__ONETREE_DATA_JSON__" not in html
+        assert re.search(r"<title>OneTree", html) is not None
 
 
 def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_path: Path) -> None:
-    store = KnowTreeStore(tmp_path / "data")
+    store = OneTreeStore(tmp_path / "data")
     domain = build_custom_course(
         course_id="domain", discipline="领域学科", name="领域课", initial_rating=60,
         modules=[{"id": "module", "name": "领域模块", "concepts": ["领域概念"]}],
@@ -708,7 +708,7 @@ def test_empty_other_knowledge_is_visible_without_affecting_course_averages(tmp_
 
 
 def test_group_box_aligns_flush_with_sibling_leaf_rows(tmp_path: Path) -> None:
-    store = KnowTreeStore(tmp_path / "data")
+    store = OneTreeStore(tmp_path / "data")
     html_path, _ = export_dashboard(store, tmp_path / "dashboard.html", today="2026-12-13")
     html = html_path.read_text(encoding="utf-8")
 
@@ -756,9 +756,9 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
     if not JSC_PATH.is_file():
         import pytest
         pytest.skip("JavaScriptCore jsc is unavailable")
-    from knowtree.briefing.feeds import BriefingReport, save_raw_briefing
+    from onetree.briefing.feeds import BriefingReport, save_raw_briefing
 
-    store = KnowTreeStore(tmp_path / "data")
+    store = OneTreeStore(tmp_path / "data")
     dangerous = '<script>alert("xss")</script>'
     payload = {
         "date": "2026-12-17", "generated_at": "2026-12-17 20:00", "overview": dangerous,
@@ -815,7 +815,7 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
         innerHTML:"", textContent:"", hidden:false, handlers:{}, addEventListener(name,fn){this.handlers[name]=fn}
       }); }};
       let copied = "";
-      const window = {__KNOWTREE_SERVER__:null};
+      const window = {__ONETREE_SERVER__:null};
       const navigator = {clipboard:{async writeText(value){copied=value}}};
       const setTimeout = () => {};
       function click(id,dataset) {
@@ -823,7 +823,7 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       }
       const el = id => document.getElementById(id);
       function assert(ok, message) { if (!ok) throw Error(message); }
-    """ + "elements[\"knowtree-data\"] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + functions + """
+    """ + "elements[\"onetree-data\"] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + functions + """
       const before = JSON.stringify(DATA);
       renderBriefings();
       const root = el("briefing-root");
@@ -935,9 +935,9 @@ def test_frontier_briefing_filters_links_and_xss_execute_in_jsc(tmp_path: Path) 
       assert(!evil.includes("<script>") && !evil.includes("<img") && !evil.includes("<svg") && !evil.includes('onclick="bad'), "XSS through card metadata");
       (async function(){
         await click("briefing-root",{briefingCopy:"paper"});
-        assert(copied.includes("请结合我的 KnowTree") && copied.includes("https://example.org/paper"), "copy guide failed");
+        assert(copied.includes("请结合我的 OneTree") && copied.includes("https://example.org/paper"), "copy guide failed");
         DATA.briefings = []; renderBriefings();
-        assert(contains("knowtree briefing fetch --save"), "first issue instructions missing");
+        assert(contains("onetree briefing fetch --save"), "first issue instructions missing");
         assert(perspectiveChips.hidden && !el("briefing-view-toggle").innerHTML && !el("briefing-source-status").innerHTML, "empty dashboard controls stale");
         print("jsc briefing OK");
       })();
@@ -994,15 +994,15 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
     if not JSC_PATH.is_file():
         import pytest
         pytest.skip("JavaScriptCore jsc is unavailable")
-    from knowtree.dashboard.render import render_dashboard_html
+    from onetree.dashboard.render import render_dashboard_html
 
-    store = KnowTreeStore(tmp_path / "data")
+    store = OneTreeStore(tmp_path / "data")
     html_path, data = export_dashboard(store, tmp_path / "static.html", today="2026-12-21")
     static = html_path.read_text()
-    assert "window.__KNOWTREE_SERVER__ = null;" in static
+    assert "window.__ONETREE_SERVER__ = null;" in static
     assert 'id="briefing-server-actions" class="briefing-server-actions" hidden' in static
     server_html = render_dashboard_html(data, server_config={"token":"js-test-token", "apiBase":""})
-    assert 'window.__KNOWTREE_SERVER__ = {"token":"js-test-token","apiBase":""};' in server_html
+    assert 'window.__ONETREE_SERVER__ = {"token":"js-test-token","apiBase":""};' in server_html
     assert "js-test-token" not in json.dumps(data)
     embedded, _ = _extract_and_validate_html(server_html)
     functions = "\n".join(load_dashboard_js_module(name) for name in (
@@ -1019,7 +1019,7 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         {dataset:{feedMode:"exact"},handlers:{},classList:{toggle(){}},addEventListener(name,fn){this.handlers[name]=fn}},
         {dataset:{feedMode:"discover"},handlers:{},classList:{toggle(){}},addEventListener(name,fn){this.handlers[name]=fn}}
       ];
-      const window = {__KNOWTREE_SERVER__:{token:"js-test-token",apiBase:""}};
+      const window = {__ONETREE_SERVER__:{token:"js-test-token",apiBase:""}};
       const alerts = [];
       function alert(message) { alerts.push(message); }
       function confirm() { return true; }
@@ -1082,7 +1082,7 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
       }
       const setTimeout = (callback) => { callback(); return 0; };
       function assert(ok, message) { if (!ok) throw Error(message); }
-    """ + "elements[\"knowtree-data\"] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + functions + """
+    """ + "elements[\"onetree-data\"] = {textContent:" + json.dumps(json.dumps(embedded, ensure_ascii=False)) + "};\n" + functions + """
       (async function(){
         assert(!elements["briefing-server-actions"].hidden, "server actions should be visible in service mode");
         await loadFeedManager();
@@ -1123,16 +1123,16 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         assert(elements["feed-manager-exact"].innerHTML === originalForm, "mode switch rebuilt exact form");
         modeButtons[0].handlers.click();
         assert(!elements["feed-manager-exact"].hidden && elements["feed-manager-discover"].hidden, "exact mode was not restored");
-        window.__KNOWTREE_PREVIEWED_FEED__ = feed;
+        window.__ONETREE_PREVIEWED_FEED__ = feed;
         elements["feed-add"] = {disabled:false};
         elements["feed-manager-exact"].handlers.input({target:{closest(selector){return selector === "#feed-exact-form" ? {} : null;}}});
-        assert(window.__KNOWTREE_PREVIEWED_FEED__ === null && elements["feed-add"].disabled, "editing exact form must invalidate preview");
+        assert(window.__ONETREE_PREVIEWED_FEED__ === null && elements["feed-add"].disabled, "editing exact form must invalidate preview");
         const previewButton = elements["feed-preview"];
         await previewExactFeed();
         assert(!elements["feed-add"].disabled && elements["feed-preview-result"].innerHTML.includes("one"), "preview must show sample and enable add");
         assert(!elements["feed-preview-result"].innerHTML.includes("<script>two</script>"), "preview XSS not escaped");
         await addExactFeed();
-        assert(calls.some(call => call.url === "/api/feeds" && call.options.headers["X-KnowTree-Token"] === "js-test-token"), "authenticated add request missing");
+        assert(calls.some(call => call.url === "/api/feeds" && call.options.headers["X-OneTree-Token"] === "js-test-token"), "authenticated add request missing");
         assert(calls.find(call => call.url === "/api/feeds/preview").options.method === "POST", "preview route missing");
         modeButtons[1].handlers.click();
         elements["feed-discovery-query"] = {value:""};
@@ -1144,7 +1144,7 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         assert(elements["briefing-job-banner"].innerHTML === "" && elements["briefing-job-banner"].hidden, "discovery progress leaked into main banner");
         assert(discoveryHtml.includes("MCP and agent tools") === false, "query must not be injected into discovery result");
         assert(discoveryHtml.includes("加入选中源") && discoveryHtml.includes("<script>candidate</script>") === false, "candidate escaped UI missing: " + discoveryHtml);
-        assert(window.__KNOWTREE_DISCOVERY_CANDIDATES__.length === 1, "discovery candidates retained");
+        assert(window.__ONETREE_DISCOVERY_CANDIDATES__.length === 1, "discovery candidates retained");
         renderRefreshJobBanner({status:"running",progress:"抓取",meta:{stage:"fetch",completed:1,total:2,
           ok_count:1,fail_count:0,new_count:1,elapsed_sec:2,in_flight:["<script>live</script>"]}}, false);
         assert(elements["briefing-job-banner"].innerHTML.includes("&lt;script&gt;live&lt;/script&gt;"), "in-flight source must be escaped");
@@ -1179,7 +1179,7 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
         assert(refreshBanner.innerHTML.includes("data-job-banner-close"), "banner close control missing");
         refreshBanner.handlers.click({target:{closest(selector){return selector === "[data-job-banner-close]" ? {} : null;}}});
         assert(refreshBanner.hidden && refreshBanner.innerHTML === "", "close button must hide and clear the banner");
-        assert(calls.every(call => !call.options || call.options.headers["X-KnowTree-Token"] === "js-test-token"), "request omitted session token");
+        assert(calls.every(call => !call.options || call.options.headers["X-OneTree-Token"] === "js-test-token"), "request omitted session token");
         assert(JSON.stringify(DATA) === JSON.stringify({briefings:[],tree:[],timeline:[],stats:{},review_queue:{},meta:{}}), "dashboard reload assigned data");
         closeFeedManager();
         assert(elements["feed-manager-drawer"].attrs["aria-hidden"] === "true", "drawer did not close");
@@ -1192,7 +1192,7 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
 
 
 def test_promoted_leaf_timeline_click_and_drawer_history(tmp_path: Path) -> None:
-    store = KnowTreeStore(tmp_path / "promoted")
+    store = OneTreeStore(tmp_path / "promoted")
     course = build_custom_course(
         course_id="promo_test",
         discipline="学习测试",
@@ -1256,8 +1256,8 @@ def test_promoted_leaf_timeline_click_and_drawer_history(tmp_path: Path) -> None
           innerHTML:"", textContent:"", attrs:{},
           classList:{add(){},remove(){}}, setAttribute(k,v){this.attrs[k]=v}
         })};
-        const window = {__KNOWTREE_SERVER__:null};
-        """ + "elements['knowtree-data'] = {textContent:" + json.dumps(json.dumps(data, ensure_ascii=False)) + "};\n" + ui_functions + """
+        const window = {__ONETREE_SERVER__:null};
+        """ + "elements['onetree-data'] = {textContent:" + json.dumps(json.dumps(data, ensure_ascii=False)) + "};\n" + ui_functions + """
         renderTimeline();
         const timelineHtml = elements["timeline-root"].innerHTML;
         const expectedAttr = 'role="button" tabindex="0" style="cursor:pointer" data-leaf-path="学习界面测试/检索模块/智能体 Harness/基础概念"';

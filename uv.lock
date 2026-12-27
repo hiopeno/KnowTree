@@ -21,7 +21,7 @@ wheels = [
 ]
 
 [[package]]
-name = "knowtree"
+name = "onetree"
 version = "0.1.0"
 source = { editable = "." }
 

@@ -5,12 +5,12 @@ import socket
 
 import pytest
 
-from knowtree.briefing.sources import (
+from onetree.briefing.sources import (
     SUPPORTED_CHANNELS, build_feed_from_spec, discover_rss_url_from_html, extract_x_list_id,
     has_github_access_token, has_twitter_auth_token, list_rsshub_namespaces,
     normalize_github_repo, normalize_x_handle, probe_feed, validate_probe_url,
 )
-from knowtree.core.utils import split_csv_tokens
+from onetree.core.utils import split_csv_tokens
 
 RSS = b'<rss><channel><item><guid>one</guid><title>Safe sample</title><link>https://public.example/item</link><pubDate>Mon, 21 Dec 2026 10:00:00 +0000</pubDate></item></channel></rss>'
 
@@ -102,7 +102,7 @@ def test_blog_html_rss_sniff_and_single_probe_resolves_url():
 
 
 def test_redirect_hop_revalidates_destination():
-    from knowtree.briefing.sources import _CheckedRedirectHandler
+    from onetree.briefing.sources import _CheckedRedirectHandler
     handler = _CheckedRedirectHandler(base_url="http://localhost:1200", resolver_fn=resolver_private)
     with pytest.raises(ValueError, match="非公网"):
         handler.redirect_request(None, None, 302, "Found", {}, "https://redirect.example/private")
@@ -137,7 +137,7 @@ def test_token_detection_ignores_comments_empty_values_and_similar_names(tmp_pat
 
 
 def test_external_probe_keeps_default_proxy_but_loopback_disables_it(monkeypatch):
-    import knowtree.briefing.sources as sources
+    import onetree.briefing.sources as sources
     class Response:
         def __enter__(self): return self
         def __exit__(self, *args): return False

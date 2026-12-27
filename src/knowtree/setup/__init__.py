@@ -1,1 +1,0 @@
-"""KnowTree setup subsystem."""

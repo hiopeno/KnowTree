@@ -5,7 +5,7 @@ import ast
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PACKAGE = REPO / "src" / "knowtree"
+PACKAGE = REPO / "src" / "onetree"
 
 
 def _imports(path: Path) -> set[str]:
@@ -21,13 +21,13 @@ def _imports(path: Path) -> set[str]:
 
 def test_package_dependencies_are_one_directional() -> None:
     forbidden = {
-        "core": ("knowtree.briefing", "knowtree.dashboard", "knowtree.setup", "knowtree.agent_runner", "knowtree.cli", "knowtree.mcp_server"),
-        "agent_runner": ("knowtree.briefing", "knowtree.dashboard", "knowtree.setup", "knowtree.cli", "knowtree.mcp_server"),
+        "core": ("onetree.briefing", "onetree.dashboard", "onetree.setup", "onetree.agent_runner", "onetree.cli", "onetree.mcp_server"),
+        "agent_runner": ("onetree.briefing", "onetree.dashboard", "onetree.setup", "onetree.cli", "onetree.mcp_server"),
     }
     allowed = {
-        "briefing": ("knowtree", "knowtree.core", "knowtree.agent_runner", "knowtree.briefing"),
-        "setup": ("knowtree", "knowtree.core", "knowtree.agent_runner", "knowtree.dashboard.render", "knowtree.setup"),
-        "dashboard": ("knowtree", "knowtree.core", "knowtree.briefing", "knowtree.dashboard"),
+        "briefing": ("onetree", "onetree.core", "onetree.agent_runner", "onetree.briefing"),
+        "setup": ("onetree", "onetree.core", "onetree.agent_runner", "onetree.dashboard.render", "onetree.setup"),
+        "dashboard": ("onetree", "onetree.core", "onetree.briefing", "onetree.dashboard"),
     }
     for path in PACKAGE.rglob("*.py"):
         relative = path.relative_to(PACKAGE)
@@ -39,9 +39,9 @@ def test_package_dependencies_are_one_directional() -> None:
             )
         if group in allowed:
             for module in imports:
-                if module == "knowtree" or module.startswith("knowtree."):
+                if module == "onetree" or module.startswith("onetree."):
                     assert any(module == prefix or module.startswith(prefix + ".") for prefix in allowed[group]), (
-                        f"{relative} imports disallowed KnowTree module {module}"
+                        f"{relative} imports disallowed OneTree module {module}"
                     )
 
 

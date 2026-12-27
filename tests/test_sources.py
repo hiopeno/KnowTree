@@ -6,15 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from knowtree.core.models import ContextEntry, CourseOrigin, SourceKind, SourceRef, UserProfile
-from knowtree.core.scoring import collect_leaves
-from knowtree.core.attachments import SourceArchive, normalize_source_inputs
-from knowtree.core.storage import KnowTreeStore
-from knowtree.core.templates import build_custom_course
+from onetree.core.models import ContextEntry, CourseOrigin, SourceKind, SourceRef, UserProfile
+from onetree.core.scoring import collect_leaves
+from onetree.core.attachments import SourceArchive, normalize_source_inputs
+from onetree.core.storage import OneTreeStore
+from onetree.core.templates import build_custom_course
 
 
-def _store(root: Path, source_dir: Path) -> KnowTreeStore:
-    store = KnowTreeStore(root, source_dir=source_dir)
+def _store(root: Path, source_dir: Path) -> OneTreeStore:
+    store = OneTreeStore(root, source_dir=source_dir)
     course = build_custom_course(
         course_id="source_test", discipline="计算机", name="来源测试", initial_rating=0,
         modules=[{"id": "m", "name": "模块", "concepts": ["概念", "另一个概念"]}],
@@ -85,7 +85,7 @@ def test_archive_source_dir_reuse_urls_and_links_are_idempotent(tmp_path: Path) 
     archive.commit(other_path)
     assert not (archive.source_dir / "links.md").exists()
     dec_links = archive.links_path("2026-12").read_text(encoding="utf-8")
-    assert dec_links.startswith("# KnowTree 对话网址归档（2026-12）")
+    assert dec_links.startswith("# OneTree 对话网址归档（2026-12）")
     assert dec_links.count("https://example.org/paper") == 1
     assert "[2026-12-17 10:00]" in dec_links
     assert dec_links.count("`Course/Module/Leaf`") == 1
@@ -95,7 +95,7 @@ def test_archive_source_dir_reuse_urls_and_links_are_idempotent(tmp_path: Path) 
                                    timestamp="2027-01-05 09:30", resolved_path="Jan/Module/Leaf")
     archive.commit(jan_session)
     jan_links = archive.links_path("2027-01").read_text(encoding="utf-8")
-    assert jan_links.startswith("# KnowTree 对话网址归档（2027-01）")
+    assert jan_links.startswith("# OneTree 对话网址归档（2027-01）")
     assert "`Jan/Module/Leaf`" in jan_links
     assert "`Jan/Module/Leaf`" not in archive.links_path("2026-12").read_text(encoding="utf-8")
     index = json.loads(archive.index_path.read_text(encoding="utf-8"))

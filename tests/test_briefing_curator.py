@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from knowtree.briefing import feeds as b, curator as c
-from knowtree import agent_runner as agent
-from knowtree.cli import main
-from knowtree.core.models import UserProfile
-from knowtree.core.storage import KnowTreeStore
-from knowtree.core.templates import build_custom_course
+from onetree.briefing import feeds as b, curator as c
+from onetree import agent_runner as agent
+from onetree.cli import main
+from onetree.core.models import UserProfile
+from onetree.core.storage import OneTreeStore
+from onetree.core.templates import build_custom_course
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +27,7 @@ def block_external_io(monkeypatch):
 
 @pytest.fixture
 def store(tmp_path):
-    store = KnowTreeStore(tmp_path / "data")
+    store = OneTreeStore(tmp_path / "data")
     course = build_custom_course(discipline="工程", name="Agent", initial_rating=30,
                                  modules=[{"name": "运行时", "concepts": ["事件流"]}])
     store.initialize_cold_start(UserProfile("研究生", "计算机"), [course], today="2026-12-17")
@@ -161,14 +161,14 @@ def test_failure_is_explicit_empty_fastpath_and_default_model(store, raw, monkey
     def fail(prompt, **kwargs):
         calls.append(kwargs)
         return 0, "bad", ""
-    monkeypatch.setenv("KNOWTREE_MODEL", "env-model")
+    monkeypatch.setenv("ONETREE_MODEL", "env-model")
     with pytest.raises(ValueError, match="已重试 1 次"):
         c.curate_briefing(store, raw, runner_fn=fail)
     assert len(calls) == 2 and calls[0]["model"] == "env-model"
     assert calls[0]["backend"] == "codex" and calls[0]["reasoning_effort"] == "high"
     assert calls[0]["isolate_cwd"] is True
     assert calls[0]["output_schema"] == c.BRIEFING_CURATION_OUTPUT_SCHEMA
-    monkeypatch.delenv("KNOWTREE_MODEL", raising=False)
+    monkeypatch.delenv("ONETREE_MODEL", raising=False)
     calls.clear()
     with pytest.raises(ValueError, match="已重试 1 次"):
         c.curate_briefing(store, raw, runner_fn=fail)

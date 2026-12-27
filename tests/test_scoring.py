@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for KnowTree models and deterministic scoring engine."""
+"""Comprehensive unit tests for OneTree models and deterministic scoring engine."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from knowtree.core.models import (
+from onetree.core.models import (
     EBBINGHAUS_COOLDOWN_DAYS,
     CeilingMode,
     ChangeSource,
@@ -15,7 +15,7 @@ from knowtree.core.models import (
     CourseOrigin,
     ContextEntry,
     GroupNode,
-    KnowTreeConfig,
+    OneTreeConfig,
     LeafNode,
     MasteryTier,
     ModuleNode,
@@ -26,7 +26,7 @@ from knowtree.core.models import (
     SkipReason,
     UpdateStatus,
 )
-from knowtree.core.scoring import (
+from onetree.core.scoring import (
     apply_manual_set,
     apply_signal,
     compute_discipline_mastery,
@@ -44,7 +44,7 @@ from knowtree.core.scoring import (
     resolve_initial_rating,
     round_half_up_div,
 )
-from knowtree.core.templates import build_custom_course
+from onetree.core.templates import build_custom_course
 
 
 # ---------------------------------------------------------------------------
@@ -434,7 +434,7 @@ class TestThreeSignalsNewAndExisting:
         assert raw["contexts"] == []
 
     def test_insights_and_note_entry_validation_across_signals_and_skips(self) -> None:
-        from knowtree.core.models import NoteEntry
+        from onetree.core.models import NoteEntry
 
         with pytest.raises(TypeError, match="NoteEntry"):
             LeafNode.from_dict({
@@ -513,8 +513,8 @@ class TestThreeSignalsNewAndExisting:
         assert len(cooldown_node.insights) == 2
 
     def test_weak_leaf_uses_misconception_semantics(self) -> None:
-        from knowtree.core.models import NoteEntry
-        from knowtree.core.utils import is_weak_leaf
+        from onetree.core.models import NoteEntry
+        from onetree.core.utils import is_weak_leaf
 
         unfamiliar = LeafNode(id="u", name="陌生", mastery=30, ceiling=100,
                               evidence_count=1)
@@ -1437,9 +1437,9 @@ class TestSchemaSerializationAndInvariants:
             },
             "created_at": "2026-12-11T12:00:00+08:00",
             "updated_at": "2026-12-11T12:00:00+08:00",
-            "source_dir": "/tmp/knowtree-sources",
+            "source_dir": "/tmp/onetree-sources",
         }
-        cfg = KnowTreeConfig.from_dict(raw)
+        cfg = OneTreeConfig.from_dict(raw)
         assert cfg.to_dict() == {k: v for k, v in raw.items() if k != "scoring"}
 
     def test_course_json_exact_round_trip(self) -> None:
@@ -1524,7 +1524,7 @@ class TestSchemaSerializationAndInvariants:
         assert ChangelogEntry.from_json_line(entry.to_json_line()).to_dict() == raw
 
     def test_config_ignores_removed_scoring_field_and_changelog_requires_date(self) -> None:
-        config = KnowTreeConfig.from_dict({
+        config = OneTreeConfig.from_dict({
             "user": {"education": "研究生", "major": "计算机"},
             "scoring": {"cooldown_days": [9]},
         })

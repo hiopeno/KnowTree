@@ -14,9 +14,9 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from knowtree.briefing import feeds as b
-from knowtree.cli import main
-from knowtree.core.storage import KnowTreeStore, atomic_write_json
+from onetree.briefing import feeds as b
+from onetree.cli import main
+from onetree.core.storage import OneTreeStore, atomic_write_json
 
 RSS = b'''<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
 <channel><item><title>Context &amp; Memory</title><guid>paper-1</guid><link>https://example.org/1</link>
@@ -198,7 +198,7 @@ def test_loopback_bypasses_system_proxy(monkeypatch, host):
     assert b.fetch_feed_bytes(f"http://{host}:1200/rss", timeout=9) == RSS
     assert build.call_args.args[0].proxies == {}
     request = opener.open.call_args.args[0]
-    assert request.get_header("User-agent") == "KnowTree-Briefing/1.0"
+    assert request.get_header("User-agent") == "OneTree-Briefing/1.0"
     assert opener.open.call_args.kwargs["timeout"] == 9
 
 
@@ -366,7 +366,7 @@ def test_config_init_force_disabled_feeds_and_validation(tmp_path):
 
 def test_cli_briefings_never_mutate_learning_data(tmp_path, monkeypatch):
     data = tmp_path / "data"
-    store = KnowTreeStore(data)
+    store = OneTreeStore(data)
     store.trees_dir.mkdir(parents=True)
     tree = store.trees_dir / "sentinel.json"
     tree.write_text('{"sentinel": true}')
@@ -610,9 +610,9 @@ def test_ten_default_sources_ids_urls_tags_and_safe_roundtrip():
 
 
 def test_curation_prompt_is_topic_agnostic_and_read_only(tmp_path):
-    from knowtree.briefing.curator import build_briefing_curation_prompt
+    from onetree.briefing.curator import build_briefing_curation_prompt
     prompt = build_briefing_curation_prompt(
-        b.BriefingReport("2026-12-19", "2026-12-19 10:00"), KnowTreeStore(tmp_path / "data"),
+        b.BriefingReport("2026-12-19", "2026-12-19 10:00"), OneTreeStore(tmp_path / "data"),
     )
     for text in ("不需要额外按兴趣主题筛选", "【设计取舍】", "【踩坑与边界】", "评测漏洞", "免责套话"):
         assert text in prompt

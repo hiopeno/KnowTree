@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thin CLI entry point for KnowTree client integration removal."""
+"""Thin CLI entry point for OneTree client integration removal."""
 from __future__ import annotations
 
 import os
@@ -23,7 +23,7 @@ def main(argv: Sequence[str] | None = None, *, skills_root: Path | None = None,
          home_dir: Path | None = None, input_fn: Callable[[str], str] = input,
          output_fn: Callable[[str], None] = print) -> int:
     _bootstrap()
-    from knowtree.setup.integrations import DEFAULT_SKILLS_SOURCE_DIR, run_remove_skills
+    from onetree.setup.integrations import DEFAULT_SKILLS_SOURCE_DIR, run_remove_skills
     return run_remove_skills(argv, skills_root=skills_root or DEFAULT_SKILLS_SOURCE_DIR,
                              home_dir=home_dir, input_fn=input_fn, output_fn=output_fn)
 

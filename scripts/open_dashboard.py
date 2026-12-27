@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified entry point for the local KnowTree dashboard service."""
+"""Unified entry point for the local OneTree dashboard service."""
 from __future__ import annotations
 
 import os
@@ -21,7 +21,7 @@ def _bootstrap() -> None:
 
 def main(argv: Sequence[str] | None = None, *, output_fn: Callable[[str], None] = print) -> int:
     _bootstrap()
-    from knowtree.dashboard.server import run_open_dashboard_cli
+    from onetree.dashboard.server import run_open_dashboard_cli
     return run_open_dashboard_cli(list(argv) if argv is not None else None, output_fn=output_fn)
 
 
