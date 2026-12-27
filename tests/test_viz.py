@@ -1189,3 +1189,97 @@ def test_static_and_server_dashboard_modes_with_interactive_feed_manager_in_jsc(
     result = subprocess.run([str(JSC_PATH), str(script)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "jsc server feed manager OK" in result.stdout
+
+
+def test_promoted_leaf_timeline_click_and_drawer_history(tmp_path: Path) -> None:
+    store = KnowTreeStore(tmp_path / "promoted")
+    course = build_custom_course(
+        course_id="promo_test",
+        discipline="学习测试",
+        name="学习界面测试",
+        initial_rating=0,
+        modules=[{"id": "retrieval", "name": "检索模块", "concepts": ["智能体 Harness"]}],
+        origin=CourseOrigin.ADDED,
+    )
+    store.initialize_cold_start(
+        user=UserProfile(education="研一", major="计算机"),
+        courses=[course],
+        today="2026-12-27",
+    )
+    base_path = "学习界面测试/检索模块/智能体 Harness"
+    store.update_node(
+        base_path,
+        Signal.UNFAMILIAR,
+        learned="围绕模型组织观测、工具与权限边界",
+        today="2026-12-27",
+        now_iso="2026-12-27T15:56:00+08:00",
+    )
+    # Adding a child promotes the leaf into a group and moves its state to `.../基础概念`.
+    store.update_node(
+        f"{base_path}/Pi Harness",
+        Signal.UNFAMILIAR,
+        learned="Pi coding agent 的运行时实现",
+        today="2026-12-27",
+        now_iso="2026-12-27T16:14:00+08:00",
+    )
+    # A subsequent update targeting the promoted group redirects to `.../基础概念`.
+    store.update_node(
+        base_path,
+        Signal.APPLIED,
+        today="2026-12-28",
+        now_iso="2026-12-28T09:00:00+08:00",
+    )
+
+    _, data = export_dashboard(
+        store,
+        tmp_path / "dashboard.html",
+        today="2026-12-28",
+        now_iso="2026-12-28T10:00:00+08:00",
+    )
+    group = data["tree"][0]["courses"][0]["modules"][0]["children"][0]
+    assert group["node_kind"] == "group"
+    basic_leaf = next(ch for ch in group["children"] if ch["name"] == "基础概念")
+    assert [h["timestamp"] for h in basic_leaf["history"]] == [
+        "2026-12-27T15:56:00+08:00",
+        "2026-12-28T09:00:00+08:00",
+    ]
+
+    if not JSC_PATH.exists():
+        pytest.skip("JavaScriptCore not available")
+    ui_functions = "\n".join(load_dashboard_js_module(name) for name in (
+        "00_core.js", "20_leaf_drawer.js", "30_timeline_review.js",
+    ))
+    script_path = tmp_path / "promoted_ui.js"
+    script_path.write_text(
+        "const elements = {};\n" + """
+        const document = {getElementById: id => elements[id] || (elements[id] = {
+          innerHTML:"", textContent:"", attrs:{},
+          classList:{add(){},remove(){}}, setAttribute(k,v){this.attrs[k]=v}
+        })};
+        const window = {__KNOWTREE_SERVER__:null};
+        """ + "elements['knowtree-data'] = {textContent:" + json.dumps(json.dumps(data, ensure_ascii=False)) + "};\n" + ui_functions + """
+        renderTimeline();
+        const timelineHtml = elements["timeline-root"].innerHTML;
+        const expectedAttr = 'role="button" tabindex="0" style="cursor:pointer" data-leaf-path="学习界面测试/检索模块/智能体 Harness/基础概念"';
+        if (!timelineHtml.includes(expectedAttr)) {
+          throw new Error("promoted pre-migration timeline row is not clickable: " + timelineHtml);
+        }
+        const prePromoRow = timelineHtml.split("15:56")[0];
+        if (!prePromoRow.includes(expectedAttr)) {
+          throw new Error("15:56 row missing promoted data-leaf-path");
+        }
+        openLeafDrawer("学习界面测试/检索模块/智能体 Harness");
+        if (elements["drawer-title"].textContent !== "基础概念") {
+          throw new Error("drawer failed to resolve promoted leaf title: " + elements["drawer-title"].textContent);
+        }
+        const drawerHtml = elements["drawer-body"].innerHTML;
+        if (!drawerHtml.includes("2026-12-27 15:56") || !drawerHtml.includes("2026-12-28 09:00")) {
+          throw new Error("drawer history missing pre- or post-promotion entry");
+        }
+        print("jsc promoted leaf UI OK");
+        """,
+        encoding="utf-8",
+    )
+    proc = subprocess.run([str(JSC_PATH), str(script_path)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "jsc promoted leaf UI OK" in proc.stdout

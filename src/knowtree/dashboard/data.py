@@ -8,12 +8,20 @@ from pathlib import Path
 from typing import Sequence
 
 from knowtree.briefing.feeds import load_recent_briefings
-from knowtree.core.models import (ChangeSource, Course, KnowledgeNode, LeafNode, MASTERY_TIER_LABELS, MasteryTier, SCHEMA_VERSION, EBBINGHAUS_COOLDOWN_DAYS)
+from knowtree.core.models import (ChangeSource, Course, FALLBACK_LEAF_NAME, KnowledgeNode, LeafNode, MASTERY_TIER_LABELS, MasteryTier, SCHEMA_VERSION, EBBINGHAUS_COOLDOWN_DAYS)
 from knowtree.core.review import build_review_report
 from knowtree.core.scoring import (collect_leaves, compute_discipline_mastery, get_mastery_label, get_mastery_tier, get_next_eligible_date, is_ebbinghaus_cooldown_ready, round_half_up_div)
 from knowtree.core.storage import KnowTreeStore
 from knowtree.core.attachments import SourceArchive
 from knowtree.core.utils import is_weak_leaf, iter_course_leaves, resolve_date_and_timestamp, summarize_changelog
+
+
+def _resolve_current_leaf_path(path: str, leaf_paths: set[str]) -> str:
+    """Follow promoted `<path>` -> `<path>/基础概念` when the original leaf became a group."""
+    if path in leaf_paths:
+        return path
+    promoted = f"{path}/{FALLBACK_LEAF_NAME}"
+    return promoted if promoted in leaf_paths else path
 
 
 def _count_leaves_under(nodes: Sequence[KnowledgeNode]) -> tuple[int, int]:
@@ -131,13 +139,19 @@ def build_dashboard_data(
     changelog_entries = store.read_changelog()
 
     # Map per-leaf chronological change trajectory (excluding course init events)
+    current_leaf_paths = {
+        rec.path for course in courses for rec in iter_course_leaves(course)
+    }
     leaf_history_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
     today_changes = 0
     for entry in changelog_entries:
         if entry.date == anchor_str and entry.source != ChangeSource.INIT:
             today_changes += 1
         if entry.source != ChangeSource.INIT:
-            leaf_history_map[entry.resolved_path].append(entry.to_dict())
+            target_leaf = _resolve_current_leaf_path(
+                entry.resolved_path, current_leaf_paths
+            )
+            leaf_history_map[target_leaf].append(entry.to_dict())
 
     # Consolidation candidates (all leaves gainable today across cooldown/recovery/full)
     review_report = build_review_report(

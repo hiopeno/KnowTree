@@ -1,5 +1,6 @@
   function openLeafDrawer(path) {
-    const leaf = leafIndex.get(path);
+    const resolvedPath = resolveLeafPath(path);
+    const leaf = resolvedPath ? leafIndex.get(resolvedPath) : null;
     if (!leaf) return;
     const parents = String(leaf.path || "").split("/").filter(Boolean).slice(0, -1);
     if (leaf.course_name && parents[0] !== leaf.course_name) parents.unshift(leaf.course_name);

@@ -111,9 +111,9 @@
           ? ("跳过：" + (e.skip_reason || ""))
           : (e.signal || (e.source === "manual" ? "手动纠偏" : e.source));
         const redirText = e.redirected_from ? "（由 " + e.redirected_from + " 自动落至基础概念）" : "";
-        const canOpen = leafIndex.has(e.resolved_path);
+        const targetLeafPath = resolveLeafPath(e.resolved_path);
         return '<div class="timeline-item sig-' + esc(clsTag) + '"' +
-          (canOpen ? ' role="button" tabindex="0" style="cursor:pointer" data-leaf-path="' + esc(e.resolved_path) + '"' : "") + ">" +
+          (targetLeafPath ? ' role="button" tabindex="0" style="cursor:pointer" data-leaf-path="' + esc(targetLeafPath) + '"' : "") + ">" +
           '<div><div style="font-weight:600">' + esc(e.resolved_path) +
           ' <span style="font-weight:400;color:var(--text-subtle)">· ' + esc(tagText) + esc(redirText) +
           (formatTimeMinute(e.timestamp) ? " · " + esc(formatTimeMinute(e.timestamp)) : "") + "</span></div>" +

@@ -29,6 +29,14 @@
     }
   }
 
+  const FALLBACK_LEAF_NAME = "基础概念";
+  function resolveLeafPath(path) {
+    if (!path) return null;
+    if (leafIndex.has(path)) return path;
+    const promoted = path + "/" + FALLBACK_LEAF_NAME;
+    return leafIndex.has(promoted) ? promoted : null;
+  }
+
   function esc(val) {
     return String(val == null ? "" : val)
       .replace(/&/g, "&amp;")
