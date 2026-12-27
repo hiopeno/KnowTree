@@ -6,23 +6,29 @@
 
 当用户让你帮他把 OneTree 装好并跑起来时，请严格按以下顺序执行：
 
-1. **检查系统与 Python 环境**：
+1. **确认本地是否已克隆仓库**：
+   - 检查当前目录或用户指定路径是否已是 `https://github.com/hiopeno/KnowTree` 的本地 clone（存在 `pyproject.toml` 且 `git remote -v` 指向该仓库）；
+   - 若尚未克隆，先确认目标路径（如当前目录或 `~/OneTree`），执行 `git clone https://github.com/hiopeno/KnowTree` 并进入仓库根目录。
+2. **检查系统与 Python 环境**：
    - 确认运行在 macOS 或 Linux（Windows 必须在 WSL 内运行，因并发写锁使用 POSIX `fcntl.flock`）。
    - 检查 `python3 --version`（需 `>= 3.11`，推荐 `3.12`）以及是否已安装 `uv`（`which uv`）。
-2. **安装 `onetree` 与 `onetree-mcp` CLI**：
+3. **安装 `onetree` 与 `onetree-mcp` CLI**：
    - 若有 `uv`：执行 `uv tool install --editable . --python 3.12`（确保 `~/.local/bin` 在 `PATH` 中）。
    - 若无 `uv`：创建虚拟环境 `python3 -m venv .venv && source .venv/bin/activate && pip install -e .`。
    - 验证：`onetree --help && which onetree-mcp`。
-3. **确认用户偏好并检测可选 CLI**：
-   - 询问用户常用哪个 AI 客户端（`codex` / `antigravity` / `claude` / `all`）、学历/专业、以及想初始化的课程。
+4. **确认目标客户端并检测可选 CLI**：
+   - 确认用户常用的 AI 客户端（`codex` / `antigravity` / `claude` / `all`）。
    - 检测 `which agy` 或 `~/.gemini/bin/agy`：
      - **已安装 `agy`**：可执行联网动态建树初始化；
      - **未安装 `agy`**：直接加 `--use-builtin` 走离线内置课程模板模式（不要让用户卡在 `agy` 上）。
-4. **执行一体化初始化（务必加 `--install-sticky-rule`）**：
-   - 运行 `python3 scripts/init_skills.py ... --target <client> --install-sticky-rule`（交互或非交互均可）。
-   - 运行 `python3 scripts/init_skills.py --status` 核验 Skills 软链接、Sticky Rule、MCP 注册与 `onetree-mcp` 路径全部就绪。
-   - 提醒用户：**重启对应的 AI 客户端**，让 Skills、Sticky Rule 和 MCP 生效。
-5. **（仅当用户需要前沿简报抓取与精炼时）配置本地 RSSHub 与 Codex**：
+5. **完成客户端接入并引导用户自行完成交互式冷启动初始化（务必加 `--install-sticky-rule`）**：
+   - **不要擅自用 `--non-interactive` 代填用户的学历、专业、课程或掌握度自评**。
+   - 先运行 `python3 scripts/init_skills.py --skip-data --target <client> --install-sticky-rule` 完成 Skill、Sticky Rule 与 MCP 接入。
+   - 随后给出清晰指令，引导用户在终端**亲自运行交互式初始化**（若无 `agy` 则加上 `--use-builtin`）：
+     `python3 scripts/init_skills.py --target <client> --install-sticky-rule`
+     由用户本人逐项填写个人信息、选择课程并完成课程级 5 档自评。
+   - 用户完成后，运行 `python3 scripts/init_skills.py --status` 核验全部就绪，并提醒用户**重启对应的 AI 客户端**，让 Skill、Sticky Rule 和 MCP 生效。
+6. **（仅当用户需要前沿简报抓取与精炼时）配置本地 RSSHub 与 Codex**：
    - 检查 Node.js 版本（`node -v` 必须 **`>= 26`**）和 `which pnpm`。
    - 克隆并安装 `RSSHub/`（见第 4 节），引导用户按需填写 `RSSHub/.env`（不要代用户提交或泄露 `.env` 密钥）。
    - 检查 `which codex`，然后提示用户用 `python3 scripts/open_dashboard.py` 启动本地交互看板。
