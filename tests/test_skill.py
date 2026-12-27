@@ -141,6 +141,7 @@ class TestSkillDocumentContract:
             "knowtree history",
             "knowtree_briefing",
             "knowtree briefing get",
+            "verbatim",
             "知识树更新",
             "daily_cap_reached",
             "cooldown_active",

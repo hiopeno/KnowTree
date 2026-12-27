@@ -64,7 +64,7 @@ TOOLS = [
      "inputSchema": _schema({"days": _INT, "filter_date": _STRING, "date": _STRING,
                               "limit": _INT, "course": _STRING}),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "knowtree_briefing", "description": "Read locally saved frontier briefing snapshots without fetching the network. Defaults to the latest 1 day; pass date (YYYY-MM-DD) for a specific day or days (1..14, mutually exclusive with date) for recent days, with optional channel/perspective/keyword filters and include_sources_status (default false for token efficiency).",
+    {"name": "knowtree_briefing", "description": "Read locally saved frontier briefing snapshots without fetching the network. Defaults to the latest 1 day; pass date (YYYY-MM-DD) for a specific day or days (1..14, mutually exclusive with date) for recent days, with optional channel/perspective/keyword filters and include_sources_status (default false for token efficiency). Returns structured reports plus a fixed, lossless pre-rendered markdown field—output markdown verbatim to the user without paraphrasing, summarizing, or omitting any original briefing content.",
      "inputSchema": _schema({
          "date": _STRING,
          "days": _INT,

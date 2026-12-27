@@ -757,6 +757,93 @@ def _briefing_item_matches(
     return True
 
 
+def _split_takeaway_label(takeaway: str) -> tuple[str, str]:
+    text = takeaway.strip()
+    for prefix in BRIEFING_PERSPECTIVE_PREFIXES.values():
+        if text.startswith(prefix):
+            body = text[len(prefix):].lstrip(" ：:")
+            if body:
+                return prefix.strip("【】"), body
+    return "核心洞察", text
+
+
+def render_briefing_markdown(payload: Mapping[str, Any]) -> str:
+    """Render a fixed, lossless Markdown view of a briefing query payload."""
+    if not payload.get("found"):
+        avail = "、".join(payload.get("available_dates", [])[:10]) or "无"
+        if payload.get("requested_date"):
+            return f"未找到 {payload['requested_date']} 的前沿简报快照；本地可用日期：{avail}"
+        return f"本地暂无前沿简报快照；可用日期：{avail}"
+
+    blocks: list[str] = []
+    for report in payload["reports"]:
+        mode = report["mode"]
+        mode_label = "精选" if mode == "curated" else ("原始" if mode == "raw" else mode)
+        lines = [
+            f"## 前沿简报 · {report['date']}（{mode_label} · {report['item_count']}/{report['total_item_count']} 条）",
+            "",
+        ]
+        s = report["sources_summary"]
+        status_line = f"{s['ok']}/{s['total']} 正常（新增 {s['new_total']} / 抓取 {s['fetched_total']}）"
+        if s["failed"]:
+            failed_parts = [
+                f"{item['feed_name']}（{item['error']}）" if item.get("error") else item["feed_name"]
+                for item in s["failed_feeds"]
+            ]
+            status_line += f" · {s['failed']} 路异常：{'、'.join(failed_parts)}"
+        meta_parts: list[str] = []
+        if report.get("generated_at"):
+            meta_parts.append(f"**生成时间**：{report['generated_at']}")
+        meta_parts.append(f"**信源状态**：{status_line}")
+        lines.append("> " + " ｜ ".join(meta_parts))
+        if report.get("overview"):
+            lines.append(">")
+            lines.append(f"> **本期总览**：{report['overview']}")
+
+        if not report["items"]:
+            lines.extend(["", "（当前筛选条件下暂无条目）"])
+        else:
+            for idx, item in enumerate(report["items"], start=1):
+                lines.extend(["", f"### {idx}. {item['title']}"])
+                if item.get("summary"):
+                    lines.append(f"- **内容摘要**：{item['summary']}")
+                if item.get("takeaway"):
+                    label, body = _split_takeaway_label(item["takeaway"])
+                    lines.append(f"- **{label}**：{body}")
+                origin = (
+                    f"{item['feed_name']}（`{item['channel']}`）"
+                    if item.get("feed_name")
+                    else f"`{item['channel']}`"
+                )
+                source_parts = [origin]
+                if item.get("author"):
+                    source_parts.append(f"**作者**：{item['author']}")
+                if item.get("published_at"):
+                    source_parts.append(f"**时间**：{item['published_at']}")
+                if item.get("url"):
+                    source_parts.append(f"[原文链接]({item['url']})")
+                lines.append("- **来源**：" + "｜".join(source_parts))
+                if item.get("tags"):
+                    lines.append("- **标签**：" + " · ".join(f"`{tag}`" for tag in item["tags"]))
+                if item.get("related_modules"):
+                    lines.append(
+                        "- **关联模块**：" + " · ".join(f"`{mod}`" for mod in item["related_modules"])
+                    )
+
+        if report.get("sources_status"):
+            lines.extend(["", "### 信源抓取明细"])
+            for detail in report["sources_status"]:
+                if detail["ok"]:
+                    lines.append(
+                        f"- [OK] {detail['feed_name']}：新增 {detail['new_count']} / 抓取 {detail['fetched_count']}"
+                    )
+                else:
+                    lines.append(f"- [异常] {detail['feed_name']}：{detail['error']}")
+        blocks.append("\n".join(lines))
+
+    return "\n\n---\n\n".join(blocks)
+
+
 def build_briefing_payload(
     briefings_dir: Path,
     *,
@@ -831,7 +918,7 @@ def build_briefing_payload(
             entry["sources_status"] = statuses
         reports_out.append(entry)
 
-    return {
+    payload: dict[str, Any] = {
         "ok": True,
         "found": bool(selected),
         "requested_date": requested_date,
@@ -840,6 +927,8 @@ def build_briefing_payload(
         "total_items": total_items,
         "reports": reports_out,
     }
+    payload["markdown"] = render_briefing_markdown(payload)
+    return payload
 
 
 def prune_seen(seen: dict[str, Any], *, anchor_date: str | date,

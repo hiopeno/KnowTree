@@ -202,7 +202,13 @@ def test_mcp_briefing_tool_reads_local_snapshots_and_validates_args(tmp_path: Pa
     store = _store(tmp_path / "data")
     empty = call_tool(store, "knowtree_briefing", {})
     assert empty["found"] is False and empty["available_dates"] == []
+    assert "本地暂无前沿简报快照" in empty["markdown"]
     assert not store.briefings_dir.exists()
+
+    from knowtree.mcp_server import TOOLS
+    briefing_tool = next(tool for tool in TOOLS if tool["name"] == "knowtree_briefing")
+    assert "verbatim" in briefing_tool["description"]
+    assert "without paraphrasing" in briefing_tool["description"]
 
     save_curated_briefing(store.briefings_dir, {
         "date": "2026-12-25", "overview": "昨日简报", "sources_status": [],
@@ -225,10 +231,22 @@ def test_mcp_briefing_tool_reads_local_snapshots_and_validates_args(tmp_path: Pa
     assert latest["found"] is True and latest["count"] == 1
     assert latest["reports"][0]["date"] == "2026-12-26"
     assert "sources_status" not in latest["reports"][0]
+    for snippet in (
+        "## 前沿简报 · 2026-12-26（精选 · 1/1 条）",
+        "今日简报",
+        "Agent 沙箱预热池",
+        "- **内容摘要**：引入 WarmPool 降低冷启动。",
+        "- **设计取舍**：用常驻内存换取更低启动延迟。",
+        "`Sandbox`",
+    ):
+        assert snippet in latest["markdown"]
+    assert latest["markdown"].index("- **内容摘要**：") < latest["markdown"].index("- **设计取舍**：")
     yesterday = call_tool(store, "knowtree_briefing", {"date": "2026-12-25", "channel": "arxiv", "perspective": "boundary"})
     assert yesterday["total_items"] == 1 and yesterday["reports"][0]["items"][0]["id"] == "b1"
+    assert "递归自我改进边界" in yesterday["markdown"]
     missing = call_tool(store, "knowtree_briefing", {"date": "2026-12-20"})
     assert missing["found"] is False and missing["available_dates"] == ["2026-12-26", "2026-12-25"]
+    assert "未找到 2026-12-20" in missing["markdown"]
 
     bad = _tool_result(store, {"name": "knowtree_briefing", "arguments": {"date": "2026-12-26", "days": 3}})
     assert bad["isError"] and _content_payload(bad)["error"]["code"] == "ERR_INVALID_ARGUMENT"

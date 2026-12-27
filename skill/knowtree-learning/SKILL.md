@@ -105,7 +105,7 @@ knowtree review --limit 10       # Today's gainable checklist (sorted by last_se
 knowtree history --days 7        # Recent 7-day learning delta & timeline
 ```
 
-When the user asks for today's, a specific day's, or recent frontier briefings, call `knowtree_briefing` (or `knowtree briefing get --date YYYY-MM-DD --json`; defaults to the latest 1 day). Simply listing or browsing briefings **must never trigger `knowtree_update`**; log signals (with the item's `url`/`title` in `sources`) only when the user explicitly drills into or applies a specific item.
+When the user asks for today's, a specific day's, or recent frontier briefings, call `knowtree_briefing` (or `knowtree briefing get --date YYYY-MM-DD`; defaults to the latest 1 day) and **output the returned `markdown` field verbatim** without paraphrasing, summarizing, omitting, or reformatting any original briefing content. Simply listing or browsing briefings **must never trigger `knowtree_update`**; log signals (with the item's `url`/`title` in `sources`) only when the user explicitly drills into or applies a specific item.
 
 ## Read-Only Fallback
 

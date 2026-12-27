@@ -107,7 +107,7 @@ knowtree import-course --builtin cs336_llm_scratch --rating 0        # 离线导
 knowtree import-course --spec data/specs/cs336_llm_scratch.json   # 校验并导入子 Skill 检索生成的课程大纲
 knowtree review --limit 10                                             # 生成今日可巩固涨分清单（默认最近变更前 10 项）
 knowtree history --days 7 --json                                       # 查看变更历史与日趋势统计
-knowtree briefing get --date 2026-12-26 --json                         # 只读按天拉取前沿简报（默认最新 1 期；支持 --days / --channel / --perspective / --keyword）
+knowtree briefing get --date 2026-12-26                                # 只读按天输出固定排版前沿简报（返回无损 markdown 字段供原样汇报；支持 --days / --channel / --perspective / --keyword / --json）
 knowtree export-viz --output dashboard.html --open                     # 导出并打开纯静态单页看板
 python3 scripts/open_dashboard.py                                      # 前台运行本地交互看板（输出实时日志，按 Ctrl+C 停止看板与托管 RSSHub）
 python3 scripts/open_dashboard.py --status                             # 查看本地看板与 RSSHub 状态

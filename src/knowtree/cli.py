@@ -600,47 +600,6 @@ def _curate_briefing_command(args: argparse.Namespace, store: KnowTreeStore) -> 
     return {"ok": True, **result.report.to_dict()}
 
 
-def _render_briefing_get_text(payload: dict[str, Any]) -> str:
-    if not payload["found"]:
-        avail = "、".join(payload["available_dates"][:10]) if payload["available_dates"] else "无"
-        if payload["requested_date"]:
-            return f"未找到 {payload['requested_date']} 的前沿简报快照；本地可用日期：{avail}"
-        return f"本地暂无前沿简报快照；可用日期：{avail}"
-    lines: list[str] = []
-    for report in payload["reports"]:
-        s = report["sources_summary"]
-        lines.append(
-            f"# 前沿简报 {report['date']} · {report['mode']} · "
-            f"{report['item_count']}/{report['total_item_count']} 条"
-        )
-        if report["overview"]:
-            lines.append(report["overview"])
-        status_line = f"信源状态：{s['ok']}/{s['total']} 正常（新增 {s['new_total']} / 抓取 {s['fetched_total']}）"
-        if s["failed"]:
-            names = "、".join(item["feed_name"] for item in s["failed_feeds"])
-            status_line += f" · {s['failed']} 路异常：{names}"
-        lines.append(status_line)
-        for detail in report.get("sources_status", []):
-            if detail["ok"]:
-                lines.append(f"  [OK] {detail['feed_name']}：新增 {detail['new_count']} / 抓取 {detail['fetched_count']}")
-            else:
-                lines.append(f"  [异常] {detail['feed_name']}：{detail['error']}")
-        if not report["items"]:
-            lines.append("（当前筛选条件下暂无条目）")
-        for item in report["items"]:
-            title = f"[{item['channel']}] {item['title']}"
-            if item.get("url"):
-                title += f" {item['url']}"
-            lines.append(f"- {title}")
-            if item.get("takeaway"):
-                lines.append(f"  {item['takeaway']}")
-            if item.get("summary"):
-                lines.append(f"  {item['summary']}")
-            if item.get("related_modules"):
-                lines.append("  关联模块：" + "、".join(item["related_modules"]))
-    return "\n".join(lines)
-
-
 def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
                   output_fn: Callable[[str], None]) -> int:
     directory = store.briefings_dir
@@ -656,7 +615,7 @@ def _cmd_briefing(args: argparse.Namespace, store: KnowTreeStore, *,
             keyword=args.keyword,
             include_sources_status=args.include_sources_status,
         )
-        output_fn(_dump_json(payload) if args.json else _render_briefing_get_text(payload))
+        output_fn(_dump_json(payload) if args.json else payload["markdown"])
         return 0
     elif args.briefing_action == "list":
         reports = load_recent_briefings(directory, limit=args.limit)

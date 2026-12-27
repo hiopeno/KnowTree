@@ -742,6 +742,7 @@ def test_build_briefing_payload_and_cli_get_contract(tmp_path: Path) -> None:
     assert empty == {
         "ok": True, "found": False, "requested_date": None,
         "available_dates": [], "count": 0, "total_items": 0, "reports": [],
+        "markdown": "本地暂无前沿简报快照；可用日期：无",
     }
     assert not briefings_dir.exists()
 
@@ -769,6 +770,7 @@ def test_build_briefing_payload_and_cli_get_contract(tmp_path: Path) -> None:
             {
                 "id": "i-26-a", "feed_id": "ax-1", "feed_name": "arXiv 1", "channel": "arxiv",
                 "title": "KV Cache 前缀失效分析", "url": "https://arxiv.org/abs/2612.0001",
+                "author": "Alice Chen", "published_at": "2026-12-26 09:30",
                 "summary": "分析了滑动窗口下的前缀缓存失效边界。", "takeaway": "【踩坑与边界】SWA 窗口淘汰快于全注意力导致复用率骤降。",
                 "tags": ["KV", "Context"], "related_modules": ["CS336/推理"],
             },
@@ -792,19 +794,57 @@ def test_build_briefing_payload_and_cli_get_contract(tmp_path: Path) -> None:
         "total": 2, "ok": 1, "failed": 1, "fetched_total": 5, "new_total": 4,
         "failed_feeds": [{"feed_id": "manus", "feed_name": "Manus Blog", "channel": "blog", "error": "timed out"}],
     }
+    md = latest["markdown"]
+    for snippet in (
+        "## 前沿简报 · 2026-12-26（精选 · 2/2 条）",
+        "**生成时间**：",
+        "**信源状态**：1/2 正常（新增 4 / 抓取 5） · 1 路异常：Manus Blog（timed out）",
+        "> **本期总览**：今日概况",
+        "### 1. KV Cache 前缀失效分析",
+        "- **来源**：arXiv 1（`arxiv`）｜**作者**：Alice Chen｜**时间**：2026-12-26 09:30｜[原文链接](https://arxiv.org/abs/2612.0001)",
+        "- **内容摘要**：分析了滑动窗口下的前缀缓存失效边界。",
+        "- **踩坑与边界**：SWA 窗口淘汰快于全注意力导致复用率骤降。",
+        "- **标签**：`KV` · `Context`",
+        "- **关联模块**：`CS336/推理`",
+        "### 2. MCP 无状态握手",
+        "- **内容摘要**：移除会话握手以简化多副本负载。",
+        "- **设计取舍**：状态显式下放给业务层 Handle。",
+    ):
+        assert snippet in md, f"Missing snippet in markdown: {snippet}"
+    assert (
+        md.index("分析了滑动窗口下的前缀缓存失效边界。")
+        < md.index("- **踩坑与边界**：")
+        < md.index("- **来源**：arXiv 1")
+        < md.index("- **标签**：`KV`")
+        < md.index("- **关联模块**：`CS336/推理`")
+    )
+    second_block = md.split("### 2. MCP 无状态握手", 1)[1]
+    assert (
+        second_block.index("- **内容摘要**：")
+        < second_block.index("- **设计取舍**：")
+        < second_block.index("- **来源**：GH 2")
+        < second_block.index("- **标签**：`MCP`")
+    )
+    assert "核心洞察" not in md
+    assert "### 信源抓取明细" not in md
 
     # Exact date, missing date, multi-day window, and filters.
     exact = b.build_briefing_payload(briefings_dir, date="2026-12-25", include_sources_status=True)
     assert exact["found"] is True and exact["reports"][0]["sources_status"][0]["feed_id"] == "gh-1"
+    assert "### 信源抓取明细" in exact["markdown"]
+    assert "- [OK] GH 1：新增 2 / 抓取 3" in exact["markdown"]
     missing = b.build_briefing_payload(briefings_dir, date="2026-12-20")
     assert missing["found"] is False and missing["requested_date"] == "2026-12-20"
     assert missing["available_dates"] == ["2026-12-26", "2026-12-25"]
+    assert "未找到 2026-12-20" in missing["markdown"] and "2026-12-26" in missing["markdown"]
     filtered = b.build_briefing_payload(
         briefings_dir, days=2, channel="arxiv", perspective="boundary", keyword="swa",
     )
     assert filtered["count"] == 2 and filtered["total_items"] == 1
     assert [it["id"] for it in filtered["reports"][0]["items"]] == ["i-26-a"]
     assert filtered["reports"][1]["items"] == []
+    assert "\n\n---\n\n" in filtered["markdown"]
+    assert "（当前筛选条件下暂无条目）" in filtered["markdown"]
 
     # Invalid arguments rejected.
     for kwargs in (
@@ -820,16 +860,22 @@ def test_build_briefing_payload_and_cli_get_contract(tmp_path: Path) -> None:
         with pytest.raises((ValueError, TypeError)):
             b.build_briefing_payload(briefings_dir, **kwargs)
 
-    # CLI `briefing get` JSON & text modes.
+    # CLI `briefing get` JSON & text modes share the single renderer.
     out: list[str] = []
     assert main(["briefing", "get", "--data-dir", str(data_dir), "--date", "2026-12-26", "--json"],
                 output_fn=out.append, error_fn=lambda _: None) == 0
-    assert json.loads(out[-1])["reports"][0]["date"] == "2026-12-26"
+    json_payload = json.loads(out[-1])
+    assert json_payload["reports"][0]["date"] == "2026-12-26"
+    assert main(["briefing", "get", "--data-dir", str(data_dir), "--date", "2026-12-26"],
+                output_fn=out.append, error_fn=lambda _: None) == 0
+    assert out[-1] == json_payload["markdown"]
     assert main(["briefing", "get", "--data-dir", str(data_dir), "--days", "2", "--channel", "github",
                  "--perspective", "design", "--include-sources-status"],
                 output_fn=out.append, error_fn=lambda _: None) == 0
     text = out[-1]
-    assert "# 前沿简报 2026-12-26" in text and "MCP 无状态握手" in text and "[异常] Manus Blog" in text
+    assert "## 前沿简报 · 2026-12-26（精选 · 1/2 条）" in text
+    assert "\n\n---\n\n" in text
+    assert "MCP 无状态握手" in text and "[异常] Manus Blog：timed out" in text
     assert main(["briefing", "get", "--data-dir", str(data_dir), "--date", "2026-12-20"],
                 output_fn=out.append, error_fn=lambda _: None) == 0
     assert "未找到 2026-12-20" in out[-1] and "2026-12-26" in out[-1]
