@@ -140,6 +140,8 @@ class TestSkillDocumentContract:
             "一题一问",
             "knowtree history",
             "knowtree_briefing",
+            "concrete triggering background",
+            "omit `sources` without extra lookups",
             "knowtree briefing get",
             "verbatim",
             "知识树更新",
@@ -152,6 +154,7 @@ class TestSkillDocumentContract:
             assert token in body, f"Missing required instruction token: {token!r}"
         assert "比较熟悉" not in text
         assert "非常熟悉" not in text
+        assert "knowtree_briefing(days=7" not in text
 
     def test_curriculum_subskill_frontmatter_and_anti_drift_guardrails(self) -> None:
         assert CURRICULUM_SKILL_MD.exists(), f"Missing {CURRICULUM_SKILL_MD}"
@@ -184,6 +187,7 @@ class TestSkillDocumentContract:
             assert token in body, f"Curriculum SKILL.md missing guardrail: {token!r}"
         assert "比较熟悉" not in text
         assert "非常熟悉" not in text
+        assert "knowtree_briefing(days=7" not in text
 
     def test_skill_batch_json_example_executes_cleanly_against_cli(
         self,

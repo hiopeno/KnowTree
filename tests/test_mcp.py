@@ -49,7 +49,14 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     briefing_tool = next(tool for tool in tools if tool["name"] == "knowtree_briefing")
     assert briefing_tool["annotations"]["readOnlyHint"] is True
     assert "knowtree_briefing" in initialized["result"]["instructions"]
+    assert "knowtree_briefing(days=7" not in initialized["result"]["instructions"]
+    assert "triggering scene" in initialized["result"]["instructions"]
+    assert "omit sources without extra lookups" in initialized["result"]["instructions"]
+    assert "knowtree_briefing(days=7" not in briefing_tool["description"]
     update_tool = next(tool for tool in tools if tool["name"] == "knowtree_update")
+    assert "knowtree_briefing(days=7" not in update_tool["description"]
+    assert "concrete triggering background" in update_tool["description"]
+    assert "omit sources without extra lookups" in update_tool["description"]
     for category in ("数学", "英语", "语文", "化学", "物理", "地理", "生物", "历史", "政治", "计算机", "电子", "经济", "哲学"):
         assert category in update_tool["description"]
     from knowtree.core.models import SourceKind
