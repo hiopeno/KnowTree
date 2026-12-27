@@ -56,7 +56,7 @@ TOOLS = [
                               "allow_new_module": _BOOL, "non_leaf_policy": {"type": "string", "enum": ["fallback", "reject"]},
                               "date": _STRING}, ["path", "value"]),
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}},
-    {"name": "knowtree_review", "description": "List today's gainable knowledge nodes (measured + previously changed across cooldown_ready, recovery, and full_mode), sorted by last_seen_at descending. Returns total_eligible, count, and per-item learned_points/misconceptions/insights for one-by-one quizzing. Stateless default limit is 10 (1..50); pass exclude_paths to skip already-quizzed non-gained items in the same session.",
+    {"name": "knowtree_review", "description": "List today's gainable knowledge nodes (measured + previously changed across cooldown_ready, recovery, and full_mode), sorted by last_seen_at descending. Returns total_eligible, count, and per-item learned_points/misconceptions/insights/latest_context (for spoiler-free recall cues) for one-by-one quizzing. Stateless default limit is 10 (1..50); pass exclude_paths to skip already-quizzed non-gained items in the same session.",
      "inputSchema": _schema({"course": _STRING, "date": _STRING, "limit": _INT,
                               "exclude_paths": {"type": "array", "items": _STRING}}),
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},

@@ -50,8 +50,14 @@ class ReviewItem:
     misconceptions: list[dict[str, Any]]
     learned_points: list[dict[str, Any]]
     insights: list[dict[str, Any]]
+    latest_context: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        latest_context: dict[str, Any] | None = None
+        if self.latest_context is not None:
+            latest_context = dict(self.latest_context)
+            if "sources" in latest_context:
+                latest_context["sources"] = [dict(src) for src in latest_context["sources"]]
         return {
             "course_id": self.course_id,
             "discipline": self.discipline,
@@ -70,6 +76,7 @@ class ReviewItem:
             "misconceptions": [dict(item) for item in self.misconceptions],
             "learned_points": [dict(item) for item in self.learned_points],
             "insights": [dict(item) for item in self.insights],
+            "latest_context": latest_context,
         }
 
 
@@ -163,6 +170,7 @@ def build_review_report(
                     misconceptions=[entry.to_dict() for entry in leaf.misconceptions],
                     learned_points=[entry.to_dict() for entry in leaf.learned_points],
                     insights=[entry.to_dict() for entry in leaf.insights],
+                    latest_context=leaf.contexts[-1].to_dict() if leaf.contexts else None,
                 )
             )
 

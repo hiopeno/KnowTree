@@ -49,6 +49,11 @@ def test_protocol_handshake_tools_and_notifications(tmp_path: Path) -> None:
     briefing_tool = next(tool for tool in tools if tool["name"] == "knowtree_briefing")
     assert briefing_tool["annotations"]["readOnlyHint"] is True
     assert "knowtree_briefing" in initialized["result"]["instructions"]
+    assert "latest_context" in initialized["result"]["instructions"]
+    assert "**第 " in initialized["result"]["instructions"]
+    assert "（回忆 " in initialized["result"]["instructions"]
+    review_tool = next(tool for tool in tools if tool["name"] == "knowtree_review")
+    assert "latest_context" in review_tool["description"]
     assert "knowtree_briefing(days=7" not in initialized["result"]["instructions"]
     assert "triggering scene" in initialized["result"]["instructions"]
     assert "omit sources without extra lookups" in initialized["result"]["instructions"]
@@ -145,10 +150,17 @@ def test_mcp_review_gainable_recency_limit_exclude_and_validation(tmp_path: Path
             learned=f"要点{i}", insight=f"感悟{i}",
             today=f"2026-12-{i:02d}", now_iso=f"2026-12-{i:02d}T10:00:00+08:00",
         )
-    # 1 cooldown_ready node (latest: 12-15)
+    # 1 cooldown_ready node with two contexts (latest: 12-15 with URL source)
     store.update_node(
         "前沿课/推理/到期节点", "exposed",
-        learned="到期要点", today="2026-12-15", now_iso="2026-12-15T12:00:00+08:00",
+        learned="到期要点", context="旧背景",
+        today="2026-12-14", now_iso="2026-12-14T12:00:00+08:00",
+    )
+    store.update_node(
+        "前沿课/推理/到期节点", "exposed",
+        context="SWE-bench 简报条目",
+        sources=[{"kind": "url", "label": "SWE-bench Issue", "ref": "https://github.com/SWE-bench/SWE-bench/issues/762"}],
+        today="2026-12-15", now_iso="2026-12-15T12:00:00+08:00",
     )
     # 1 recovery node (0->10->20->30 on 12-01..12-03, misconception 30->10 on 12-14 -> recovery 10->20)
     for d in ("2026-12-01", "2026-12-02", "2026-12-03"):
@@ -167,9 +179,15 @@ def test_mcp_review_gainable_recency_limit_exclude_and_validation(tmp_path: Path
     assert default_res["items"][0]["gain_reason"] == "cooldown_ready"
     assert default_res["items"][0]["target_mastery"] == 20
     assert default_res["items"][0]["learned_points"][0]["content"] == "到期要点"
+    assert default_res["items"][0]["latest_context"] == {
+        "at": "2026-12-15 12:00",
+        "context": "SWE-bench 简报条目",
+        "sources": [{"kind": "url", "label": "SWE-bench Issue", "ref": "https://github.com/SWE-bench/SWE-bench/issues/762"}],
+    }
     assert default_res["items"][1]["gain_reason"] == "recovery"
     assert default_res["items"][1]["target_mastery"] == 20
     assert default_res["items"][1]["misconceptions"][0]["content"] == "误区说明"
+    assert default_res["items"][1]["latest_context"] is None
     assert default_res["items"][2]["gain_reason"] == "full_mode"
     assert default_res["items"][2]["target_mastery"] == 70
     assert default_res["items"][2]["insights"][0]["content"] == "感悟10"
