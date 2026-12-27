@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_MD = REPO_ROOT / "skill" / "knowtree-learning" / "SKILL.md"
 CURRICULUM_SKILL_MD = REPO_ROOT / "skill" / "knowtree-curriculum" / "SKILL.md"
 README_MD = REPO_ROOT / "README.md"
+SETUP_FOR_AI_MD = REPO_ROOT / "SETUP_FOR_AI.md"
 
 
 def _initialize_learning_store(data_dir: Path) -> None:
@@ -236,7 +237,11 @@ class TestSkillDocumentContract:
         assert payload["updates"][1]["after"] == 10
 
     def test_readme_documents_both_skills_and_smoke_tests(self) -> None:
-        text = README_MD.read_text(encoding="utf-8")
+        readme_text = README_MD.read_text(encoding="utf-8")
+        assert "种一棵树，最好的时间是四年前（2022年），其次是现在。" in readme_text
+        assert "SETUP_FOR_AI.md" in readme_text
+
+        text = SETUP_FOR_AI_MD.read_text(encoding="utf-8")
         for token in (
             "skill/knowtree-learning/SKILL.md",
             "skill/knowtree-curriculum/SKILL.md",
@@ -248,7 +253,7 @@ class TestSkillDocumentContract:
             "Smoke Test",
             "knowtree set",
         ):
-            assert token in text, f"README.md missing expected guidance: {token!r}"
+            assert token in text, f"SETUP_FOR_AI.md missing expected guidance: {token!r}"
 
 
 # ---------------------------------------------------------------------------
