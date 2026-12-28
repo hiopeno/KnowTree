@@ -236,7 +236,7 @@ class TestSkillDocumentContract:
 
     def test_readme_documents_both_skills_and_smoke_tests(self) -> None:
         readme_text = README_MD.read_text(encoding="utf-8")
-        assert "种一棵树，最好的时间是四年前（2022年），其次是现在。" in readme_text
+        assert "种一棵树，最好的时间是四年前，其次是现在。" in readme_text
         assert "SETUP_FOR_AI.md" in readme_text
 
         text = SETUP_FOR_AI_MD.read_text(encoding="utf-8")
