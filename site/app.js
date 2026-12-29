@@ -182,229 +182,399 @@
     });
   }
 
-  /* ---------- Scenario 3: Interactive Knowledge Forest + Cognitive Dossier ---------- */
-  const forestGroups = [
+  /* ---------- Scenario 3: Knowledge Tree Plaza & Learning Trajectory ---------- */
+  const plazaTrees = [
     {
-      domain: '大模型与系统前沿',
-      avg: 64,
-      nodes: [
-        {
-          id: 'flash-attn',
-          name: 'FlashAttention · 在线 Softmax',
-          level: '掌握',
-          score: 80,
-          tier: 'high',
-          trail: [10, 30, 60, 80],
-          points: [
-            '分块遍历时流式维护最大值与归一化分母，读入新块时统一指数重标定，数学上与全局 Softmax 等价。',
-            '核心加速来自减少高带宽显存（HBM）的读写访存次数，而非降低理论浮点计算量。'
-          ],
-          insight: '「本质上和流式计算方差一样，都是把原本需要全局扫描的归一化，拆解成可合并的在线状态更新。」',
-          misconception: '曾误以为 FlashAttention 主要靠减少理论 FLOPs 提速，实际瓶颈在于 HBM 访存 I/O。',
-          sources: ['FlashAttention 原论文', 'Stanford CS336 讲义']
-        },
-        {
-          id: 'ced',
-          name: '因果编码器—解码器（CED）',
-          level: '熟悉',
-          score: 60,
-          tier: 'mid',
-          trail: [10, 20, 40, 60],
-          points: [
-            '底部共享编码器层一次提取表征，上半部将全局 KV 与局部滑动窗口注意力按层分工协作。',
-            '在长上下文推理中显著压缩 KV Cache 显存占用，同时保留远距离信息检索能力。'
-          ],
-          insight: '「把‘看全局’和‘看局部’分层解耦，就像读书时先通览目录结构，再逐段细读。」',
-          misconception: '曾以为滑动窗口会直接丢失早期关键信息，忽略了上半部稀疏全局 KV 的跨距锚定作用。',
-          sources: ['DeepSeek-V4.1-Flash 技术报告', '长上下文架构笔记']
-        },
-        {
-          id: 'harness',
-          name: '智能体 Harness 与权限边界',
-          level: '熟悉',
-          score: 70,
-          tier: 'mid',
-          trail: [10, 30, 50, 70],
-          points: [
-            '模型能力之外，任务拆解、工具接口、沙箱权限与观测反馈构成的 Harness 往往决定真实可用上限。',
-            '高风险动作必须通过最小权限与显式确认边界隔离，避免把提示词约束当成安全边界。'
-          ],
-          insight: '「好模型像强劲的发动机，Harness 才是底盘、刹车和仪表盘。」',
-          misconception: '曾过度依赖在系统提示词里反复叮嘱模型“不要误操作”，忽视了工具层硬边界的必要性。',
-          sources: ['Anthropic Engineering', 'MCP 官方规范']
-        }
-      ]
+      id: 'cs336',
+      title: 'CS 336 知识树',
+      category: '大模型系统',
+      author: 'kylin_sys',
+      avatar: 'K',
+      shortAuthor: '清华硕 · 推理引擎研发',
+      edu: '清华大学计算机系硕士',
+      exp: '一线大厂 LLM 推理引擎高级研发工程师',
+      bio: '按 Stanford CS336 完整跟学并结合线上推理集群调优经验沉淀而成，重点保留了显存带宽、并行切分与算子融合里我亲手踩过的坑与直觉总结，适合想打通模型到底层硬件的同学。',
+      stats: ['128 个知识点', '46 条个人感悟', '31 条踩坑误区'],
+      likes: 1284,
+      downloads: 4620,
+      node: {
+        path: 'CS 336 › GPU 硬件与算子优化',
+        title: 'FlashAttention · 在线 Softmax',
+        mastery: '作者掌握度 · 85',
+        steps: [
+          {
+            type: 'learn',
+            date: '2026-09-14',
+            channel: '课程初学',
+            source: 'Stanford CS336 Lecture 5',
+            jump: '0 → 20',
+            badge: '初次习得',
+            text: '初次学到标准注意力必须把完整注意力矩阵写回 HBM，而片上 SRAM 带宽高出一个数量级；分块计算（Tiling）正是为了把中间结果留在 SRAM 内完成融合计算。'
+          },
+          {
+            type: 'misconception',
+            date: '2026-10-03',
+            channel: '论文复盘',
+            source: 'FlashAttention 原论文 Section 3.1',
+            jump: '20 → 55',
+            badge: '暴露误区 · 已修正',
+            text: '初学时误以为 FlashAttention 靠减少理论 FLOPs 提速；精读论文推导后才发现反向传播甚至因重算略微增加了 FLOPs，真正提速的核心在于大幅削减 HBM 访存 I/O。'
+          },
+          {
+            type: 'insight',
+            date: '2026-11-19',
+            channel: '博客深化',
+            source: 'GPU 算子优化实战手记',
+            jump: '55 → 85',
+            badge: '个人感悟',
+            text: '「在线 Softmax 本质上和流式计算方差如出一辙——都是把原本需要全局扫描一遍的归一化，拆解成可合并的在线标量状态更新。」'
+          }
+        ]
+      }
     },
     {
-      domain: '数学与方法论',
-      avg: 78,
-      nodes: [
-        {
-          id: 'svd',
-          name: '奇异值分解（SVD）与低秩近似',
-          level: '掌握',
-          score: 85,
-          tier: 'high',
-          trail: [30, 50, 70, 85],
-          points: [
-            '任意实矩阵都可分解为正交旋转、沿主轴缩放与再旋转三步几何变换。',
-            '截断前 k 个最大奇异值即可在 Frobenius 范数下得到最优的秩 k 近似，是 LoRA 与主成分分析的共同底座。'
-          ],
-          insight: '「奇异值大小就是矩阵在各个正交方向上的‘信息含金量’，低秩近似本质上是只保留主干。」',
-          misconception: '曾把 SVD 与特征值分解混为一谈，忽略了 SVD 适用于任意长方形矩阵且左右奇异向量始终正交。',
-          sources: ['《Introduction to Linear Algebra》', 'LoRA 论文精读']
-        },
-        {
-          id: 'bayes',
-          name: '贝叶斯推断与先验更新',
-          level: '熟悉',
-          score: 70,
-          tier: 'mid',
-          trail: [20, 40, 55, 70],
-          points: [
-            '后验分布正比于先验信念与观测似然的乘积，随着证据累积，先验权重会自然退让给数据。',
-            '正则化项在概率视角下对应对参数施加特定先验分布（如 L2 对应高斯先验）。'
-          ],
-          insight: '「先验不是偏见，而是把你过去积累的经验显式写进公式，再接受新证据的持续修正。」',
-          misconception: '曾觉得选了先验就带有主观随意性，实际在样本稀缺时合理先验反而是防止过拟合的关键护栏。',
-          sources: ['概率图模型课程笔记', '《统计学习方法》']
-        }
-      ]
+      id: 'mit-11768',
+      title: 'MIT 11-768 知识树',
+      category: 'AI Agent',
+      author: '纸箱里的猫',
+      avatar: '猫',
+      shortAuthor: '博二在读 · Coding Agents',
+      edu: '计算机科学博士在读（专注智能体系统）',
+      exp: '曾任头部 AI Lab 研究实习生，负责多步工具调用评测',
+      bio: '聚焦智能体核心循环、Harness 边界、评测基准与错误恢复机制。每次读完新论文或复现 SWE-bench 失败案例都会同步更新节点，帮你少走大量重复造轮子的弯路。',
+      stats: ['94 个知识点', '39 条个人感悟', '27 条踩坑误区'],
+      likes: 962,
+      downloads: 3410,
+      node: {
+        path: 'MIT 11-768 › 智能体架构与评测',
+        title: '智能体 Harness 与权限边界',
+        mastery: '作者掌握度 · 80',
+        steps: [
+          {
+            type: 'learn',
+            date: '2026-08-22',
+            channel: '课程初学',
+            source: '11-768 Coding Agents Seminar',
+            jump: '0 → 25',
+            badge: '初次习得',
+            text: '建立核心框架：决定智能体真实可用上限的不仅是基座模型参数，还包括外围的上下文管理、工具协议、沙箱隔离与测试反馈回路（Harness）。'
+          },
+          {
+            type: 'misconception',
+            date: '2026-10-11',
+            channel: '论文复盘',
+            source: 'SWE-bench Verified 失败归因报告',
+            jump: '25 → 55',
+            badge: '暴露误区 · 已修正',
+            text: '曾以为在系统提示词里反复强调“禁止破坏性操作”就能保证安全；复现越权案例后才意识到提示词只是软约束，高风险边界必须在工具执行层做硬隔离。'
+          },
+          {
+            type: 'insight',
+            date: '2026-12-06',
+            channel: '博客深化',
+            source: 'Anthropic Engineering · Effective Harnesses',
+            jump: '55 → 80',
+            badge: '个人感悟',
+            text: '「强模型像高马力发动机，但真正决定能不能安全开上高速的，是 Harness 这套底盘、刹车和仪表盘。」'
+          }
+        ]
+      }
     },
     {
-      domain: '跨学科与通识',
-      avg: 52,
-      nodes: [
-        {
-          id: 'mechanism-design',
-          name: '博弈论 · 机制设计',
-          level: '较为了解',
-          score: 50,
-          tier: 'low',
-          trail: [10, 20, 35, 50],
-          points: [
-            '机制设计被称为“逆向博弈论”：先设定希望达成的社会或系统目标，再倒推激励相容的规则。',
-            '维克里二价拍卖通过让胜者支付次高价，使“说真话”成为每个参与者的占优策略。'
-          ],
-          insight: '「好的制度不靠要求每个人都大公无私，而是让理性自利的选择自然导向整体最优。」',
-          misconception: '曾把机制设计等同于事后惩罚违规，其实精髓在于事前对齐激励结构。',
-          sources: ['经济学通识讲义', '算法博弈论导读']
-        },
-        {
-          id: 'falsifiability',
-          name: '科学哲学 · 可证伪性',
-          level: '熟悉',
-          score: 60,
-          tier: 'mid',
-          trail: [10, 30, 45, 60],
-          points: [
-            '波普尔提出科学命题的核心划界标准并非“总能找到佐证”，而是“能够给出可能推翻它的观测条件”。',
-            '在实验设计与论文消融中，可证伪性要求先明确什么反例会否定自己的假设。'
-          ],
-          insight: '「一个什么结果都能自圆其说的理论，其实什么也没预测。」',
-          misconception: '曾以为被证伪一次就彻底否定整个研究纲领，后来理解实际科研中还涉及辅助假设与拉卡托斯保护带。',
-          sources: ['《猜想与反驳》', '科研方法论 seminar']
-        }
-      ]
+      id: 'calculus',
+      title: '高等数学个人感悟树',
+      category: '大学数学',
+      author: 'epsilon_delta',
+      avatar: 'ε',
+      shortAuthor: '浙大数学拔尖班 · 国赛一等奖',
+      edu: '浙江大学数学科学学院拔尖班本科',
+      exp: '全国大学生数学竞赛一等奖 · 校高数习题课助教',
+      bio: '这棵树不抄教材定义，只记录我是怎么把 ε-δ 语言、中值定理、多元微积分与场论串成一张几何直觉网的。大一新生拿去对照着学，可以少死记硬背一半公式。',
+      stats: ['112 个知识点', '64 条个人感悟', '22 条踩坑误区'],
+      likes: 1845,
+      downloads: 6190,
+      node: {
+        path: '高等数学 › 多元函数微分学',
+        title: '梯度、方向导数与全微分',
+        mastery: '作者掌握度 · 90',
+        steps: [
+          {
+            type: 'learn',
+            date: '2026-04-08',
+            channel: '书籍精读',
+            source: '《同济高等数学》第九章',
+            jump: '0 → 30',
+            badge: '初次习得',
+            text: '掌握偏导数、方向导数与梯度向量的计算式，理解梯度指向函数值局部增长最快的方向。'
+          },
+          {
+            type: 'misconception',
+            date: '2026-05-19',
+            channel: '习题复盘',
+            source: '数学分析反例选讲',
+            jump: '30 → 60',
+            badge: '暴露误区 · 已修正',
+            text: '曾把“各方向导数都存在”当成“函数可微”的充分条件；在反例里踩坑后彻底分清：可微要求曲面局部能被同一张切平面线性逼近，而非仅沿直线切开有斜率。'
+          },
+          {
+            type: 'insight',
+            date: '2026-09-27',
+            channel: '博客深化',
+            source: '3Blue1Brown 几何直觉札记',
+            jump: '60 → 90',
+            badge: '个人感悟',
+            text: '「偏导只看坐标轴方向，全微分是把局部曲面拉平为线性映射，而梯度就是这个线性映射在空间里最紧凑的法向量坐标。」'
+          }
+        ]
+      }
+    },
+    {
+      id: 'linear-algebra',
+      title: '线性代数学习记录树',
+      category: '线性代数',
+      author: '三行四列行列式',
+      avatar: '算',
+      shortAuthor: '复旦计算数学硕 · 算法工程师',
+      edu: '复旦大学计算数学硕士',
+      exp: 'AI 基础设施团队算法工程师（专攻低秩微调与压缩）',
+      bio: '沿着 Gilbert Strang 的几何视角重构整门线代，并把矩阵分解直接连到 PCA、LoRA 与注意力低秩投影等现代 AI 场景，帮你从“算行列式”跃迁到“看懂空间变换”。',
+      stats: ['86 个知识点', '51 条个人感悟', '19 条踩坑误区'],
+      likes: 1510,
+      downloads: 5280,
+      node: {
+        path: '线性代数 › 矩阵分解与低秩近似',
+        title: '奇异值分解（SVD）几何本质',
+        mastery: '作者掌握度 · 85',
+        steps: [
+          {
+            type: 'learn',
+            date: '2026-03-16',
+            channel: '书籍精读',
+            source: '《Introduction to Linear Algebra》第 7 章',
+            jump: '0 → 30',
+            badge: '初次习得',
+            text: '初次理解任意实矩阵都可拆解为“正交旋转 → 沿主轴缩放 → 再次正交旋转”三步几何动作。'
+          },
+          {
+            type: 'misconception',
+            date: '2026-06-04',
+            channel: '课程复盘',
+            source: 'MIT 18.06 讲义复习',
+            jump: '30 → 60',
+            badge: '暴露误区 · 已修正',
+            text: '曾把 SVD 与特征值分解混为一谈；重新对照方阵与非方阵条件后厘清：SVD 适用于任意长方形矩阵，且左右奇异向量天然正交，数值稳定性远胜一般对角化。'
+          },
+          {
+            type: 'insight',
+            date: '2026-10-29',
+            channel: '论文深化',
+            source: 'LoRA: Low-Rank Adaptation 精读',
+            jump: '60 → 85',
+            badge: '个人感悟',
+            text: '「奇异值大小就是矩阵在各个正交方向上的信息含金量——截断 SVD 和 LoRA 做的其实是同一件事：只保留真正承载变化的主干子空间。」'
+          }
+        ]
+      }
+    },
+    {
+      id: 'kaoyan-408',
+      title: '408 考研知识树',
+      category: '考研 408',
+      author: 'charlie_408',
+      avatar: 'C',
+      shortAuthor: '上交计科拟录取 · 408 138分',
+      edu: '上海交通大学计算机系拟录取硕士',
+      exp: '408 统考初试 138 分 · 完整刷透近 15 年真题',
+      bio: '覆盖数据结构、计组、操作系统与计网四大板块的高频考点与真题易错陷阱。每个节点都标明了我是从哪道真题踩坑后彻底悟透的，冲刺期拿来查漏补缺效率极高。',
+      stats: ['164 个知识点', '58 条个人感悟', '49 条踩坑误区'],
+      likes: 2390,
+      downloads: 8940,
+      node: {
+        path: '408 统考 › 计算机组成原理 › 存储系统',
+        title: '虚拟内存 · 页表与 TLB 命中流程',
+        mastery: '作者掌握度 · 90',
+        steps: [
+          {
+            type: 'learn',
+            date: '2026-05-10',
+            channel: '书籍初学',
+            source: '《王道计算机组成原理》存储系统',
+            jump: '0 → 25',
+            badge: '初次习得',
+            text: '梳理清楚虚拟地址经 TLB 快表、多级页表查物理页框，再到 Cache 组相联访存的完整地址翻译链路。'
+          },
+          {
+            type: 'misconception',
+            date: '2026-08-14',
+            channel: '真题复盘',
+            source: '408 历年统考大题（Cache-TLB 联动）',
+            jump: '25 → 60',
+            badge: '暴露误区 · 已修正',
+            text: '做大题时把“TLB 缺失”和“缺页异常”混成一回事；错题复盘后彻底分清：TLB 缺失只是快表没缓存映射，页表本身仍在内存里；缺页才是页面尚未调入主存。'
+          },
+          {
+            type: 'insight',
+            date: '2026-11-05',
+            channel: '博客深化',
+            source: 'CSAPP 第 9 章虚拟内存串讲',
+            jump: '60 → 90',
+            badge: '个人感悟',
+            text: '「TLB 是页表的 Cache，主存是磁盘的 Cache——把整个存储层次看成一层套一层的局部性加速，所有 408 访存计算题立刻贯通。」'
+          }
+        ]
+      }
     }
   ];
 
-  const allNodes = forestGroups.flatMap((g) => g.nodes.map((n) => ({ ...n, domain: g.domain })));
-  let activeNodeId = 'flash-attn';
+  let activeTreeId = plazaTrees[0].id;
+  const likedSet = new Set();
+  const downloadedSet = new Set();
 
-  const forestListEl = document.querySelector('[data-forest-list]');
-  const dossierDomainEl = document.querySelector('[data-dossier-domain]');
-  const dossierTitleEl = document.querySelector('[data-dossier-title]');
-  const dossierBadgeEl = document.querySelector('[data-dossier-badge]');
-  const dossierSparkEl = document.querySelector('[data-dossier-spark]');
-  const dossierTrailEl = document.querySelector('[data-dossier-trail]');
-  const dossierPointsEl = document.querySelector('[data-dossier-points]');
-  const dossierInsightEl = document.querySelector('[data-dossier-insight]');
-  const dossierMisEl = document.querySelector('[data-dossier-misconception]');
-  const dossierSourcesEl = document.querySelector('[data-dossier-sources]');
+  const plazaCardsEl = document.querySelector('[data-plaza-cards]');
+  const plazaPortalBtn = document.querySelector('[data-plaza-portal]');
+  const plazaToastEl = document.querySelector('[data-plaza-toast]');
+  const authorAvatarEl = document.querySelector('[data-author-avatar]');
+  const authorNameEl = document.querySelector('[data-author-name]');
+  const authorTagEl = document.querySelector('[data-author-tag]');
+  const plazaTreeTitleEl = document.querySelector('[data-plaza-tree-title]');
+  const authorEduEl = document.querySelector('[data-author-edu]');
+  const authorExpEl = document.querySelector('[data-author-exp]');
+  const authorBioEl = document.querySelector('[data-author-bio]');
+  const treeStatsEl = document.querySelector('[data-tree-stats]');
+  const plazaLikeBtn = document.querySelector('[data-plaza-like]');
+  const plazaLikeCountEl = document.querySelector('[data-plaza-like-count]');
+  const plazaDownloadBtn = document.querySelector('[data-plaza-download]');
+  const plazaDownloadLabelEl = document.querySelector('[data-plaza-download-label]');
+  const plazaDownloadCountEl = document.querySelector('[data-plaza-download-count]');
+  const tracePathEl = document.querySelector('[data-trace-path]');
+  const traceNodeEl = document.querySelector('[data-trace-node]');
+  const traceMasteryEl = document.querySelector('[data-trace-mastery]');
+  const traceTimelineEl = document.querySelector('[data-trace-timeline]');
 
-  function buildSparklineSVG(trail) {
-    const w = 116;
-    const h = 30;
-    const padX = 6;
-    const padY = 5;
-    const coords = trail.map((v, i) => {
-      const x = padX + (i / (trail.length - 1)) * (w - padX * 2);
-      const y = h - padY - (v / 100) * (h - padY * 2);
-      return [x, y];
-    });
-    const d = coords.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
-    const area = `${d} L${coords[coords.length - 1][0].toFixed(1)} ${h} L${coords[0][0].toFixed(1)} ${h} Z`;
-    const dots = coords
-      .map((p, i) => {
-        const last = i === coords.length - 1;
-        return `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${last ? 3.2 : 2.1}" fill="${last ? 'var(--spark-dot-end)' : 'var(--spark-dot)'}" />`;
-      })
-      .join('');
-    return `
-      <path d="${area}" fill="var(--spark-fill)" />
-      <path d="${d}" stroke="var(--spark-stroke)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
-      ${dots}
-    `;
+  function fmtNum(n) {
+    return n.toLocaleString('en-US');
   }
 
-  function renderForestList() {
-    if (!forestListEl) return;
-    forestListEl.innerHTML = forestGroups
-      .map(
-        (group) => `
-        <div class="forest-group">
-          <div class="forest-group-head">
-            <span class="forest-group-name">${group.domain}</span>
-            <span class="forest-group-avg mono">整体掌握 ${group.avg}</span>
-          </div>
-          <div class="forest-nodes">
-            ${group.nodes
-              .map(
-                (n) => `
-              <button type="button" class="forest-node-btn ${n.id === activeNodeId ? 'is-active' : ''}" data-node-id="${n.id}">
-                <span class="node-left">
-                  <span class="leaf-dot leaf-${n.tier}"></span>
-                  <span class="node-name">${n.name}</span>
-                </span>
-                <span class="node-score mono">${n.level} · ${n.score}</span>
-              </button>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-      )
+  function renderPlazaCards() {
+    if (!plazaCardsEl) return;
+    plazaCardsEl.innerHTML = plazaTrees
+      .map((t) => {
+        const likes = t.likes + (likedSet.has(t.id) ? 1 : 0);
+        const downloads = t.downloads + (downloadedSet.has(t.id) ? 1 : 0);
+        const active = t.id === activeTreeId;
+        return `
+          <button type="button" class="plaza-card ${active ? 'is-active' : ''}" data-tree-id="${t.id}" role="tab" aria-selected="${active}">
+            <div>
+              <span class="plaza-card-cat">${t.category}</span>
+              <span class="plaza-card-title">${t.title}</span>
+              <span class="plaza-card-author">${t.author} · ${t.shortAuthor}</span>
+            </div>
+            <div class="plaza-card-metrics mono">
+              <span class="plaza-metric" title="点赞">♥ ${fmtNum(likes)}</span>
+              <span class="plaza-metric" title="下载">↓ ${fmtNum(downloads)}</span>
+            </div>
+          </button>
+        `;
+      })
       .join('');
 
-    forestListEl.querySelectorAll('[data-node-id]').forEach((btn) => {
+    plazaCardsEl.querySelectorAll('[data-tree-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        activeNodeId = btn.dataset.nodeId;
-        renderForestList();
-        renderDossier();
+        activeTreeId = btn.dataset.treeId;
+        renderPlazaCards();
+        renderPlazaDetail();
       });
     });
   }
 
-  function renderDossier() {
-    const node = allNodes.find((n) => n.id === activeNodeId);
-    if (!node || !dossierTitleEl) return;
-    dossierDomainEl.textContent = node.domain;
-    dossierTitleEl.textContent = node.name;
-    dossierBadgeEl.textContent = `${node.level} · ${node.score}`;
-    dossierSparkEl.innerHTML = buildSparklineSVG(node.trail);
-    dossierTrailEl.textContent = node.trail.join(' → ');
-    dossierPointsEl.innerHTML = node.points.map((p) => `<li>${p}</li>`).join('');
-    dossierInsightEl.textContent = node.insight;
-    dossierMisEl.textContent = node.misconception;
-    dossierSourcesEl.innerHTML = node.sources
-      .map((s) => `<span class="dossier-source-chip">${s}</span>`)
+  function renderPlazaDetail() {
+    const tree = plazaTrees.find((t) => t.id === activeTreeId);
+    if (!tree || !authorNameEl) return;
+
+    const isLiked = likedSet.has(tree.id);
+    const isDownloaded = downloadedSet.has(tree.id);
+
+    authorAvatarEl.textContent = tree.avatar;
+    authorNameEl.textContent = tree.author;
+    authorTagEl.textContent = tree.category;
+    plazaTreeTitleEl.textContent = tree.title;
+    authorEduEl.textContent = tree.edu;
+    authorExpEl.textContent = tree.exp;
+    authorBioEl.textContent = tree.bio;
+    treeStatsEl.innerHTML = tree.stats
+      .map((s) => `<span class="tree-stat-pill">${s}</span>`)
+      .join('');
+
+    plazaLikeBtn.classList.toggle('is-liked', isLiked);
+    plazaLikeBtn.setAttribute('aria-pressed', String(isLiked));
+    plazaLikeCountEl.textContent = fmtNum(tree.likes + (isLiked ? 1 : 0));
+
+    plazaDownloadBtn.classList.toggle('is-downloaded', isDownloaded);
+    plazaDownloadBtn.setAttribute('aria-pressed', String(isDownloaded));
+    plazaDownloadLabelEl.textContent = isDownloaded ? '已导入参考树 ✓' : '下载此知识树';
+    plazaDownloadCountEl.textContent = fmtNum(tree.downloads + (isDownloaded ? 1 : 0));
+
+    tracePathEl.textContent = tree.node.path;
+    traceNodeEl.textContent = tree.node.title;
+    traceMasteryEl.textContent = tree.node.mastery;
+
+    traceTimelineEl.innerHTML = tree.node.steps
+      .map((step) => {
+        const pillCls =
+          step.type === 'misconception'
+            ? 'pill-mis'
+            : step.type === 'insight'
+              ? 'pill-insight'
+              : 'pill-learn';
+        return `
+          <li class="trace-step trace-step-${step.type}">
+            <span class="trace-dot" aria-hidden="true"></span>
+            <div class="trace-card">
+              <div class="trace-meta">
+                <div class="trace-meta-left">
+                  <span class="trace-date mono">${step.date}</span>
+                  <span class="trace-channel">${step.channel}</span>
+                  <span class="trace-source">${step.source}</span>
+                </div>
+                <span class="trace-jump mono">${step.jump}</span>
+              </div>
+              <div class="trace-tag-row">
+                <span class="trace-event-pill ${pillCls}">${step.badge}</span>
+              </div>
+              <p class="trace-text">${step.text}</p>
+            </div>
+          </li>
+        `;
+      })
       .join('');
   }
 
-  renderForestList();
-  renderDossier();
+  if (plazaLikeBtn) {
+    plazaLikeBtn.addEventListener('click', () => {
+      if (likedSet.has(activeTreeId)) likedSet.delete(activeTreeId);
+      else likedSet.add(activeTreeId);
+      renderPlazaCards();
+      renderPlazaDetail();
+    });
+  }
+
+  if (plazaDownloadBtn) {
+    plazaDownloadBtn.addEventListener('click', () => {
+      if (downloadedSet.has(activeTreeId)) downloadedSet.delete(activeTreeId);
+      else downloadedSet.add(activeTreeId);
+      renderPlazaCards();
+      renderPlazaDetail();
+    });
+  }
+
+  if (plazaPortalBtn && plazaToastEl) {
+    plazaPortalBtn.addEventListener('click', () => {
+      plazaToastEl.hidden = !plazaToastEl.hidden;
+    });
+  }
+
+  renderPlazaCards();
+  renderPlazaDetail();
 
   /* ---------- Scenario 4: Range Switcher + 365-Day Heatmap + Timeline ---------- */
   const rangeData = {

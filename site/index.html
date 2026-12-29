@@ -464,57 +464,92 @@
         <div class="scenario-block scenario-wide">
           <div class="scenario-head-inline">
             <div>
-              <span class="scenario-kicker">场景三 · 一张看得见的个人知识版图</span>
-              <h3>你到底会什么、薄弱在哪里，第一次有了清晰的地图</h3>
+              <span class="scenario-kicker">场景三 · 知识树广场，跟紧同方向大牛实时对齐</span>
+              <h3>不用再盲目摸索，直接看见大牛是怎么一步步学懂的</h3>
             </div>
-            <p>打开 OneTree 的可视化知识版图，你涉猎过的所有学科、课程与细粒度概念会像森林一样按层级舒展。每一片叶子的色阶都忠实映照你当前的掌握程度；点开任意节点，就能看到它的完整认知档案——知识要点、个人感悟、曾跨过的误区与原始出处，让零散的灵感真正成体系。</p>
+            <p>逛一逛 <strong>OneTree 知识树广场</strong>，参考同方向学霸与一线实践者的学历经历与公开知识树，一键下载导入作为你的学习坐标。点开任意知识点，还能完整看见作者的真实学习轨迹——哪天通过哪门课或哪本书初次入门，哪天又在读某篇论文或博客时修正了误区、悟出了独到见解。</p>
           </div>
 
-          <div class="forest-studio" data-forest-studio>
-            <aside class="forest-tree-pane" aria-label="知识森林层级列表">
-              <div class="pane-head">
-                <span class="pane-title">个人知识森林</span>
-                <span class="pane-hint">点击左侧节点切换认知档案</span>
+          <div class="plaza-studio" data-plaza-studio>
+            <!-- Plaza Top Bar -->
+            <div class="plaza-topbar">
+              <div class="plaza-topbar-left">
+                <span class="plaza-title">知识树广场 · 精选公开树</span>
+                <span class="plaza-sub">点击下方任意知识树，查看作者背景与真实学习轨迹</span>
               </div>
-              <div class="forest-groups" data-forest-list></div>
-            </aside>
+              <div class="plaza-topbar-right">
+                <button type="button" class="plaza-portal-btn" data-plaza-portal>
+                  <span>进入知识树广场</span>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M5 11 11 5m0 0H6.2M11 5v4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </button>
+              </div>
+            </div>
 
-            <div class="dossier-pane" data-dossier-pane>
-              <div class="dossier-header">
-                <div>
-                  <span class="dossier-domain" data-dossier-domain>大模型与系统前沿</span>
-                  <h4 class="dossier-title" data-dossier-title>FlashAttention · 在线 Softmax</h4>
-                </div>
-                <div class="dossier-score-box">
-                  <span class="dossier-badge" data-dossier-badge>掌握 · 80</span>
-                  <div class="dossier-spark-wrap">
-                    <svg class="dossier-spark" viewBox="0 0 116 32" fill="none" data-dossier-spark aria-hidden="true"></svg>
-                    <span class="dossier-trail mono" data-dossier-trail>10 → 30 → 60 → 80</span>
+            <div class="plaza-portal-toast" data-plaza-toast hidden>
+              <span class="cue-dot" aria-hidden="true"></span>
+              <span>知识树广场完整版即将随 OneTree 云端版同步开放——当前可直接点击下方 5 棵精选树预览细节与模拟下载。</span>
+            </div>
+
+            <!-- Plaza Preview Cards Grid -->
+            <div class="plaza-cards" data-plaza-cards role="tablist" aria-label="广场知识树列表"></div>
+
+            <!-- Selected Tree Detail: Author Profile + Node Learning Trajectory -->
+            <div class="plaza-detail">
+              <aside class="plaza-author-pane">
+                <div class="author-header">
+                  <span class="author-avatar" data-author-avatar aria-hidden="true">K</span>
+                  <div class="author-id">
+                    <div class="author-name-row">
+                      <strong data-author-name>kylin_sys</strong>
+                      <span class="author-tag" data-author-tag>大模型系统</span>
+                    </div>
+                    <span class="author-tree-name" data-plaza-tree-title>CS 336 知识树</span>
                   </div>
                 </div>
-              </div>
 
-              <div class="dossier-section">
-                <span class="dossier-label">核心要点</span>
-                <ol class="dossier-points" data-dossier-points></ol>
-              </div>
-
-              <div class="dossier-section">
-                <span class="dossier-label">个人感悟</span>
-                <blockquote class="dossier-insight" data-dossier-insight></blockquote>
-              </div>
-
-              <div class="dossier-section">
-                <div class="dossier-label-row">
-                  <span class="dossier-label">曾跨过的误区</span>
-                  <span class="resolved-pill">已修正</span>
+                <div class="author-creds">
+                  <div class="cred-row">
+                    <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true"><path d="M2.5 7.2 9 4l6.5 3.2L9 10.4 2.5 7.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /><path d="M5 8.6v3.7c0 .8 1.8 1.9 4 1.9s4-1.1 4-1.9V8.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+                    <span data-author-edu>清华大学计算机系硕士</span>
+                  </div>
+                  <div class="cred-row">
+                    <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true"><rect x="2.8" y="5.5" width="12.4" height="8.7" rx="2" stroke="currentColor" stroke-width="1.4" /><path d="M6.5 5.5V4.2A1.2 1.2 0 0 1 7.7 3h2.6a1.2 1.2 0 0 1 1.2 1.2v1.3" stroke="currentColor" stroke-width="1.4" /></svg>
+                    <span data-author-exp>大厂 LLM 推理引擎高级研发工程师</span>
+                  </div>
                 </div>
-                <p class="dossier-misconception" data-dossier-misconception></p>
-              </div>
 
-              <div class="dossier-footer">
-                <span class="dossier-label">知识溯源</span>
-                <div class="dossier-sources" data-dossier-sources></div>
+                <div class="author-bio-box">
+                  <span class="plaza-label">作者的知识树介绍</span>
+                  <p class="author-bio" data-author-bio></p>
+                </div>
+
+                <div class="tree-stat-pills" data-tree-stats></div>
+
+                <div class="plaza-action-row">
+                  <button type="button" class="plaza-like-btn" data-plaza-like aria-pressed="false">
+                    <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true"><path d="M9 15.2s-5.4-3.4-6.4-6.7C1.9 6.2 3.4 4 5.7 4c1.3 0 2.5.7 3.3 1.8C9.8 4.7 11 4 12.3 4c2.3 0 3.8 2.2 3.1 4.5-1 3.3-6.4 6.7-6.4 6.7Z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" /></svg>
+                    <span class="mono" data-plaza-like-count>1,284</span>
+                  </button>
+                  <button type="button" class="plaza-download-btn" data-plaza-download aria-pressed="false">
+                    <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true"><path d="M9 3.2v8.2m0 0-3-3m3 3 3-3M3.5 14.2h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <span data-plaza-download-label>下载此知识树</span>
+                    <span class="mono plaza-dl-num" data-plaza-download-count>4,620</span>
+                  </button>
+                </div>
+              </aside>
+
+              <div class="plaza-trace-pane">
+                <div class="trace-header">
+                  <div>
+                    <span class="trace-kicker" data-trace-path>CS 336 › GPU 硬件与算子优化</span>
+                    <h4 class="trace-node-title" data-trace-node>FlashAttention · 在线 Softmax</h4>
+                  </div>
+                  <span class="trace-mastery-badge" data-trace-mastery>作者掌握度 · 85</span>
+                </div>
+
+                <p class="trace-sub">以下为该知识点在作者知识树中的真实演化轨迹（含初学来源、复盘深化、个人感悟与暴露误区）：</p>
+
+                <ol class="trace-timeline" data-trace-timeline></ol>
               </div>
             </div>
           </div>
