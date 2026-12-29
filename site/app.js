@@ -182,309 +182,516 @@
     });
   }
 
-  /* ---------- Scenario 3: Knowledge Tree Plaza & Learning Trajectory ---------- */
+  /* ---------- Scenario 3: GitHub Trending-Style Open Knowledge Tree Plaza ---------- */
   const plazaTrees = [
     {
       id: 'cs336',
+      slug: 'cs336-llm-systems',
       title: 'CS 336 知识树',
+      tagline: '从 HBM 带宽墙、FlashAttention 到分布式并行，附 31 条一线推理集群踩坑与直觉笔记',
       category: '大模型系统',
       author: 'kylin_sys',
       avatar: 'K',
-      shortAuthor: '清华硕 · 推理引擎研发',
       edu: '清华大学计算机系硕士',
       exp: '一线大厂 LLM 推理引擎高级研发工程师',
-      bio: '按 Stanford CS336 完整跟学并结合线上推理集群调优经验沉淀而成，重点保留了显存带宽、并行切分与算子融合里我亲手踩过的坑与直觉总结，适合想打通模型到底层硬件的同学。',
-      stats: ['128 个知识点', '46 条个人感悟', '31 条踩坑误区'],
+      bio: '按 Stanford CS336 完整跟学并结合线上推理集群调优经验沉淀而成，重点保留了显存带宽、并行切分与算子融合里我亲手踩过的坑与直觉总结。',
+      stats: ['128 个节点', '46 条感悟', '31 条误区', '本周 +6 更新'],
+      outlineSummary: '4 大模块 · 128 节点',
       likes: 1284,
       downloads: 4620,
-      node: {
-        path: 'CS 336 › GPU 硬件与算子优化',
-        title: 'FlashAttention · 在线 Softmax',
-        mastery: '作者掌握度 · 85',
-        steps: [
-          {
-            type: 'learn',
-            date: '2026-09-14',
-            channel: '课程初学',
-            source: 'Stanford CS336 Lecture 5',
-            jump: '0 → 20',
-            badge: '初次习得',
-            text: '初次学到标准注意力必须把完整注意力矩阵写回 HBM，而片上 SRAM 带宽高出一个数量级；分块计算（Tiling）正是为了把中间结果留在 SRAM 内完成融合计算。'
-          },
-          {
-            type: 'misconception',
-            date: '2026-10-03',
-            channel: '论文复盘',
-            source: 'FlashAttention 原论文 Section 3.1',
-            jump: '20 → 55',
-            badge: '暴露误区 · 已修正',
-            text: '初学时误以为 FlashAttention 靠减少理论 FLOPs 提速；精读论文推导后才发现反向传播甚至因重算略微增加了 FLOPs，真正提速的核心在于大幅削减 HBM 访存 I/O。'
-          },
-          {
-            type: 'insight',
-            date: '2026-11-19',
-            channel: '博客深化',
-            source: 'GPU 算子优化实战手记',
-            jump: '55 → 85',
-            badge: '个人感悟',
-            text: '「在线 Softmax 本质上和流式计算方差如出一辙——都是把原本需要全局扫描一遍的归一化，拆解成可合并的在线标量状态更新。」'
-          }
-        ]
-      }
-    },
-    {
-      id: 'mit-11768',
-      title: 'MIT 11-768 知识树',
-      category: 'AI Agent',
-      author: '纸箱里的猫',
-      avatar: '猫',
-      shortAuthor: '博二在读 · Coding Agents',
-      edu: '计算机科学博士在读（专注智能体系统）',
-      exp: '曾任头部 AI Lab 研究实习生，负责多步工具调用评测',
-      bio: '聚焦智能体核心循环、Harness 边界、评测基准与错误恢复机制。每次读完新论文或复现 SWE-bench 失败案例都会同步更新节点，帮你少走大量重复造轮子的弯路。',
-      stats: ['94 个知识点', '39 条个人感悟', '27 条踩坑误区'],
-      likes: 962,
-      downloads: 3410,
-      node: {
-        path: 'MIT 11-768 › 智能体架构与评测',
-        title: '智能体 Harness 与权限边界',
-        mastery: '作者掌握度 · 80',
-        steps: [
-          {
-            type: 'learn',
-            date: '2026-08-22',
-            channel: '课程初学',
-            source: '11-768 Coding Agents Seminar',
-            jump: '0 → 25',
-            badge: '初次习得',
-            text: '建立核心框架：决定智能体真实可用上限的不仅是基座模型参数，还包括外围的上下文管理、工具协议、沙箱隔离与测试反馈回路（Harness）。'
-          },
-          {
-            type: 'misconception',
-            date: '2026-10-11',
-            channel: '论文复盘',
-            source: 'SWE-bench Verified 失败归因报告',
-            jump: '25 → 55',
-            badge: '暴露误区 · 已修正',
-            text: '曾以为在系统提示词里反复强调“禁止破坏性操作”就能保证安全；复现越权案例后才意识到提示词只是软约束，高风险边界必须在工具执行层做硬隔离。'
-          },
-          {
-            type: 'insight',
-            date: '2026-12-06',
-            channel: '博客深化',
-            source: 'Anthropic Engineering · Effective Harnesses',
-            jump: '55 → 80',
-            badge: '个人感悟',
-            text: '「强模型像高马力发动机，但真正决定能不能安全开上高速的，是 Harness 这套底盘、刹车和仪表盘。」'
-          }
-        ]
-      }
-    },
-    {
-      id: 'calculus',
-      title: '高等数学个人感悟树',
-      category: '大学数学',
-      author: 'epsilon_delta',
-      avatar: 'ε',
-      shortAuthor: '浙大数学拔尖班 · 国赛一等奖',
-      edu: '浙江大学数学科学学院拔尖班本科',
-      exp: '全国大学生数学竞赛一等奖 · 校高数习题课助教',
-      bio: '这棵树不抄教材定义，只记录我是怎么把 ε-δ 语言、中值定理、多元微积分与场论串成一张几何直觉网的。大一新生拿去对照着学，可以少死记硬背一半公式。',
-      stats: ['112 个知识点', '64 条个人感悟', '22 条踩坑误区'],
-      likes: 1845,
-      downloads: 6190,
-      node: {
-        path: '高等数学 › 多元函数微分学',
-        title: '梯度、方向导数与全微分',
-        mastery: '作者掌握度 · 90',
-        steps: [
-          {
-            type: 'learn',
-            date: '2026-04-08',
-            channel: '书籍精读',
-            source: '《同济高等数学》第九章',
-            jump: '0 → 30',
-            badge: '初次习得',
-            text: '掌握偏导数、方向导数与梯度向量的计算式，理解梯度指向函数值局部增长最快的方向。'
-          },
-          {
-            type: 'misconception',
-            date: '2026-05-19',
-            channel: '习题复盘',
-            source: '数学分析反例选讲',
-            jump: '30 → 60',
-            badge: '暴露误区 · 已修正',
-            text: '曾把“各方向导数都存在”当成“函数可微”的充分条件；在反例里踩坑后彻底分清：可微要求曲面局部能被同一张切平面线性逼近，而非仅沿直线切开有斜率。'
-          },
-          {
-            type: 'insight',
-            date: '2026-09-27',
-            channel: '博客深化',
-            source: '3Blue1Brown 几何直觉札记',
-            jump: '60 → 90',
-            badge: '个人感悟',
-            text: '「偏导只看坐标轴方向，全微分是把局部曲面拉平为线性映射，而梯度就是这个线性映射在空间里最紧凑的法向量坐标。」'
-          }
-        ]
-      }
-    },
-    {
-      id: 'linear-algebra',
-      title: '线性代数学习记录树',
-      category: '线性代数',
-      author: '三行四列行列式',
-      avatar: '算',
-      shortAuthor: '复旦计算数学硕 · 算法工程师',
-      edu: '复旦大学计算数学硕士',
-      exp: 'AI 基础设施团队算法工程师（专攻低秩微调与压缩）',
-      bio: '沿着 Gilbert Strang 的几何视角重构整门线代，并把矩阵分解直接连到 PCA、LoRA 与注意力低秩投影等现代 AI 场景，帮你从“算行列式”跃迁到“看懂空间变换”。',
-      stats: ['86 个知识点', '51 条个人感悟', '19 条踩坑误区'],
-      likes: 1510,
-      downloads: 5280,
-      node: {
-        path: '线性代数 › 矩阵分解与低秩近似',
-        title: '奇异值分解（SVD）几何本质',
-        mastery: '作者掌握度 · 85',
-        steps: [
-          {
-            type: 'learn',
-            date: '2026-03-16',
-            channel: '书籍精读',
-            source: '《Introduction to Linear Algebra》第 7 章',
-            jump: '0 → 30',
-            badge: '初次习得',
-            text: '初次理解任意实矩阵都可拆解为“正交旋转 → 沿主轴缩放 → 再次正交旋转”三步几何动作。'
-          },
-          {
-            type: 'misconception',
-            date: '2026-06-04',
-            channel: '课程复盘',
-            source: 'MIT 18.06 讲义复习',
-            jump: '30 → 60',
-            badge: '暴露误区 · 已修正',
-            text: '曾把 SVD 与特征值分解混为一谈；重新对照方阵与非方阵条件后厘清：SVD 适用于任意长方形矩阵，且左右奇异向量天然正交，数值稳定性远胜一般对角化。'
-          },
-          {
-            type: 'insight',
-            date: '2026-10-29',
-            channel: '论文深化',
-            source: 'LoRA: Low-Rank Adaptation 精读',
-            jump: '60 → 85',
-            badge: '个人感悟',
-            text: '「奇异值大小就是矩阵在各个正交方向上的信息含金量——截断 SVD 和 LoRA 做的其实是同一件事：只保留真正承载变化的主干子空间。」'
-          }
-        ]
-      }
+      weeklyStars: 486,
+      updatedLabel: '2 小时前更新',
+      updatedHours: 2,
+      trend: [16, 19, 14, 21, 18, 29, 68, 94, 82, 76, 88, 79],
+      outline: [
+        {
+          code: '01',
+          name: 'GPU 硬件体系与算子优化',
+          count: 34,
+          avg: 82,
+          items: [
+            { name: 'FlashAttention · 在线 Softmax 分块重标定', score: 85, insight: true, mis: true },
+            { name: 'HBM 带宽墙与 Roofline 算术强度分析', score: 80, insight: true, mis: false },
+            { name: 'Triton 分块加载与算子融合实战', score: 75, insight: false, mis: true }
+          ]
+        },
+        {
+          code: '02',
+          name: '分布式并行与集合通信',
+          count: 32,
+          avg: 78,
+          items: [
+            { name: 'ZeRO-1/2/3 优化器与参数显存切分', score: 85, insight: true, mis: false },
+            { name: '张量并行（TP）与 AllReduce 通信瓶颈', score: 75, insight: false, mis: true },
+            { name: '流水线并行（PP）与 1F1B 气泡消除', score: 70, insight: true, mis: false }
+          ]
+        },
+        {
+          code: '03',
+          name: '长上下文架构与高效推理',
+          count: 36,
+          avg: 84,
+          items: [
+            { name: 'KV Cache 与 Prefill / Decode 分离部署', score: 90, insight: true, mis: true },
+            { name: 'PagedAttention 分页显存块管理', score: 80, insight: true, mis: false },
+            { name: '因果编码器—解码器（CED）与 SWA 协作', score: 75, insight: false, mis: false }
+          ]
+        },
+        {
+          code: '04',
+          name: '预训练数据工程与后训练对齐',
+          count: 26,
+          avg: 68,
+          items: [
+            { name: 'Scaling Laws 与最优算力配比', score: 75, insight: true, mis: false },
+            { name: '数据去重（MinHash LSH）与质量过滤', score: 65, insight: false, mis: true },
+            { name: 'RLHF / DPO / GRPO 奖励优化权衡', score: 60, insight: true, mis: false }
+          ]
+        }
+      ]
     },
     {
       id: 'kaoyan-408',
+      slug: 'kaoyan-408-notes',
       title: '408 考研知识树',
+      tagline: '数据结构 / 计组 / OS / 计网 15 年真题高频错因库，标注每道大题的致命混淆边界',
       category: '考研 408',
       author: 'charlie_408',
       avatar: 'C',
-      shortAuthor: '上交计科拟录取 · 408 138分',
       edu: '上海交通大学计算机系拟录取硕士',
       exp: '408 统考初试 138 分 · 完整刷透近 15 年真题',
-      bio: '覆盖数据结构、计组、操作系统与计网四大板块的高频考点与真题易错陷阱。每个节点都标明了我是从哪道真题踩坑后彻底悟透的，冲刺期拿来查漏补缺效率极高。',
-      stats: ['164 个知识点', '58 条个人感悟', '49 条踩坑误区'],
+      bio: '覆盖数据结构、计组、操作系统与计网四大板块的高频考点与真题易错陷阱。每个节点都标明了真题踩坑路径，冲刺期拿来查漏补缺效率极高。',
+      stats: ['164 个节点', '58 条感悟', '49 条误区', '本周 +9 更新'],
+      outlineSummary: '4 大科目 · 164 节点',
       likes: 2390,
       downloads: 8940,
-      node: {
-        path: '408 统考 › 计算机组成原理 › 存储系统',
-        title: '虚拟内存 · 页表与 TLB 命中流程',
-        mastery: '作者掌握度 · 90',
-        steps: [
-          {
-            type: 'learn',
-            date: '2026-05-10',
-            channel: '书籍初学',
-            source: '《王道计算机组成原理》存储系统',
-            jump: '0 → 25',
-            badge: '初次习得',
-            text: '梳理清楚虚拟地址经 TLB 快表、多级页表查物理页框，再到 Cache 组相联访存的完整地址翻译链路。'
-          },
-          {
-            type: 'misconception',
-            date: '2026-08-14',
-            channel: '真题复盘',
-            source: '408 历年统考大题（Cache-TLB 联动）',
-            jump: '25 → 60',
-            badge: '暴露误区 · 已修正',
-            text: '做大题时把“TLB 缺失”和“缺页异常”混成一回事；错题复盘后彻底分清：TLB 缺失只是快表没缓存映射，页表本身仍在内存里；缺页才是页面尚未调入主存。'
-          },
-          {
-            type: 'insight',
-            date: '2026-11-05',
-            channel: '博客深化',
-            source: 'CSAPP 第 9 章虚拟内存串讲',
-            jump: '60 → 90',
-            badge: '个人感悟',
-            text: '「TLB 是页表的 Cache，主存是磁盘的 Cache——把整个存储层次看成一层套一层的局部性加速，所有 408 访存计算题立刻贯通。」'
-          }
-        ]
-      }
+      weeklyStars: 412,
+      updatedLabel: '5 小时前更新',
+      updatedHours: 5,
+      trend: [54, 62, 58, 71, 83, 66, 61, 78, 86, 74, 81, 88],
+      outline: [
+        {
+          code: '01',
+          name: '计算机组成原理 · 存储与指令流水线',
+          count: 44,
+          avg: 88,
+          items: [
+            { name: '虚拟内存 · 页表、TLB 与 Cache 联动', score: 90, insight: true, mis: true },
+            { name: 'IEEE 754 浮点数规格化与舍入边界', score: 85, insight: false, mis: true },
+            { name: '五级流水线冒险分类与旁路转发', score: 85, insight: true, mis: false }
+          ]
+        },
+        {
+          code: '02',
+          name: '数据结构 · 树、图与查找排序',
+          count: 46,
+          avg: 90,
+          items: [
+            { name: '红黑树插入调整与 B+ 树磁盘 I/O', score: 90, insight: true, mis: false },
+            { name: 'Dijkstra / Floyd 最短路与负权边条件', score: 85, insight: false, mis: true },
+            { name: 'KMP 模式匹配与 nextval 推导', score: 80, insight: false, mis: true }
+          ]
+        },
+        {
+          code: '03',
+          name: '操作系统 · 进程同步与文件管理',
+          count: 38,
+          avg: 84,
+          items: [
+            { name: '信号量 PV 操作经典同步与死锁避免', score: 85, insight: true, mis: true },
+            { name: '页面置换（LRU / Clock）与抖动控制', score: 80, insight: true, mis: false },
+            { name: '索引节点（inode）多级间接寻址计算', score: 85, insight: false, mis: false }
+          ]
+        },
+        {
+          code: '04',
+          name: '计算机网络 · 传输控制与路由协议',
+          count: 36,
+          avg: 82,
+          items: [
+            { name: 'TCP 拥塞控制（慢启动 / 快恢复）', score: 90, insight: true, mis: false },
+            { name: 'CIDR 路由聚合与最长前缀匹配', score: 80, insight: false, mis: true },
+            { name: 'HTTP/2 多路复用与队头阻塞成因', score: 75, insight: true, mis: false }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'mit-11768',
+      slug: 'mit-11768-agents',
+      title: 'MIT 11-768 知识树',
+      tagline: 'Coding Agents、Harness 权限边界与 SWE-bench 失败归因，紧跟 2026 最新 Agent 工程实践',
+      category: 'AI Agent',
+      author: '纸箱里的猫',
+      avatar: '猫',
+      edu: '计算机科学博士在读（专注智能体系统）',
+      exp: '曾任头部 AI Lab 研究实习生，负责多步工具调用评测',
+      bio: '聚焦智能体核心循环、Harness 边界、评测基准与错误恢复机制。每次读完新论文或复现 SWE-bench 失败案例都会同步更新节点。',
+      stats: ['94 个节点', '39 条感悟', '27 条误区', '本周 +5 更新'],
+      outlineSummary: '4 大模块 · 94 节点',
+      likes: 962,
+      downloads: 3410,
+      weeklyStars: 358,
+      updatedLabel: '40 分钟前更新',
+      updatedHours: 0.7,
+      trend: [12, 15, 11, 24, 38, 29, 26, 33, 45, 58, 74, 92],
+      outline: [
+        {
+          code: '01',
+          name: '智能体核心循环与工具协议',
+          count: 26,
+          avg: 84,
+          items: [
+            { name: 'ReAct 推理—行动—观测迭代闭环', score: 90, insight: true, mis: false },
+            { name: 'MCP 协议架构与 SEP 规范提案机制', score: 80, insight: true, mis: false },
+            { name: '工具调用参数校验与错误自愈重试', score: 75, insight: false, mis: true }
+          ]
+        },
+        {
+          code: '02',
+          name: 'Harness 工程与权限安全边界',
+          count: 24,
+          avg: 82,
+          items: [
+            { name: '智能体 Harness 组成与硬权限隔离', score: 85, insight: true, mis: true },
+            { name: '轻量 Span Trace 与异常按需快照权衡', score: 80, insight: true, mis: false },
+            { name: '长周期上下文压缩与记忆衰减策略', score: 75, insight: false, mis: true }
+          ]
+        },
+        {
+          code: '03',
+          name: '评测基准与独立验证体系',
+          count: 24,
+          avg: 78,
+          items: [
+            { name: 'SWE-bench Verified 测试床隔离设计', score: 80, insight: true, mis: false },
+            { name: '防自评偏差与红队交叉判分机制', score: 75, insight: false, mis: true },
+            { name: '轨迹失败归因与回归评测集构建', score: 75, insight: true, mis: false }
+          ]
+        },
+        {
+          code: '04',
+          name: '多智能体协作与强化学习微调',
+          count: 20,
+          avg: 66,
+          items: [
+            { name: 'Supervisor 与 Swarm 去中心化任务路由', score: 70, insight: true, mis: false },
+            { name: '过程奖励模型（PRM）与路径搜索', score: 60, insight: false, mis: false }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'calculus',
+      slug: 'calculus-intuition',
+      title: '高等数学个人感悟树',
+      tagline: '不抄教材定义，用 64 条几何直觉与经典反例串通微积分、梯度优化与多元场论',
+      category: '大学数学',
+      author: 'epsilon_delta',
+      avatar: 'ε',
+      edu: '浙江大学数学科学学院拔尖班本科',
+      exp: '全国大学生数学竞赛一等奖 · 校高数习题课助教',
+      bio: '这棵树不抄教材定义，只记录我是怎么把 ε-δ 语言、中值定理、多元微积分与场论串成一张几何直觉网的，大一对照着学少背一半公式。',
+      stats: ['112 个节点', '64 条感悟', '22 条误区', '本周 +3 更新'],
+      outlineSummary: '4 大模块 · 112 节点',
+      likes: 1845,
+      downloads: 6190,
+      weeklyStars: 264,
+      updatedLabel: '昨天更新',
+      updatedHours: 22,
+      trend: [48, 42, 53, 46, 39, 51, 58, 49, 44, 56, 52, 61],
+      outline: [
+        {
+          code: '01',
+          name: '极限、连续与局部逼近思想',
+          count: 28,
+          avg: 90,
+          items: [
+            { name: 'ε-δ 语言与误差控制博弈直觉', score: 90, insight: true, mis: false },
+            { name: '泰勒展开与局部多项式阶数匹配', score: 95, insight: true, mis: false },
+            { name: '洛必达法则失效反例与等价无穷小边界', score: 85, insight: false, mis: true }
+          ]
+        },
+        {
+          code: '02',
+          name: '多元函数微分与优化几何',
+          count: 32,
+          avg: 88,
+          items: [
+            { name: '梯度、方向导数与全微分可微反例', score: 90, insight: true, mis: true },
+            { name: '雅可比矩阵与深度学习反向传播贯通', score: 85, insight: true, mis: false },
+            { name: '海森矩阵特征值与鞍点二阶判别', score: 85, insight: true, mis: false }
+          ]
+        },
+        {
+          code: '03',
+          name: '重积分、换元与曲线曲面积分',
+          count: 28,
+          avg: 82,
+          items: [
+            { name: '极坐标与球坐标换元雅可比几何缩放', score: 85, insight: true, mis: false },
+            { name: '格林公式、高斯散度与斯托克斯统一视角', score: 80, insight: true, mis: true }
+          ]
+        },
+        {
+          code: '04',
+          name: '无穷级数与傅里叶展开',
+          count: 24,
+          avg: 78,
+          items: [
+            { name: '正项级数敛散判别与幂级数收敛域', score: 80, insight: false, mis: true },
+            { name: '傅里叶级数的正交函数空间投影本质', score: 75, insight: true, mis: false }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'linear-algebra',
+      slug: 'linear-algebra-svd',
+      title: '线性代数学习记录树',
+      tagline: '按 Strang 几何主线重构四个基本子空间与 SVD，无缝衔接 PCA 与 LoRA 低秩微调',
+      category: '线性代数',
+      author: '三行四列行列式',
+      avatar: '算',
+      edu: '复旦大学计算数学硕士',
+      exp: 'AI 基础设施团队算法工程师（专攻低秩微调与压缩）',
+      bio: '沿着 Gilbert Strang 的几何视角重构整门线代，并把矩阵分解直接连到 PCA、LoRA 与注意力低秩投影等现代 AI 场景。',
+      stats: ['86 个节点', '51 条感悟', '19 条误区', '本周 +4 更新'],
+      outlineSummary: '4 大模块 · 86 节点',
+      likes: 1510,
+      downloads: 5280,
+      weeklyStars: 219,
+      updatedLabel: '6 小时前更新',
+      updatedHours: 6,
+      trend: [24, 48, 72, 56, 41, 35, 38, 44, 59, 67, 54, 62],
+      outline: [
+        {
+          code: '01',
+          name: '向量空间、线性变换与四个子空间',
+          count: 24,
+          avg: 90,
+          items: [
+            { name: '矩阵作为空间线性变换的列视角', score: 95, insight: true, mis: false },
+            { name: '四个基本子空间的正交补结构', score: 90, insight: true, mis: false },
+            { name: '秩—零度定理与信息维度守恒', score: 85, insight: true, mis: false }
+          ]
+        },
+        {
+          code: '02',
+          name: '正交投影与最小二乘拟合',
+          count: 20,
+          avg: 84,
+          items: [
+            { name: '列空间正交投影矩阵的幂等与对称性', score: 85, insight: true, mis: true },
+            { name: 'Gram-Schmidt 正交化与 QR 分解', score: 80, insight: false, mis: false }
+          ]
+        },
+        {
+          code: '03',
+          name: '特征分解、谱定理与二次型',
+          count: 22,
+          avg: 82,
+          items: [
+            { name: '特征方向不变性与动力系统演化', score: 85, insight: true, mis: false },
+            { name: '实对称矩阵正交对角化与正定判别', score: 80, insight: true, mis: true }
+          ]
+        },
+        {
+          code: '04',
+          name: '奇异值分解（SVD）与低秩 AI 应用',
+          count: 20,
+          avg: 88,
+          items: [
+            { name: 'SVD 旋转—缩放—再旋转几何本质', score: 90, insight: true, mis: true },
+            { name: 'Eckart-Young 定理与 LoRA 内在子空间', score: 90, insight: true, mis: true },
+            { name: 'Moore-Penrose 伪逆与病态方程求解', score: 80, insight: false, mis: false }
+          ]
+        }
+      ]
     }
   ];
 
   let activeTreeId = plazaTrees[0].id;
+  let plazaSortMode = 'trending';
+  let openOutlineMods = new Set();
   const likedSet = new Set();
   const downloadedSet = new Set();
 
-  const plazaCardsEl = document.querySelector('[data-plaza-cards]');
+  const plazaListEl = document.querySelector('[data-plaza-list]');
+  const plazaSortBtns = document.querySelectorAll('[data-plaza-sort]');
   const plazaPortalBtn = document.querySelector('[data-plaza-portal]');
   const plazaToastEl = document.querySelector('[data-plaza-toast]');
   const authorAvatarEl = document.querySelector('[data-author-avatar]');
   const authorNameEl = document.querySelector('[data-author-name]');
-  const authorTagEl = document.querySelector('[data-author-tag]');
-  const plazaTreeTitleEl = document.querySelector('[data-plaza-tree-title]');
-  const authorEduEl = document.querySelector('[data-author-edu]');
-  const authorExpEl = document.querySelector('[data-author-exp]');
+  const repoTitleEl = document.querySelector('[data-repo-title]');
+  const plazaTreeSlugEl = document.querySelector('[data-plaza-tree-slug]');
+  const authorCredsEl = document.querySelector('[data-author-creds]');
   const authorBioEl = document.querySelector('[data-author-bio]');
   const treeStatsEl = document.querySelector('[data-tree-stats]');
   const plazaLikeBtn = document.querySelector('[data-plaza-like]');
+  const plazaStarLabelEl = document.querySelector('[data-plaza-star-label]');
   const plazaLikeCountEl = document.querySelector('[data-plaza-like-count]');
   const plazaDownloadBtn = document.querySelector('[data-plaza-download]');
   const plazaDownloadLabelEl = document.querySelector('[data-plaza-download-label]');
   const plazaDownloadCountEl = document.querySelector('[data-plaza-download-count]');
-  const tracePathEl = document.querySelector('[data-trace-path]');
-  const traceNodeEl = document.querySelector('[data-trace-node]');
-  const traceMasteryEl = document.querySelector('[data-trace-mastery]');
-  const traceTimelineEl = document.querySelector('[data-trace-timeline]');
+  const outlineSummaryEl = document.querySelector('[data-outline-summary]');
+  const outlineTreeEl = document.querySelector('[data-outline-tree]');
+  const outlineToggleAllBtn = document.querySelector('[data-outline-toggle-all]');
+
+  const catDotMap = {
+    '大模型系统': 'dot-llm',
+    'AI Agent': 'dot-agent',
+    '大学数学': 'dot-math',
+    '线性代数': 'dot-math',
+    '考研 408': 'dot-408'
+  };
 
   function fmtNum(n) {
     return n.toLocaleString('en-US');
   }
 
-  function renderPlazaCards() {
-    if (!plazaCardsEl) return;
-    plazaCardsEl.innerHTML = plazaTrees
-      .map((t) => {
+  function fmtCompact(n) {
+    return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+  }
+
+  function buildTrendSparkSVG(points) {
+    const w = 54;
+    const h = 16;
+    const padX = 2;
+    const padY = 2.5;
+    const coords = points.map((v, i) => {
+      const x = padX + (i / (points.length - 1)) * (w - padX * 2);
+      const y = h - padY - (v / 100) * (h - padY * 2);
+      return [x, y];
+    });
+    const d = coords.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+    const area = `${d} L${coords[coords.length - 1][0].toFixed(1)} ${h} L${coords[0][0].toFixed(1)} ${h} Z`;
+    const last = coords[coords.length - 1];
+    return `
+      <svg class="hub-spark" viewBox="0 0 ${w} ${h}" fill="none" aria-hidden="true">
+        <path d="${area}" fill="var(--accent-soft)" />
+        <path d="${d}" stroke="var(--accent-mid)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="1.9" fill="var(--accent)" />
+      </svg>
+    `;
+  }
+
+  function getSortedPlazaTrees() {
+    const copy = [...plazaTrees];
+    if (plazaSortMode === 'stars') {
+      return copy.sort(
+        (a, b) => (b.likes + (likedSet.has(b.id) ? 1 : 0)) - (a.likes + (likedSet.has(a.id) ? 1 : 0))
+      );
+    }
+    if (plazaSortMode === 'recent') {
+      return copy.sort((a, b) => a.updatedHours - b.updatedHours);
+    }
+    return copy.sort((a, b) => b.weeklyStars - a.weeklyStars);
+  }
+
+  function renderPlazaList() {
+    if (!plazaListEl) return;
+    const sorted = getSortedPlazaTrees();
+
+    plazaListEl.innerHTML = sorted
+      .map((t, idx) => {
+        const rank = idx + 1;
         const likes = t.likes + (likedSet.has(t.id) ? 1 : 0);
-        const downloads = t.downloads + (downloadedSet.has(t.id) ? 1 : 0);
+        const forks = t.downloads + (downloadedSet.has(t.id) ? 1 : 0);
         const active = t.id === activeTreeId;
+        const dotCls = catDotMap[t.category] || 'dot-llm';
         return `
-          <button type="button" class="plaza-card ${active ? 'is-active' : ''}" data-tree-id="${t.id}" role="tab" aria-selected="${active}">
-            <div>
-              <span class="plaza-card-cat">${t.category}</span>
-              <span class="plaza-card-title">${t.title}</span>
-              <span class="plaza-card-author">${t.author} · ${t.shortAuthor}</span>
-            </div>
-            <div class="plaza-card-metrics mono">
-              <span class="plaza-metric" title="点赞">♥ ${fmtNum(likes)}</span>
-              <span class="plaza-metric" title="下载">↓ ${fmtNum(downloads)}</span>
-            </div>
-          </button>
+          <li>
+            <button type="button" class="hub-row ${active ? 'is-active' : ''}" data-tree-id="${t.id}" role="tab" aria-selected="${active}">
+              <div class="hub-row-top">
+                <div class="hub-row-id">
+                  <span class="hub-rank hub-rank-${rank} mono">0${rank}</span>
+                  <span class="hub-slug mono">${t.author} / <b>${t.slug}</b></span>
+                </div>
+                <span class="hub-surge mono">+${t.weeklyStars} ★</span>
+              </div>
+              <p class="hub-row-desc"><strong>${t.title}</strong>${t.tagline}</p>
+              <div class="hub-row-foot">
+                <div class="hub-row-meta mono">
+                  <span class="hub-lang"><i class="hub-lang-dot ${dotCls}"></i>${t.category}</span>
+                  <span>★ ${fmtCompact(likes)}</span>
+                  <span>⑂ ${fmtCompact(forks)}</span>
+                  <span>${t.updatedLabel}</span>
+                </div>
+                ${buildTrendSparkSVG(t.trend)}
+              </div>
+            </button>
+          </li>
         `;
       })
       .join('');
 
-    plazaCardsEl.querySelectorAll('[data-tree-id]').forEach((btn) => {
+    plazaListEl.querySelectorAll('[data-tree-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        activeTreeId = btn.dataset.treeId;
-        renderPlazaCards();
-        renderPlazaDetail();
+        if (activeTreeId !== btn.dataset.treeId) {
+          activeTreeId = btn.dataset.treeId;
+          openOutlineMods = new Set();
+          renderPlazaList();
+          renderPlazaDetail();
+        }
       });
     });
+  }
+
+  function renderOutline(tree) {
+    if (!outlineTreeEl) return;
+    if (outlineSummaryEl) outlineSummaryEl.textContent = tree.outlineSummary;
+
+    outlineTreeEl.innerHTML = tree.outline
+      .map((mod, mIdx) => {
+        const isOpen = openOutlineMods.has(mIdx);
+        return `
+          <div class="outline-mod ${isOpen ? 'is-open' : ''}">
+            <button type="button" class="outline-mod-head" data-outline-mod="${mIdx}" aria-expanded="${isOpen}">
+              <span class="outline-mod-left">
+                <svg class="outline-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <span class="outline-mod-idx mono">${mod.code}</span>
+                <span class="outline-mod-name">${mod.name}</span>
+              </span>
+              <span class="outline-mod-right mono">
+                <span>${mod.count} 节点</span>
+                <span class="outline-mod-avg">均分 ${mod.avg}</span>
+              </span>
+            </button>
+            <ul class="outline-children">
+              ${mod.items
+                .map(
+                  (it) => `
+                <li class="outline-leaf">
+                  <span class="outline-leaf-name">${it.name}</span>
+                  <span class="outline-leaf-right">
+                    ${it.insight ? '<span class="ol-tag ol-tag-insight">感悟</span>' : ''}
+                    ${it.mis ? '<span class="ol-tag ol-tag-mis">误区</span>' : ''}
+                    <span class="ol-score mono ${it.score >= 80 ? 'ol-score-high' : ''}">${it.score}</span>
+                  </span>
+                </li>
+              `
+                )
+                .join('')}
+            </ul>
+          </div>
+        `;
+      })
+      .join('');
+
+    outlineTreeEl.querySelectorAll('[data-outline-mod]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.outlineMod);
+        if (openOutlineMods.has(idx)) openOutlineMods.delete(idx);
+        else openOutlineMods.add(idx);
+        renderOutline(tree);
+      });
+    });
+
+    if (outlineToggleAllBtn) {
+      const allOpen = openOutlineMods.size === tree.outline.length;
+      outlineToggleAllBtn.textContent = allOpen ? '全部收起' : '展开全部';
+    }
   }
 
   function renderPlazaDetail() {
@@ -496,64 +703,63 @@
 
     authorAvatarEl.textContent = tree.avatar;
     authorNameEl.textContent = tree.author;
-    authorTagEl.textContent = tree.category;
-    plazaTreeTitleEl.textContent = tree.title;
-    authorEduEl.textContent = tree.edu;
-    authorExpEl.textContent = tree.exp;
+    if (repoTitleEl) repoTitleEl.textContent = tree.title;
+    if (plazaTreeSlugEl) plazaTreeSlugEl.textContent = `${tree.author} / ${tree.slug}`;
+    if (authorCredsEl) authorCredsEl.textContent = `${tree.edu} · ${tree.exp}`;
     authorBioEl.textContent = tree.bio;
     treeStatsEl.innerHTML = tree.stats
-      .map((s) => `<span class="tree-stat-pill">${s}</span>`)
+      .map((s) => `<span>${s}</span>`)
       .join('');
 
     plazaLikeBtn.classList.toggle('is-liked', isLiked);
     plazaLikeBtn.setAttribute('aria-pressed', String(isLiked));
+    if (plazaStarLabelEl) plazaStarLabelEl.textContent = isLiked ? 'Starred' : 'Star';
     plazaLikeCountEl.textContent = fmtNum(tree.likes + (isLiked ? 1 : 0));
 
     plazaDownloadBtn.classList.toggle('is-downloaded', isDownloaded);
     plazaDownloadBtn.setAttribute('aria-pressed', String(isDownloaded));
-    plazaDownloadLabelEl.textContent = isDownloaded ? '已导入参考树 ✓' : '下载此知识树';
+    plazaDownloadLabelEl.textContent = isDownloaded ? 'Forked ✓' : 'Fork';
     plazaDownloadCountEl.textContent = fmtNum(tree.downloads + (isDownloaded ? 1 : 0));
 
-    tracePathEl.textContent = tree.node.path;
-    traceNodeEl.textContent = tree.node.title;
-    traceMasteryEl.textContent = tree.node.mastery;
-
-    traceTimelineEl.innerHTML = tree.node.steps
-      .map((step) => {
-        const pillCls =
-          step.type === 'misconception'
-            ? 'pill-mis'
-            : step.type === 'insight'
-              ? 'pill-insight'
-              : 'pill-learn';
-        return `
-          <li class="trace-step trace-step-${step.type}">
-            <span class="trace-dot" aria-hidden="true"></span>
-            <div class="trace-card">
-              <div class="trace-meta">
-                <div class="trace-meta-left">
-                  <span class="trace-date mono">${step.date}</span>
-                  <span class="trace-channel">${step.channel}</span>
-                  <span class="trace-source">${step.source}</span>
-                </div>
-                <span class="trace-jump mono">${step.jump}</span>
-              </div>
-              <div class="trace-tag-row">
-                <span class="trace-event-pill ${pillCls}">${step.badge}</span>
-              </div>
-              <p class="trace-text">${step.text}</p>
-            </div>
-          </li>
-        `;
-      })
-      .join('');
+    renderOutline(tree);
   }
+
+  if (outlineToggleAllBtn) {
+    outlineToggleAllBtn.addEventListener('click', () => {
+      const tree = plazaTrees.find((t) => t.id === activeTreeId);
+      if (!tree) return;
+      if (openOutlineMods.size === tree.outline.length) {
+        openOutlineMods.clear();
+      } else {
+        openOutlineMods = new Set(tree.outline.map((_, i) => i));
+      }
+      renderOutline(tree);
+    });
+  }
+
+  plazaSortBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      plazaSortMode = btn.dataset.plazaSort;
+      plazaSortBtns.forEach((b) => {
+        const active = b.dataset.plazaSort === plazaSortMode;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      const topTree = getSortedPlazaTrees()[0];
+      if (topTree) {
+        activeTreeId = topTree.id;
+        openOutlineMods = new Set();
+      }
+      renderPlazaList();
+      renderPlazaDetail();
+    });
+  });
 
   if (plazaLikeBtn) {
     plazaLikeBtn.addEventListener('click', () => {
       if (likedSet.has(activeTreeId)) likedSet.delete(activeTreeId);
       else likedSet.add(activeTreeId);
-      renderPlazaCards();
+      renderPlazaList();
       renderPlazaDetail();
     });
   }
@@ -562,7 +768,7 @@
     plazaDownloadBtn.addEventListener('click', () => {
       if (downloadedSet.has(activeTreeId)) downloadedSet.delete(activeTreeId);
       else downloadedSet.add(activeTreeId);
-      renderPlazaCards();
+      renderPlazaList();
       renderPlazaDetail();
     });
   }
@@ -573,7 +779,7 @@
     });
   }
 
-  renderPlazaCards();
+  renderPlazaList();
   renderPlazaDetail();
 
   /* ---------- Scenario 4A: Interactive Horizontal SVG Mastery Tree ---------- */
