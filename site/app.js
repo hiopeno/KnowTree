@@ -107,7 +107,16 @@
 
   renderDeck();
 
-  /* ---------- Scenario 1: Ambient Sync Card Toggle ---------- */
+  /* ---------- Scenarios 1 & 2: Native ChatGPT Thinking & Skill Toggles ---------- */
+  document.querySelectorAll('[data-cg-thought-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const box = btn.closest('[data-cg-thought]');
+      if (!box) return;
+      const open = box.classList.toggle('is-open');
+      btn.setAttribute('aria-expanded', String(open));
+    });
+  });
+
   const syncCard = document.querySelector('[data-sync-card]');
   const syncToggle = document.querySelector('[data-sync-toggle]');
   if (syncCard && syncToggle) {
@@ -117,40 +126,59 @@
     });
   }
 
-  /* ---------- Scenario 2: Cognitive Guardrail & Verifier Briefing ---------- */
-  const grTabs = document.querySelectorAll('[data-gr-tab]');
-  const grPanes = document.querySelectorAll('[data-gr-pane]');
-  const grGotoBtns = document.querySelectorAll('[data-gr-goto]');
-  const grAcceptBtn = document.querySelector('[data-gr-accept]');
-  const grConfirmEl = document.querySelector('[data-gr-confirm]');
+  /* ---------- Scenario 2: Native Follow-up Quick Replies ---------- */
+  const followupEl = document.querySelector('[data-cg-followup]');
+  const suggestionsEl = document.querySelector('[data-cg-suggestions]');
+  const resetBtn = document.querySelector('[data-cg-reset]');
+  const replyButtons = document.querySelectorAll('[data-cg-reply]');
 
-  function switchGuardrailTab(target) {
-    grTabs.forEach((tab) => {
-      const active = tab.dataset.grTab === target;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-    });
-    grPanes.forEach((pane) => {
-      const active = pane.dataset.grPane === target;
-      pane.classList.toggle('is-active', active);
-      pane.hidden = !active;
-    });
-  }
+  const guardrailReplies = {
+    adopt: {
+      user: '采纳轻量 Trace 方案，开始实施',
+      tool: 'OneTree · 更新知识树',
+      toolNote: '写入「Agent 轻量 Trace 与快照开销权衡」（0 → 10 · 初次建立判断边界）。',
+      answer: '好的，我按「轻量 Span Trace + 异常按需快照」开始接入：主链路仅异步上报每步耗时、Token 与工具名，超过阈值或报错时才抓取最小输入快照；验收指标一并附在 PR 说明里。'
+    },
+    explain: {
+      user: '先展开讲讲这 3 条验收知识',
+      tool: 'OneTree · 更新知识树',
+      toolNote: '已标记为深入讲解模式，完成后将「Agent 可观测性分层」同步沉淀至知识树。',
+      answer: '没问题，核心就一句心法：<strong>性能优化看“汇总计时（Span）”，故障复现看“最小快照（Snapshot）”</strong>。先把两类数据拆开，主链路开销通常能从秒级降到几毫秒，定位瓶颈反而更干净。'
+    }
+  };
 
-  grTabs.forEach((tab) => {
-    tab.addEventListener('click', () => switchGuardrailTab(tab.dataset.grTab));
+  replyButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const data = guardrailReplies[btn.dataset.cgReply];
+      if (!data || !followupEl) return;
+      followupEl.innerHTML = `
+        <div class="cg-turn-user">
+          <div class="cg-user-pill">${data.user}</div>
+        </div>
+        <div class="cg-turn-ai">
+          <div class="cg-thought is-open">
+            <div class="cg-thought-body" style="display:flex">
+              <div class="cg-step">
+                <span class="cg-tool-chip">${data.tool}</span>
+                <p>${data.toolNote}</p>
+              </div>
+            </div>
+          </div>
+          <div class="cg-prose"><p>${data.answer}</p></div>
+        </div>
+      `;
+      followupEl.hidden = false;
+      if (suggestionsEl) suggestionsEl.hidden = true;
+      if (resetBtn) resetBtn.hidden = false;
+    });
   });
 
-  grGotoBtns.forEach((btn) => {
-    btn.addEventListener('click', () => switchGuardrailTab(btn.dataset.grGoto));
-  });
-
-  if (grAcceptBtn && grConfirmEl) {
-    grAcceptBtn.addEventListener('click', () => {
-      const accepted = grAcceptBtn.classList.toggle('is-accepted');
-      grAcceptBtn.setAttribute('aria-pressed', String(accepted));
-      grAcceptBtn.textContent = accepted ? '已采纳轻量化方案 ✓' : '采纳建议并执行';
-      grConfirmEl.hidden = !accepted;
+  if (resetBtn && followupEl) {
+    resetBtn.addEventListener('click', () => {
+      followupEl.hidden = true;
+      followupEl.innerHTML = '';
+      if (suggestionsEl) suggestionsEl.hidden = false;
+      resetBtn.hidden = true;
     });
   }
 

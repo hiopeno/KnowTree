@@ -263,66 +263,102 @@
           <div class="scenario-copy">
             <span class="scenario-kicker">场景一 · 日常问答与读论文，无感长树</span>
             <h3>你只负责好奇和追问，沉淀交给 OneTree</h3>
-            <p>读论文、学课程或做项目时遇到卡壳的概念，像平时一样直接向 AI 提问。OneTree 读懂你当前的掌握深浅，跳过你早已熟悉的基础铺垫，并在回答下方以一张极轻盈的「静默沉淀微卡片」记录新收获——既保留完整溯源，又绝不打断你的心流。</p>
+            <p>不需要打开任何新软件，也不用改变你每天和 AI 对话的习惯。在熟悉的聊天窗口里直接提问，OneTree 会作为静默 Skill 在思考阶段自动读取你的掌握深浅、跳过早已熟悉的基础铺垫，并在回答后悄然记下新收获与原文出处。</p>
             <div class="interactive-cue">
               <span class="cue-dot"></span>
-              <span>点击右侧「静默沉淀微卡片」可展开 / 收起详情</span>
+              <span>点击「已思考 · 调用 OneTree」或底部同步微条可折叠 / 展开详情</span>
             </div>
           </div>
 
-          <div class="showcase-stage">
-            <div class="chat-canvas">
-              <div class="chat-bubble chat-user">
-                <div class="chat-role">你 · 论文精读追问</div>
-                <p>读 FlashAttention 论文时有个地方一直没转过弯：分块计算注意力时还不知道整行的最大值和分母，在线 Softmax（Online Softmax）怎么做到结果和全局 Softmax 完全等价？</p>
+          <div class="showcase-stage showcase-chat">
+            <div class="cg-window" aria-label="原生对话界面示例：日常问答无感沉淀">
+              <!-- Native ChatGPT Top Bar -->
+              <div class="cg-topbar">
+                <div class="cg-model-pill">
+                  <span>ChatGPT</span>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </div>
+                <span class="cg-skill-status">
+                  <i class="cg-status-dot" aria-hidden="true"></i>
+                  <span>OneTree Skill</span>
+                </span>
               </div>
 
-              <div class="chat-bubble chat-ai">
-                <div class="chat-role">
-                  <span>AI 助手</span>
-                  <span class="adaptive-pill">已感知掌握度 · 跳过基础定义</span>
+              <!-- Message Thread -->
+              <div class="cg-thread">
+                <div class="cg-turn-user">
+                  <div class="cg-user-pill">读 FlashAttention 论文时有个地方一直没转过弯：分块计算注意力时还不知道整行的最大值和分母，在线 Softmax（Online Softmax）怎么做到结果和全局 Softmax 完全等价？</div>
                 </div>
-                <p>你对标准 Softmax 和分块矩阵乘已经很熟，这里直接看核心技巧：<strong>在线 Softmax 在遍历分块时，只流式维护「当前已见最大分数」与「对应归一化分母」两个标量状态；每读入新分块，就用新旧最大值的指数差，对之前累积的分子输出和分母做一次统一重标定。</strong></p>
-                <p>因此无需先把完整注意力矩阵写回高带宽显存（HBM），遍历完所有分块后的输出在数学上与全局 Softmax 严格等价。</p>
 
-                <!-- Ambient Sync Card -->
-                <div class="sync-card is-open" data-sync-card>
-                  <button type="button" class="sync-card-head" data-sync-toggle aria-expanded="true">
-                    <div class="sync-left">
-                      <span class="sync-sprout" aria-hidden="true">
-                        <svg viewBox="0 0 20 20" width="16" height="16" fill="none">
+                <div class="cg-turn-ai">
+                  <!-- Native Thinking + Skill Call Trace -->
+                  <div class="cg-thought is-open" data-cg-thought>
+                    <button type="button" class="cg-thought-trigger" data-cg-thought-toggle aria-expanded="true">
+                      <span>已思考 3 秒 · 调用 OneTree</span>
+                      <svg class="cg-chevron" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    </button>
+                    <div class="cg-thought-body">
+                      <div class="cg-step">
+                        <span class="cg-tool-chip">OneTree · 读取知识树</span>
+                        <p>命中「FlashAttention · 在线 Softmax」（当前掌握度 <span class="mono">10</span>）；用户已熟悉标准 Softmax 与分块矩阵乘。</p>
+                      </div>
+                      <div class="cg-step">
+                        <span class="cg-think-label">思考</span>
+                        <p>跳过基础公式铺垫，直接讲清流式维护最大值与归一化分母的指数差重标定技巧，并在答后沉淀知识点与论文出处。</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Native Markdown Response -->
+                  <div class="cg-prose">
+                    <p>你对标准 Softmax 和分块矩阵乘已经很熟，这里直接看核心技巧：<strong>在线 Softmax 在遍历分块时，只流式维护「当前已见最大分数」与「对应归一化分母」两个标量状态；每读入新分块，就用新旧最大值的指数差，对之前累积的分子输出和分母做一次统一重标定。</strong></p>
+                    <p>因此无需先把完整注意力矩阵写回高带宽显存（HBM），遍历完所有分块后的输出在数学上与全局 Softmax 严格等价。</p>
+                  </div>
+
+                  <!-- Understated Native Skill Sync Disclosure -->
+                  <div class="cg-sync" data-sync-card>
+                    <button type="button" class="cg-sync-trigger" data-sync-toggle aria-expanded="false">
+                      <span class="cg-sync-left">
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true">
                           <path d="M10 16.5V9.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                           <path d="M10 10.6C10 7.7 12.1 5.6 15 5.4C14.8 8.3 12.8 10.4 10 10.6Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
                           <path d="M10 12.2C10 9.8 8.2 8.1 5.8 8C5.9 10.4 7.7 12 10 12.2Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
                         </svg>
+                        <span class="cg-sync-path">已同步至 OneTree · <strong>FlashAttention · 在线 Softmax</strong></span>
                       </span>
-                      <span class="sync-breadcrumb">大模型系统 <em>›</em> 注意力与算子优化 <em>›</em> <strong>FlashAttention · 在线 Softmax</strong></span>
-                    </div>
-                    <div class="sync-right">
-                      <span class="sync-level">略有印象 <span class="mono">10 → 20</span></span>
-                      <span class="sync-delta mono">+10</span>
-                      <span class="sync-chevron" aria-hidden="true">
-                        <svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      <span class="cg-sync-right">
+                        <span class="cg-sync-delta mono">10 → 20 (+10)</span>
+                        <svg class="cg-sync-caret" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
                       </span>
-                    </div>
-                  </button>
-
-                  <div class="sync-card-body" data-sync-body>
-                    <div class="sync-columns">
-                      <div class="sync-col">
-                        <span class="sync-label">已沉淀要点</span>
+                    </button>
+                    <div class="cg-sync-body">
+                      <div class="cg-sync-row">
+                        <span class="cg-sync-key">沉淀要点</span>
                         <p>分块遍历时流式维护最大值与归一化分母，读入新块时按指数差统一重标定，无需物化完整注意力矩阵即可与全局 Softmax 等价。</p>
                       </div>
-                      <div class="sync-col">
-                        <span class="sync-label">关联文献</span>
-                        <div class="source-pill">
-                          <span class="source-kind">论文</span>
-                          <span>FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</span>
-                        </div>
+                      <div class="cg-sync-row">
+                        <span class="cg-sync-key">关联文献</span>
+                        <p>论文 · FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</p>
                       </div>
                     </div>
                   </div>
+
+                  <!-- Native ChatGPT Message Action Row -->
+                  <div class="cg-msg-actions" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none"><rect x="6.5" y="6.5" width="9" height="9" rx="2" stroke="currentColor" stroke-width="1.5" /><path d="M13.5 6.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h1.5" stroke="currentColor" stroke-width="1.5" /></svg>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none"><path d="M6.5 9.5v7H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h2.5Zm0 0 2.7-5.1a1.5 1.5 0 0 1 2.7.7V8h3.3a1.8 1.8 0 0 1 1.7 2.2l-1.1 4.6a2 2 0 0 1-1.9 1.5H6.5" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none"><path d="M13.5 10.5v-7H16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2.5Zm0 0-2.7 5.1a1.5 1.5 0 0 1-2.7-.7V12H4.8a1.8 1.8 0 0 1-1.7-2.2l1.1-4.6a2 2 0 0 1 1.9-1.5h7.4" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
+                  </div>
                 </div>
+              </div>
+
+              <!-- Native ChatGPT Bottom Composer -->
+              <div class="cg-composer" aria-hidden="true">
+                <span class="cg-plus">+</span>
+                <span class="cg-placeholder">询问任何问题…</span>
+                <span class="cg-send">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none"><path d="M8 12.5v-9m0 0L4.5 7M8 3.5 11.5 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </span>
               </div>
             </div>
           </div>
@@ -332,109 +368,93 @@
         <div class="scenario-block scenario-split scenario-reverse">
           <div class="scenario-copy">
             <span class="scenario-kicker">场景二 · 结合知识树拦截过度需求，补齐「验收者」认知</span>
-            <h3>不只盲目照办，更在你踩坑前拦下你</h3>
-            <p>当你提出一个「听起来很稳妥、实则暗藏高额开销」的需求时，普通 AI 只会顺着你的话硬着头皮写下去。OneTree 会先读取你的知识树，识别你在该领域的认知盲区——主动暂停高成本的错误方向，先向你讲清关键工程权衡，再把你作为「验收者」必须掌握的核心知识精准补齐，让你真正看懂方案、把控质量。</p>
+            <h3>不盲目照办，在你踩坑前拦下你</h3>
+            <p>依然在你熟悉的原生对话窗口里。当你提出一个「听起来很稳妥、实则暗藏高额开销」的需求时，AI 会先调用 OneTree 读取你的知识树——识别出你在该领域的认知盲区后，在对话中主动暂停改动，讲清利弊、给出更稳妥的替代方案，并顺手把你作为「验收者」该懂的知识一次讲透。</p>
             <div class="interactive-cue">
               <span class="cue-dot"></span>
-              <span>点击卡片切换「优化建议 / 验收者必懂知识」，或点击确认采纳方案</span>
+              <span>点击「已思考 · 调用 OneTree」查看拦截推理，或点底部快捷回复继续对话</span>
             </div>
           </div>
 
-          <div class="showcase-stage">
-            <div class="guardrail-card" data-guardrail-card>
-              <!-- User Prompt -->
-              <div class="gr-user-bubble">
-                <div class="gr-role">你 · 下达工程需求</div>
-                <p>帮我<mark class="gr-flag">尽量详细</mark>记录好 Agent 每一步的运行轨迹，方便复现以及进行针对性的优化。</p>
-              </div>
-
-              <!-- OneTree Cognitive Probe -->
-              <div class="gr-probe">
-                <div class="gr-probe-top">
-                  <span class="gr-probe-badge">
-                    <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
-                      <path d="M9 2.2 15 4.8v4.1c0 3.5-2.5 6.2-6 7.1-3.5-.9-6-3.6-6-7.1V4.8L9 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-                      <path d="M9 6.2v3.3M9 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-                    </svg>
-                    <span>已读取知识树 · 识别认知盲区并暂停执行</span>
+          <div class="showcase-stage showcase-chat">
+            <div class="cg-window" data-cg-guardrail aria-label="原生对话界面示例：需求拦截与验收者补课">
+              <!-- Native ChatGPT Top Bar -->
+              <div class="cg-topbar">
+                <div class="cg-model-pill">
+                  <span>ChatGPT</span>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </div>
+                <div class="cg-topbar-right">
+                  <button type="button" class="cg-reset-btn" data-cg-reset hidden>↺ 重置对话</button>
+                  <span class="cg-skill-status">
+                    <i class="cg-status-dot" aria-hidden="true"></i>
+                    <span>OneTree Skill</span>
                   </span>
-                  <span class="gr-node-tag">Agent 轨迹与优化 <strong class="mono">0</strong></span>
                 </div>
-                <p class="gr-probe-reason">按字面「尽量详细」需为每个 Step 打全量快照，将引入极高存储与延迟开销；若核心目标是性能优化，并不需要逐帧复现每一步。</p>
               </div>
 
-              <!-- AI Intercept Panel -->
-              <div class="gr-panel">
-                <div class="gr-panel-head">
-                  <span class="gr-ai-title">AI 助手 · 拦截建议与验收对齐</span>
-                  <div class="gr-tabs" role="tablist" aria-label="拦截建议与验收知识切换">
-                    <button type="button" class="gr-tab is-active" data-gr-tab="advice" role="tab" aria-selected="true">优化建议</button>
-                    <button type="button" class="gr-tab" data-gr-tab="briefing" role="tab" aria-selected="false">验收者必懂知识</button>
-                  </div>
+              <!-- Message Thread -->
+              <div class="cg-thread" data-cg-thread>
+                <div class="cg-turn-user">
+                  <div class="cg-user-pill">帮我尽量详细记录好 Agent 每一步的运行轨迹，方便复现以及进行针对性的优化。</div>
                 </div>
 
-                <!-- Tab 1: Advice -->
-                <div class="gr-pane is-active" data-gr-pane="advice" role="tabpanel">
-                  <div class="gr-compare">
-                    <div class="gr-option gr-option-warn">
-                      <div class="gr-option-head">
-                        <strong>原需求 · 逐 Step 全量快照</strong>
-                        <span class="gr-pill-warn">开销过高 · 已拦截</span>
+                <div class="cg-turn-ai">
+                  <!-- Native Thinking + Skill Call Trace -->
+                  <div class="cg-thought is-open" data-cg-thought>
+                    <button type="button" class="cg-thought-trigger" data-cg-thought-toggle aria-expanded="true">
+                      <span>已思考 5 秒 · 调用 OneTree</span>
+                      <svg class="cg-chevron" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    </button>
+                    <div class="cg-thought-body">
+                      <div class="cg-step">
+                        <span class="cg-tool-chip">OneTree · 读取知识树</span>
+                        <p>检索「Agent 轨迹记录与性能优化」→ 当前掌握度 <span class="mono">0</span>（未接触）。</p>
                       </div>
-                      <p>每步序列化完整上下文与环境状态，显著拖慢 Agent 主链路、磁盘暴涨，却对定位性能瓶颈帮助有限。</p>
-                    </div>
-
-                    <div class="gr-option gr-option-rec">
-                      <div class="gr-option-head">
-                        <strong>建议改为 · 轻量 Trace + 异常按需快照</strong>
-                        <span class="gr-pill-rec">低开销 · 直击优化</span>
+                      <div class="cg-step">
+                        <span class="cg-think-label">思考</span>
+                        <p>字面执行「尽量详细」需要给每个 Step 打全量快照，存储与延迟开销极大；用户尚未了解全量复现与性能优化的取舍，若目标只是优化性能，无需逐 Step 复现。先拦截任务，给出轻量化建议并补充验收必备知识。</p>
                       </div>
-                      <p>主链路仅记录每步耗时、Token 与工具摘要（Span），仅在失败或超长耗时分支触发快照，兼顾性能定位与问题排查。</p>
                     </div>
                   </div>
 
-                  <div class="gr-actions">
-                    <button type="button" class="gr-btn-secondary" data-gr-goto="briefing">先看验收者必懂知识 →</button>
-                    <button type="button" class="gr-btn-primary" data-gr-accept aria-pressed="false">采纳建议并执行</button>
+                  <!-- Native Markdown Response -->
+                  <div class="cg-prose">
+                    <p>我先暂停直接改动——按字面「尽量详细」给每个 Step 打全量快照，会引入非常高的存储与延迟开销。如果这次的核心目标是<strong>性能优化</strong>，其实没必要逐 Step 完整复现。</p>
+                    <p><strong>建议方案：</strong>主链路只做<strong>轻量级 Trace</strong>（记录每步耗时、Token 与工具调用摘要），仅在异常或超长耗时分支按需保留快照。</p>
+                    <p><strong>作为本次任务的验收者，动手前建议先对齐 3 个关键认知：</strong></p>
+                    <ol class="cg-list">
+                      <li><strong>复现 ≠ 优化</strong>：逐 Step 全量快照服务于确定性回放；性能调优只需看清时间与 Token 消耗在哪一步。</li>
+                      <li><strong>观测本身也有开销</strong>：每步同步落盘大体积上下文会拉高主链路延迟，反而掩盖真实瓶颈。</li>
+                      <li><strong>验收盯三件事</strong>：附加耗时足够低、能按 Step 排序定位最慢环节、失败时留有最小复现现场。</li>
+                    </ol>
                   </div>
 
-                  <div class="gr-confirm-banner" data-gr-confirm hidden>
-                    <span class="gr-confirm-dot" aria-hidden="true"></span>
-                    <span>已切换为「轻量 Trace + 异常按需快照」方案，并将「观测开销权衡」同步写入你的知识树（0 → 10）。</span>
+                  <!-- Native ChatGPT Message Action Row -->
+                  <div class="cg-msg-actions" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none"><rect x="6.5" y="6.5" width="9" height="9" rx="2" stroke="currentColor" stroke-width="1.5" /><path d="M13.5 6.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h1.5" stroke="currentColor" stroke-width="1.5" /></svg>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none"><path d="M6.5 9.5v7H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h2.5Zm0 0 2.7-5.1a1.5 1.5 0 0 1 2.7.7V8h3.3a1.8 1.8 0 0 1 1.7 2.2l-1.1 4.6a2 2 0 0 1-1.9 1.5H6.5" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none"><path d="M13.5 10.5v-7H16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2.5Zm0 0-2.7 5.1a1.5 1.5 0 0 1-2.7-.7V12H4.8a1.8 1.8 0 0 1-1.7-2.2l1.1-4.6a2 2 0 0 1 1.9-1.5h7.4" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
                   </div>
                 </div>
 
-                <!-- Tab 2: Verifier Briefing -->
-                <div class="gr-pane" data-gr-pane="briefing" role="tabpanel" hidden>
-                  <p class="gr-brief-intro">作为本次任务的<strong>验收者</strong>，在批准落地方案前先掌握这 3 个核心判断边界：</p>
-                  <ul class="gr-brief-list">
-                    <li>
-                      <span class="gr-brief-num mono">01</span>
-                      <div>
-                        <strong>复现诉求 ≠ 性能优化</strong>
-                        <p>逐 Step 全量快照服务于确定性回放；性能优化只需看清时间与 Token 消耗分布，轻量 Span 计时即可覆盖。</p>
-                      </div>
-                    </li>
-                    <li>
-                      <span class="gr-brief-num mono">02</span>
-                      <div>
-                        <strong>警惕观测自身的「额外开销」</strong>
-                        <p>同步落盘大体积上下文会直接拉高步间延迟，甚至掩盖你原本想排查的真实瓶颈。</p>
-                      </div>
-                    </li>
-                    <li>
-                      <span class="gr-brief-num mono">03</span>
-                      <div>
-                        <strong>验收重点盯住三件事</strong>
-                        <p>主链路附加耗时可控、能按 Step 排序定位最慢工具/模型调用、异常时保留最小复现现场。</p>
-                      </div>
-                    </li>
-                  </ul>
-                  <div class="gr-brief-foot">
-                    <button type="button" class="gr-btn-link" data-gr-goto="advice">← 返回查看方案对比</button>
-                    <span class="gr-brief-sync">阅读后可自动沉淀至知识树</span>
-                  </div>
-                </div>
+                <!-- Dynamic Follow-up Turn Slot -->
+                <div class="cg-followup" data-cg-followup hidden></div>
+              </div>
+
+              <!-- Quick Reply Suggestions -->
+              <div class="cg-suggestions" data-cg-suggestions>
+                <button type="button" class="cg-suggest-pill" data-cg-reply="adopt">采纳轻量 Trace 方案，开始实施</button>
+                <button type="button" class="cg-suggest-pill" data-cg-reply="explain">先展开讲讲这 3 条验收知识</button>
+              </div>
+
+              <!-- Native ChatGPT Bottom Composer -->
+              <div class="cg-composer" aria-hidden="true">
+                <span class="cg-plus">+</span>
+                <span class="cg-placeholder">回复或继续追问…</span>
+                <span class="cg-send">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none"><path d="M8 12.5v-9m0 0L4.5 7M8 3.5 11.5 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </span>
               </div>
             </div>
           </div>
