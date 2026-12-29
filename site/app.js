@@ -1917,12 +1917,12 @@
       }
 
       copyBtn.classList.add('is-copied');
-      copyTextEl.textContent = '已复制，去发给 AI 助手吧';
+      copyTextEl.textContent = '已复制';
       clearTimeout(resetTimer);
       resetTimer = setTimeout(() => {
         copyBtn.classList.remove('is-copied');
         copyTextEl.textContent = '复制口令';
-      }, 2600);
+      }, 2200);
     });
   }
 })();
