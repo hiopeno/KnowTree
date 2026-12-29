@@ -144,9 +144,9 @@
   --deck-shadow-front: 0 24px 54px rgba(22, 33, 26, 0.1), 0 4px 12px rgba(22, 33, 26, 0.05);
   --deck-shadow-back: 0 10px 24px rgba(22, 33, 26, 0.06);
 
-  --font-serif: "Instrument Serif", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
-  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: "Instrument Serif", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", "Consolas", Menlo, monospace;
 }
 
 :root[data-theme="dark"] {
