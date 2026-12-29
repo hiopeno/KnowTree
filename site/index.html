@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OneTree — 种一棵树，最好的时间是四年前，其次是现在。</title>
+  <meta name="description" content="AI 时代的个人动态知识树。静默伴随你与 AI 的每一次对话、阅读与追问，把转瞬即逝的启发种成只属于你的长期认知资产。" />
+  <meta property="og:title" content="OneTree — AI 时代的个人动态知识树" />
+  <meta property="og:description" content="种一棵树，最好的时间是四年前，其次是现在。静默伴随你与 AI 的每一次对话、阅读与追问。" />
+  <meta property="og:url" content="https://onetree.today" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('onetree-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-backdrop paper-grain" aria-hidden="true"></div>
+  <div class="ambient-backdrop canopy-glow" aria-hidden="true"></div>
+
+  <!-- Header -->
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="OneTree 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="14" cy="14" r="13" stroke="currentColor" stroke-opacity="0.2" />
+            <path d="M14 21.5V12.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+            <path d="M14 14.5C14 10.6 16.8 8 20.4 7.8C20.2 11.4 17.6 14.3 14 14.5Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M14 16.4C14 13.2 11.6 11 8.4 10.9C8.6 14 10.9 16.2 14 16.4Z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="14" cy="9.2" r="1.4" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="brand-name">OneTree</span>
+      </a>
+
+      <nav class="main-nav" aria-label="主导航">
+        <a href="#why">为什么需要</a>
+        <a href="#scenarios">使用场景</a>
+        <a href="#start">开始种树</a>
+      </nav>
+
+      <div class="header-tools">
+        <div class="theme-switch" role="group" aria-label="切换明暗主题">
+          <button type="button" class="theme-btn is-active" data-set-theme="light" aria-pressed="true" title="暖纸森系（浅色）">
+            <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="3.4" stroke="currentColor" stroke-width="1.5" />
+              <path d="M9 2.2v1.6M9 14.2v1.6M2.2 9h1.6M14.2 9h1.6M4.2 4.2l1.1 1.1M12.7 12.7l1.1 1.1M13.8 4.2l-1.1 1.1M5.3 12.7l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+            <span>暖纸</span>
+          </button>
+          <button type="button" class="theme-btn" data-set-theme="dark" aria-pressed="false" title="深夜书房（深色）">
+            <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
+              <path d="M14.8 10.8A5.8 5.8 0 0 1 7.2 3.2a5.8 5.8 0 1 0 7.6 7.6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            </svg>
+            <span>深夜</span>
+          </button>
+        </div>
+
+        <a class="header-action" href="https://github.com/hiopeno/KnowTree" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Section 1: Hero -->
+    <section class="hero">
+      <div class="hero-rings" aria-hidden="true">
+        <svg viewBox="0 0 960 620" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="480" cy="310" r="170" stroke="var(--ring-primary)" stroke-dasharray="3 6" />
+          <circle cx="480" cy="310" r="265" stroke="var(--ring-secondary)" />
+          <circle cx="480" cy="310" r="365" stroke="var(--ring-accent)" />
+          <circle cx="480" cy="310" r="465" stroke="var(--ring-outer)" />
+          <path d="M480 540 C480 430 480 350 480 230" stroke="var(--ring-branch)" stroke-width="1.2" />
+          <path d="M480 390 C445 352 402 332 340 318" stroke="var(--ring-branch)" stroke-width="1" />
+          <path d="M480 345 C520 312 565 292 630 278" stroke="var(--ring-branch)" stroke-width="1" />
+          <path d="M480 285 C450 256 418 242 375 232" stroke="var(--ring-branch)" stroke-width="1" />
+        </svg>
+      </div>
+
+      <div class="container hero-inner">
+        <div class="eyebrow-pill">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>AI 时代的个人动态知识树</span>
+        </div>
+
+        <h1 class="hero-title">
+          <span class="hero-line">种<span class="hl-green">一棵树</span>，</span>
+          <span class="hero-line">最好的时间是<span class="hl-gold">四年前</span>，</span>
+          <span class="hero-line">其次是<span class="hl-green">现在</span>。</span>
+        </h1>
+
+        <div class="deck-showcase" data-deck>
+          <div class="deck-stack" data-deck-stack>
+            <article class="deck-card deck-fog pos-front" data-deck-card="0" tabindex="0">
+              <div class="deck-card-top">
+                <span class="deck-act-pill">
+                  <span class="mono">01</span>
+                  <span>大眩晕时代</span>
+                </span>
+                <span class="deck-step-hint mono">1 / 3 · 点击翻至下一幕 →</span>
+              </div>
+              <p class="deck-body">AI的迅猛发展让人每天都在「眩晕瘫坐」。很多人开始抱怨自己生在了一个知识和技术大幅贬值的时代——永远追不上AI，仿佛刚学懂的东西，转眼就会被淘汰。</p>
+            </article>
+
+            <article class="deck-card deck-gold pos-mid" data-deck-card="1" tabindex="0">
+              <div class="deck-card-top">
+                <span class="deck-act-pill">
+                  <span class="mono">02</span>
+                  <span>破局的转折</span>
+                </span>
+                <span class="deck-step-hint mono">2 / 3 · 点击翻至下一幕 →</span>
+              </div>
+              <p class="deck-body">但实际上，<strong>贬值的从来不是学习本身，AI 时代依然存在真正有价值的新知识。</strong>在惊叹AI大人的超能力之余，我们也应该与时俱进地更新学习方式——全面拥抱AI。</p>
+            </article>
+
+            <article class="deck-card deck-green pos-back" data-deck-card="2" tabindex="0">
+              <div class="deck-card-top">
+                <span class="deck-act-pill">
+                  <span class="mono">03</span>
+                  <span>种下 OneTree</span>
+                </span>
+                <span class="deck-step-hint mono">3 / 3 · 点击回到第 1 幕 ↺</span>
+              </div>
+              <p class="deck-body"><strong>OneTree</strong> 静默伴随你与 AI 的每一次对话、阅读与追问，不打断你的思考心流，把转瞬即逝的启发种成只属于你的长期认知资产——也让 AI 越来越懂你。</p>
+            </article>
+          </div>
+
+          <div class="deck-controls">
+            <div class="deck-tabs" role="tablist" aria-label="切换宣言章节">
+              <button type="button" class="deck-tab is-active" data-deck-go="0" role="tab" aria-selected="true"><span class="mono">01</span> 眩晕</button>
+              <button type="button" class="deck-tab" data-deck-go="1" role="tab" aria-selected="false"><span class="mono">02</span> 转折</button>
+              <button type="button" class="deck-tab" data-deck-go="2" role="tab" aria-selected="false"><span class="mono">03</span> 生芽</button>
+            </div>
+            <button type="button" class="deck-expand-btn" data-deck-expand aria-expanded="false">展开三幕全文</button>
+          </div>
+        </div>
+
+        <div class="hero-actions">
+          <a href="#start" class="btn btn-primary">
+            <span>免费开始种树</span>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+              <path d="M4.5 10h11m0 0-4.2-4.2M15.5 10l-4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+          <a href="https://github.com/hiopeno/KnowTree" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+            <span>查看 GitHub</span>
+          </a>
+        </div>
+
+        <div class="hero-footnote" aria-hidden="true">
+          <span class="rule-line"></span>
+          <span class="serif-note">Plant knowledge that compounds.</span>
+          <span class="rule-line"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Why OneTree -->
+    <section class="section section-why" id="why">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-index">01 · WHY ONETREE</span>
+          <h2 class="section-title">问了那么多，为什么还是像原地踏步？</h2>
+          <p class="section-subtitle">在 AI 时代，真正让你变强的不是「聊过多少轮」，而是「留下了多少棵树」。</p>
+        </div>
+
+        <div class="contrast-grid">
+          <article class="contrast-row">
+            <div class="contrast-before">
+              <span class="contrast-tag tag-before">现在的困扰</span>
+              <h3>聊完即忘</h3>
+              <p>每天和 AI 聊几十个问题、划词查一堆概念，关掉窗口却散落一地。</p>
+            </div>
+            <div class="contrast-arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </div>
+            <div class="contrast-after">
+              <span class="contrast-tag tag-after">有了 OneTree 之后</span>
+              <h3>边聊边沉淀</h3>
+              <p>在后台静默收拢核心要点、曾踩过的误区、独到感悟与原文出处，每一次对话都算数。</p>
+            </div>
+          </article>
+
+          <article class="contrast-row">
+            <div class="contrast-before">
+              <span class="contrast-tag tag-before">现在的困扰</span>
+              <h3>AI 永远从零讲起</h3>
+              <p>不管你多熟悉，每次开启新对话都要重听一遍冗长的入门科普。</p>
+            </div>
+            <div class="contrast-arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </div>
+            <div class="contrast-after">
+              <span class="contrast-tag tag-after">有了 OneTree 之后</span>
+              <h3>越聊越懂你的深浅</h3>
+              <p>熟悉的地方直奔结论与权衡，陌生的地方保留专业术语并讲透，对话效率倍增。</p>
+            </div>
+          </article>
+
+          <article class="contrast-row">
+            <div class="contrast-before">
+              <span class="contrast-tag tag-before">现在的困扰</span>
+              <h3>学完不复习，隔周就归零</h3>
+              <p>当时觉得听懂了，真要用到、写论文或面试时却一片空白。</p>
+            </div>
+            <div class="contrast-arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </div>
+            <div class="contrast-after">
+              <span class="contrast-tag tag-after">有了 OneTree 之后</span>
+              <h3>按你的知识树精准出题巩固</h3>
+              <p>AI 依据你的真实掌握度与记忆曲线主动出题，一题一问，把碎片理解沉淀为长期记忆。</p>
+            </div>
+          </article>
+
+          <article class="contrast-row">
+            <div class="contrast-before">
+              <span class="contrast-tag tag-before">现在的困扰</span>
+              <h3>只剩焦虑，感觉自己毫无长进</h3>
+              <p>信息流让人眩晕瘫坐，很难说清自己这周、这月、今年究竟收获了什么。</p>
+            </div>
+            <div class="contrast-arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </div>
+            <div class="contrast-after">
+              <span class="contrast-tag tag-after">有了 OneTree 之后</span>
+              <h3>亲眼看见自己每天的进步</h3>
+              <p>以时间轴回顾近一周、一月乃至一年读过的网页、博客、书籍与论文，搭配每日热力图，看见整棵树一点点长高。</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Four Interactive Scenarios -->
+    <section class="section section-scenarios" id="scenarios">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-index">02 · DAILY FLOW</span>
+          <h2 class="section-title">不用改变习惯，知识会自己长出来</h2>
+          <p class="section-subtitle">没有繁琐的笔记语法，也不用手动归档分类——你只管像平时一样学习。</p>
+        </div>
+
+        <!-- Scenario 1 -->
+        <div class="scenario-block scenario-split">
+          <div class="scenario-copy">
+            <span class="scenario-kicker">场景一 · 日常问答与读论文，无感长树</span>
+            <h3>你只负责好奇和追问，沉淀交给 OneTree</h3>
+            <p>读论文、学课程或做项目时遇到卡壳的概念，像平时一样直接向 AI 提问。OneTree 读懂你当前的掌握深浅，跳过你早已熟悉的基础铺垫，并在回答下方以一张极轻盈的「静默沉淀微卡片」记录新收获——既保留完整溯源，又绝不打断你的心流。</p>
+            <div class="interactive-cue">
+              <span class="cue-dot"></span>
+              <span>点击右侧「静默沉淀微卡片」可展开 / 收起详情</span>
+            </div>
+          </div>
+
+          <div class="showcase-stage">
+            <div class="chat-canvas">
+              <div class="chat-bubble chat-user">
+                <div class="chat-role">你 · 论文精读追问</div>
+                <p>读 FlashAttention 论文时有个地方一直没转过弯：分块计算注意力时还不知道整行的最大值和分母，在线 Softmax（Online Softmax）怎么做到结果和全局 Softmax 完全等价？</p>
+              </div>
+
+              <div class="chat-bubble chat-ai">
+                <div class="chat-role">
+                  <span>AI 助手</span>
+                  <span class="adaptive-pill">已感知掌握度 · 跳过基础定义</span>
+                </div>
+                <p>你对标准 Softmax 和分块矩阵乘已经很熟，这里直接看核心技巧：<strong>在线 Softmax 在遍历分块时，只流式维护「当前已见最大分数」与「对应归一化分母」两个标量状态；每读入新分块，就用新旧最大值的指数差，对之前累积的分子输出和分母做一次统一重标定。</strong></p>
+                <p>因此无需先把完整注意力矩阵写回高带宽显存（HBM），遍历完所有分块后的输出在数学上与全局 Softmax 严格等价。</p>
+
+                <!-- Ambient Sync Card -->
+                <div class="sync-card is-open" data-sync-card>
+                  <button type="button" class="sync-card-head" data-sync-toggle aria-expanded="true">
+                    <div class="sync-left">
+                      <span class="sync-sprout" aria-hidden="true">
+                        <svg viewBox="0 0 20 20" width="16" height="16" fill="none">
+                          <path d="M10 16.5V9.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                          <path d="M10 10.6C10 7.7 12.1 5.6 15 5.4C14.8 8.3 12.8 10.4 10 10.6Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                          <path d="M10 12.2C10 9.8 8.2 8.1 5.8 8C5.9 10.4 7.7 12 10 12.2Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                        </svg>
+                      </span>
+                      <span class="sync-breadcrumb">大模型系统 <em>›</em> 注意力与算子优化 <em>›</em> <strong>FlashAttention · 在线 Softmax</strong></span>
+                    </div>
+                    <div class="sync-right">
+                      <span class="sync-level">略有印象 <span class="mono">10 → 20</span></span>
+                      <span class="sync-delta mono">+10</span>
+                      <span class="sync-chevron" aria-hidden="true">
+                        <svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      </span>
+                    </div>
+                  </button>
+
+                  <div class="sync-card-body" data-sync-body>
+                    <div class="sync-columns">
+                      <div class="sync-col">
+                        <span class="sync-label">已沉淀要点</span>
+                        <p>分块遍历时流式维护最大值与归一化分母，读入新块时按指数差统一重标定，无需物化完整注意力矩阵即可与全局 Softmax 等价。</p>
+                      </div>
+                      <div class="sync-col">
+                        <span class="sync-label">关联文献</span>
+                        <div class="source-pill">
+                          <span class="source-kind">论文</span>
+                          <span>FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scenario 2 -->
+        <div class="scenario-block scenario-split scenario-reverse">
+          <div class="scenario-copy">
+            <span class="scenario-kicker">场景二 · 一句「帮我巩固知识」，一题一问把碎片变长期记忆</span>
+            <h3>不考泛泛八股，只考你真正学过、也最容易忘的那一点</h3>
+            <p>想复习时，只需对 AI 说一句「帮我巩固知识」。OneTree 会依据记忆曲线挑出你最近学过且今天最值得巩固的知识点，每次只出一道题，并附上一枚不剧透的回忆锚点，帮你想起当时在什么场景下学过它。答对自然涨分，答错温柔记入误区；随时说「再来五道题」就能继续加练。</p>
+            <div class="interactive-cue">
+              <span class="cue-dot"></span>
+              <span>切换「理解准确态 / 发现偏差态」或点「下一题 →」实时体验</span>
+            </div>
+          </div>
+
+          <div class="showcase-stage">
+            <div class="recall-card" data-recall-card>
+              <div class="recall-topbar">
+                <div class="recall-progress-wrap">
+                  <span class="recall-progress-text" data-recall-counter>今日巩固 · 第 10 / 10 题</span>
+                  <div class="recall-bar"><span class="recall-bar-fill" data-recall-bar style="width: 100%"></span></div>
+                </div>
+                <span class="recall-remaining">今日待巩固 <strong class="mono">18</strong> 项</span>
+              </div>
+
+              <div class="recall-question">
+                <h4 class="recall-q-title" data-recall-title>CED 架构的 Prefill 阶段</h4>
+                <p class="recall-q-body" data-recall-body>Prefill 时，底部编码器层、上半部全局 KV 与上半部滑动窗口注意力（SWA）分别怎样协作？</p>
+                <div class="recall-anchor" data-recall-anchor>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" /><path d="M8 4.8V8l2.2 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+                  <span data-recall-anchor-text>回忆 · 12 月 25 日 · DeepSeek-V4.1-Flash 第 2.2 节</span>
+                </div>
+              </div>
+
+              <div class="recall-actions-row">
+                <div class="recall-mode-switch" role="tablist" aria-label="作答反馈状态演示">
+                  <button type="button" class="mode-btn is-active" data-recall-mode="correct" role="tab" aria-selected="true">理解准确态</button>
+                  <button type="button" class="mode-btn" data-recall-mode="misconception" role="tab" aria-selected="false">发现偏差态</button>
+                </div>
+                <button type="button" class="next-q-btn" data-recall-next>下一题 →</button>
+              </div>
+
+              <div class="recall-feedback is-correct" data-recall-feedback>
+                <span class="feedback-badge" data-feedback-badge>理解准确 · 掌握度 10 → 20</span>
+                <p class="feedback-note" data-feedback-note>准确抓住了职责分工：底部编码器一次产出共享表示，上半部由全局 KV 锚定远距依赖、SWA 高效处理局部上下文，避免重复投影。</p>
+              </div>
+
+              <div class="recall-foot">支持随时调整题量，例如「再来五道题」</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scenario 3 -->
+        <div class="scenario-block scenario-wide">
+          <div class="scenario-head-inline">
+            <div>
+              <span class="scenario-kicker">场景三 · 一张看得见的个人知识版图</span>
+              <h3>你到底会什么、薄弱在哪里，第一次有了清晰的地图</h3>
+            </div>
+            <p>打开 OneTree 的可视化知识版图，你涉猎过的所有学科、课程与细粒度概念会像森林一样按层级舒展。每一片叶子的色阶都忠实映照你当前的掌握程度；点开任意节点，就能看到它的完整认知档案——知识要点、个人感悟、曾跨过的误区与原始出处，让零散的灵感真正成体系。</p>
+          </div>
+
+          <div class="forest-studio" data-forest-studio>
+            <aside class="forest-tree-pane" aria-label="知识森林层级列表">
+              <div class="pane-head">
+                <span class="pane-title">个人知识森林</span>
+                <span class="pane-hint">点击左侧节点切换认知档案</span>
+              </div>
+              <div class="forest-groups" data-forest-list></div>
+            </aside>
+
+            <div class="dossier-pane" data-dossier-pane>
+              <div class="dossier-header">
+                <div>
+                  <span class="dossier-domain" data-dossier-domain>大模型与系统前沿</span>
+                  <h4 class="dossier-title" data-dossier-title>FlashAttention · 在线 Softmax</h4>
+                </div>
+                <div class="dossier-score-box">
+                  <span class="dossier-badge" data-dossier-badge>掌握 · 80</span>
+                  <div class="dossier-spark-wrap">
+                    <svg class="dossier-spark" viewBox="0 0 116 32" fill="none" data-dossier-spark aria-hidden="true"></svg>
+                    <span class="dossier-trail mono" data-dossier-trail>10 → 30 → 60 → 80</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dossier-section">
+                <span class="dossier-label">核心要点</span>
+                <ol class="dossier-points" data-dossier-points></ol>
+              </div>
+
+              <div class="dossier-section">
+                <span class="dossier-label">个人感悟</span>
+                <blockquote class="dossier-insight" data-dossier-insight></blockquote>
+              </div>
+
+              <div class="dossier-section">
+                <div class="dossier-label-row">
+                  <span class="dossier-label">曾跨过的误区</span>
+                  <span class="resolved-pill">已修正</span>
+                </div>
+                <p class="dossier-misconception" data-dossier-misconception></p>
+              </div>
+
+              <div class="dossier-footer">
+                <span class="dossier-label">知识溯源</span>
+                <div class="dossier-sources" data-dossier-sources></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scenario 4 -->
+        <div class="scenario-block scenario-wide">
+          <div class="scenario-head-inline">
+            <div>
+              <span class="scenario-kicker">场景四 · 时间轴与每日增长热力图，回头看见自己走过的路</span>
+              <h3>缓解 AI 时代焦虑最好的解药，是亲眼看见自己走过的路</h3>
+            </div>
+            <p>切换 <strong>「近一周 / 近一月 / 近一年」</strong> 时间轴，从容回顾每一阶段你问过 AI 哪些<strong>网页、博客、书籍与论文</strong>、又从中真正学会了哪些知识点，同时看见整棵知识树的持续拔节。配合一整年的<strong>每日知识增长热力图</strong>，把看不见的思考变成每天点亮的一格绿意。</p>
+          </div>
+
+          <div class="growth-studio" data-growth-studio>
+            <div class="growth-top">
+              <p class="growth-quote">「你以为自己只是在焦虑地刷信息，回头看，这一年你已经亲手种出了一片森林。」</p>
+              <div class="range-tabs" role="tablist" aria-label="回顾时间范围">
+                <button type="button" class="range-btn" data-range="week" role="tab" aria-selected="false">近一周</button>
+                <button type="button" class="range-btn" data-range="month" role="tab" aria-selected="false">近一月</button>
+                <button type="button" class="range-btn is-active" data-range="year" role="tab" aria-selected="true">近一年</button>
+              </div>
+            </div>
+
+            <div class="growth-kpis">
+              <div class="kpi-card">
+                <span class="kpi-num mono" data-kpi-nodes>312</span>
+                <span class="kpi-label">个新芽知识点</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-num mono" data-kpi-reviews>486</span>
+                <span class="kpi-label">次巩固提分</span>
+              </div>
+              <div class="kpi-card kpi-card-wide">
+                <div class="kpi-main-line">
+                  <span class="kpi-num mono" data-kpi-sources>255</span>
+                  <span class="kpi-label">份沉淀来源</span>
+                </div>
+                <span class="kpi-breakdown" data-kpi-breakdown>42 篇论文 · 68 篇博客 · 15 本书籍 · 130 个网页</span>
+              </div>
+            </div>
+
+            <div class="heatmap-panel">
+              <div class="heatmap-head">
+                <div class="heatmap-title-wrap">
+                  <span class="heatmap-title">每日知识增长热力图</span>
+                  <span class="heatmap-sub">悬停或点击任意一格查看当日成长记录</span>
+                </div>
+                <div class="heatmap-meta">
+                  <span class="streak-badge">连续成长 <strong class="mono">21</strong> 天</span>
+                  <div class="heatmap-legend" aria-label="增长强度图例">
+                    <span>少</span>
+                    <i class="lv-0"></i><i class="lv-1"></i><i class="lv-2"></i><i class="lv-3"></i><i class="lv-4"></i>
+                    <span>多</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="heatmap-scroll">
+                <div class="heatmap-grid" data-heatmap-grid role="grid" aria-label="全年 365 天知识增长热力图"></div>
+              </div>
+
+              <div class="heatmap-inspector" data-heatmap-inspector>
+                <span class="inspector-date mono" data-inspect-date>12 月 25 日</span>
+                <span class="inspector-sep">·</span>
+                <span class="inspector-detail" data-inspect-detail>新增 3 个知识点 · 巩固提分 4 次 · 来自《DeepSeek-V4.1-Flash 技术报告》</span>
+              </div>
+            </div>
+
+            <div class="timeline-panel">
+              <div class="timeline-head">
+                <span class="timeline-title">知识溯源时间轴</span>
+                <div class="source-filters" data-source-filters>
+                  <button type="button" class="filter-chip is-active" data-filter="all">全部</button>
+                  <button type="button" class="filter-chip" data-filter="论文">论文</button>
+                  <button type="button" class="filter-chip" data-filter="博客">博客</button>
+                  <button type="button" class="filter-chip" data-filter="书籍">书籍</button>
+                  <button type="button" class="filter-chip" data-filter="网页">网页</button>
+                </div>
+              </div>
+              <div class="timeline-list" data-timeline-list></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Audience Slogans -->
+    <section class="section section-audience" id="audience">
+      <div class="container">
+        <div class="section-head section-head-center">
+          <span class="section-index">03 · FOR EVERY STAGE</span>
+          <h2 class="section-title">致不同阶段的你</h2>
+        </div>
+
+        <div class="poster-grid">
+          <article class="poster-card poster-card-left">
+            <div class="poster-watermark" aria-hidden="true">一树</div>
+            <span class="poster-tag poster-tag-left">致大学生</span>
+            <h3 class="poster-slogan">高中有一数，<br />大学有一树。</h3>
+            <p class="poster-copy">不再靠考前突击和散落各处的截图笔记。把大学里每一门课、每一次向 AI 的提问与跨学科探索，种成真正属于你、毕业后也带得走的知识体系。</p>
+          </article>
+
+          <article class="poster-card poster-card-right">
+            <div class="poster-watermark" aria-hidden="true">学树</div>
+            <span class="poster-tag poster-tag-right">致研究生与科研人</span>
+            <h3 class="poster-slogan">搞学术前，<br />先搞“学树”。</h3>
+            <p class="poster-copy">读过的每一篇论文、追问过的每一个底层机制、实验里踩过的每一次坑，不再沉没在聊天记录里——它们会长成你做研究、写论文、走上答辩台时最扎实的认知护城河。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Start in One Minute -->
+    <section class="section section-start" id="start">
+      <div class="container start-container">
+        <div class="section-head section-head-center">
+          <span class="section-index">04 · GET STARTED</span>
+          <h2 class="section-title">现在，种下你的第一棵树</h2>
+          <p class="section-subtitle">不需要懂编程，也不需要自己敲任何命令——把一句话交给你的 AI 助手即可。</p>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-card">
+            <span class="step-num mono">01</span>
+            <h3>复制启动口令</h3>
+            <p>打开 Antigravity、Codex 或 Claude Code，把下方口令直接发送给它；</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num mono">02</span>
+            <h3>亲自开启冷启动</h3>
+            <p>AI 会自动完成环境准备与客户端接入，随后引导你亲自填写学习背景、选择课程并完成自评；</p>
+          </li>
+          <li class="step-card">
+            <span class="step-num mono">03</span>
+            <h3>重启客户端，开始种树</h3>
+            <p>重启后像平时一样提问、读论文与复盘，你的 OneTree 就会自然生长。</p>
+          </li>
+        </ol>
+
+        <div class="prompt-card">
+          <div class="prompt-head">
+            <span class="prompt-label">发给你的 AI 助手</span>
+            <button type="button" class="copy-btn" data-copy-prompt>
+              <svg viewBox="0 0 18 18" width="15" height="15" fill="none" aria-hidden="true">
+                <rect x="6" y="6" width="9.5" height="9.5" rx="2" stroke="currentColor" stroke-width="1.5" />
+                <path d="M12 6V4.5A2 2 0 0 0 10 2.5H4.5A2 2 0 0 0 2.5 4.5V10A2 2 0 0 0 4.5 12H6" stroke="currentColor" stroke-width="1.5" />
+              </svg>
+              <span data-copy-text>复制口令</span>
+            </button>
+          </div>
+          <p class="prompt-text" data-prompt-text>请先检查当前本地是否已经 git clone 了 OneTree 仓库（https://github.com/hiopeno/KnowTree）；如果还没有，先帮我克隆到本地并进入仓库目录。然后完整阅读根目录下的 SETUP_FOR_AI.md，按里面的步骤帮我完成环境安装与客户端接入，并引导我进入个人知识树冷启动初始化，由我自己填写个人信息和课程自评。</p>
+        </div>
+
+        <p class="start-footnote">当前本地版支持 <strong>Antigravity / Codex / Claude Code</strong> 免费使用；<strong>云端版</strong>（支持网页版 Gemini / Claude / ChatGPT 零安装直连）即将开放。</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <div class="footer-logo">
+          <strong>OneTree</strong>
+          <span class="mono">onetree.today</span>
+        </div>
+        <p>种一棵树，最好的时间是四年前，其次是现在。</p>
+      </div>
+
+      <div class="footer-col">
+        <h4>项目入口</h4>
+        <ul>
+          <li><a href="https://github.com/hiopeno/KnowTree" target="_blank" rel="noopener noreferrer">GitHub 仓库</a></li>
+          <li><a href="https://github.com/hiopeno/KnowTree/blob/main/SETUP_FOR_AI.md" target="_blank" rel="noopener noreferrer">开发者与 AI 接入指南</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>联系作者</h4>
+        <ul class="contact-list">
+          <li><span>电话</span><a href="tel:18888781024" class="mono">18888781024</a></li>
+          <li><span>邮箱</span><a href="mailto:hiopeno@qq.com" class="mono">hiopeno@qq.com</a></li>
+          <li><span>微信（wxid）</span><span class="mono">hiopeno</span></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
