@@ -3022,7 +3022,33 @@ body {
   .cg-window { min-height: 0; }
 
   .contrast-arrow {
-    padding: 8px 0;
+    position: relative;
+    height: 30px;
+    padding: 0;
+    background: linear-gradient(180deg, var(--contrast-before-bg) 50%, var(--surface) 50%);
+  }
+
+  .contrast-arrow::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .contrast-arrow svg {
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 5px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-sm);
     transform: rotate(90deg);
   }
 
@@ -3034,18 +3060,27 @@ body {
 
 @media (max-width: 600px) {
   .container { width: calc(100% - 30px); }
-  .hero { padding: 56px 0 52px; }
-  .deck-stack { min-height: 252px; padding-right: 16px; }
-  .deck-card { inset: 0 16px 0 0; padding: 20px 22px; }
-  .deck-body { font-size: 0.98rem; }
-  .section { padding: 64px 0; }
+  .hero { padding: 52px 0 48px; }
+  .deck-stack { min-height: 272px; padding-right: 18px; margin-bottom: 28px; }
+  .deck-card { inset: 0 18px 0 0; padding: 20px 20px; }
+  .deck-card.pos-mid { transform: translate3d(10px, 10px, 0) scale(0.97); }
+  .deck-card.pos-back { transform: translate3d(18px, 20px, 0) scale(0.94); }
+  .deck-body { font-size: 0.96rem; line-height: 1.78; }
+  .section { padding: 60px 0; }
+  .section-head { margin-bottom: 34px; }
+  .contrast-before, .contrast-after { padding: 20px 20px; }
   .poster-card { padding: 32px 24px; }
   .prompt-card { padding: 20px 18px 22px; }
   .prompt-text { padding-left: 14px; font-size: 0.9rem; }
-  .cg-thread { padding: 16px 16px 12px; }
+  .cg-thread { padding: 16px 14px 12px; }
   .cg-user-pill { max-width: 94%; }
+  .cg-sync-trigger { flex-wrap: wrap; row-gap: 6px; }
   .cg-sync-row { grid-template-columns: 1fr; gap: 3px; }
   .hub-bar, .hub-inspector { padding: 16px; }
+  .hub-row-desc, .hub-row-foot { padding-left: 0; }
+  .outline-leaf-name { min-width: 0; }
+  .growth-studio { padding: 18px 14px; border-radius: 18px; gap: 18px; }
+  .mastery-panel, .heatmap-panel, .timeline-panel { padding: 16px 14px; }
   .timeline-entry { grid-template-columns: 1fr; gap: 6px; }
   .tl-date-col { text-align: left; padding-top: 0; }
   .tl-rail-col { display: none; }
