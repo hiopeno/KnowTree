@@ -331,48 +331,111 @@
         <!-- Scenario 2 -->
         <div class="scenario-block scenario-split scenario-reverse">
           <div class="scenario-copy">
-            <span class="scenario-kicker">场景二 · 一句「帮我巩固知识」，一题一问把碎片变长期记忆</span>
-            <h3>不考泛泛八股，只考你真正学过、也最容易忘的那一点</h3>
-            <p>想复习时，只需对 AI 说一句「帮我巩固知识」。OneTree 会依据记忆曲线挑出你最近学过且今天最值得巩固的知识点，每次只出一道题，并附上一枚不剧透的回忆锚点，帮你想起当时在什么场景下学过它。答对自然涨分，答错温柔记入误区；随时说「再来五道题」就能继续加练。</p>
+            <span class="scenario-kicker">场景二 · 结合知识树拦截过度需求，补齐「验收者」认知</span>
+            <h3>不只盲目照办，更在你踩坑前拦下你</h3>
+            <p>当你提出一个「听起来很稳妥、实则暗藏高额开销」的需求时，普通 AI 只会顺着你的话硬着头皮写下去。OneTree 会先读取你的知识树，识别你在该领域的认知盲区——主动暂停高成本的错误方向，先向你讲清关键工程权衡，再把你作为「验收者」必须掌握的核心知识精准补齐，让你真正看懂方案、把控质量。</p>
             <div class="interactive-cue">
               <span class="cue-dot"></span>
-              <span>切换「理解准确态 / 发现偏差态」或点「下一题 →」实时体验</span>
+              <span>点击卡片切换「优化建议 / 验收者必懂知识」，或点击确认采纳方案</span>
             </div>
           </div>
 
           <div class="showcase-stage">
-            <div class="recall-card" data-recall-card>
-              <div class="recall-topbar">
-                <div class="recall-progress-wrap">
-                  <span class="recall-progress-text" data-recall-counter>今日巩固 · 第 10 / 10 题</span>
-                  <div class="recall-bar"><span class="recall-bar-fill" data-recall-bar style="width: 100%"></span></div>
+            <div class="guardrail-card" data-guardrail-card>
+              <!-- User Prompt -->
+              <div class="gr-user-bubble">
+                <div class="gr-role">你 · 下达工程需求</div>
+                <p>帮我<mark class="gr-flag">尽量详细</mark>记录好 Agent 每一步的运行轨迹，方便复现以及进行针对性的优化。</p>
+              </div>
+
+              <!-- OneTree Cognitive Probe -->
+              <div class="gr-probe">
+                <div class="gr-probe-top">
+                  <span class="gr-probe-badge">
+                    <svg viewBox="0 0 18 18" width="14" height="14" fill="none" aria-hidden="true">
+                      <path d="M9 2.2 15 4.8v4.1c0 3.5-2.5 6.2-6 7.1-3.5-.9-6-3.6-6-7.1V4.8L9 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                      <path d="M9 6.2v3.3M9 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                    </svg>
+                    <span>已读取知识树 · 识别认知盲区并暂停执行</span>
+                  </span>
+                  <span class="gr-node-tag">Agent 轨迹与优化 <strong class="mono">0</strong></span>
                 </div>
-                <span class="recall-remaining">今日待巩固 <strong class="mono">18</strong> 项</span>
+                <p class="gr-probe-reason">按字面「尽量详细」需为每个 Step 打全量快照，将引入极高存储与延迟开销；若核心目标是性能优化，并不需要逐帧复现每一步。</p>
               </div>
 
-              <div class="recall-question">
-                <h4 class="recall-q-title" data-recall-title>CED 架构的 Prefill 阶段</h4>
-                <p class="recall-q-body" data-recall-body>Prefill 时，底部编码器层、上半部全局 KV 与上半部滑动窗口注意力（SWA）分别怎样协作？</p>
-                <div class="recall-anchor" data-recall-anchor>
-                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" /><path d="M8 4.8V8l2.2 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
-                  <span data-recall-anchor-text>回忆 · 12 月 25 日 · DeepSeek-V4.1-Flash 第 2.2 节</span>
+              <!-- AI Intercept Panel -->
+              <div class="gr-panel">
+                <div class="gr-panel-head">
+                  <span class="gr-ai-title">AI 助手 · 拦截建议与验收对齐</span>
+                  <div class="gr-tabs" role="tablist" aria-label="拦截建议与验收知识切换">
+                    <button type="button" class="gr-tab is-active" data-gr-tab="advice" role="tab" aria-selected="true">优化建议</button>
+                    <button type="button" class="gr-tab" data-gr-tab="briefing" role="tab" aria-selected="false">验收者必懂知识</button>
+                  </div>
+                </div>
+
+                <!-- Tab 1: Advice -->
+                <div class="gr-pane is-active" data-gr-pane="advice" role="tabpanel">
+                  <div class="gr-compare">
+                    <div class="gr-option gr-option-warn">
+                      <div class="gr-option-head">
+                        <strong>原需求 · 逐 Step 全量快照</strong>
+                        <span class="gr-pill-warn">开销过高 · 已拦截</span>
+                      </div>
+                      <p>每步序列化完整上下文与环境状态，显著拖慢 Agent 主链路、磁盘暴涨，却对定位性能瓶颈帮助有限。</p>
+                    </div>
+
+                    <div class="gr-option gr-option-rec">
+                      <div class="gr-option-head">
+                        <strong>建议改为 · 轻量 Trace + 异常按需快照</strong>
+                        <span class="gr-pill-rec">低开销 · 直击优化</span>
+                      </div>
+                      <p>主链路仅记录每步耗时、Token 与工具摘要（Span），仅在失败或超长耗时分支触发快照，兼顾性能定位与问题排查。</p>
+                    </div>
+                  </div>
+
+                  <div class="gr-actions">
+                    <button type="button" class="gr-btn-secondary" data-gr-goto="briefing">先看验收者必懂知识 →</button>
+                    <button type="button" class="gr-btn-primary" data-gr-accept aria-pressed="false">采纳建议并执行</button>
+                  </div>
+
+                  <div class="gr-confirm-banner" data-gr-confirm hidden>
+                    <span class="gr-confirm-dot" aria-hidden="true"></span>
+                    <span>已切换为「轻量 Trace + 异常按需快照」方案，并将「观测开销权衡」同步写入你的知识树（0 → 10）。</span>
+                  </div>
+                </div>
+
+                <!-- Tab 2: Verifier Briefing -->
+                <div class="gr-pane" data-gr-pane="briefing" role="tabpanel" hidden>
+                  <p class="gr-brief-intro">作为本次任务的<strong>验收者</strong>，在批准落地方案前先掌握这 3 个核心判断边界：</p>
+                  <ul class="gr-brief-list">
+                    <li>
+                      <span class="gr-brief-num mono">01</span>
+                      <div>
+                        <strong>复现诉求 ≠ 性能优化</strong>
+                        <p>逐 Step 全量快照服务于确定性回放；性能优化只需看清时间与 Token 消耗分布，轻量 Span 计时即可覆盖。</p>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="gr-brief-num mono">02</span>
+                      <div>
+                        <strong>警惕观测自身的「额外开销」</strong>
+                        <p>同步落盘大体积上下文会直接拉高步间延迟，甚至掩盖你原本想排查的真实瓶颈。</p>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="gr-brief-num mono">03</span>
+                      <div>
+                        <strong>验收重点盯住三件事</strong>
+                        <p>主链路附加耗时可控、能按 Step 排序定位最慢工具/模型调用、异常时保留最小复现现场。</p>
+                      </div>
+                    </li>
+                  </ul>
+                  <div class="gr-brief-foot">
+                    <button type="button" class="gr-btn-link" data-gr-goto="advice">← 返回查看方案对比</button>
+                    <span class="gr-brief-sync">阅读后可自动沉淀至知识树</span>
+                  </div>
                 </div>
               </div>
-
-              <div class="recall-actions-row">
-                <div class="recall-mode-switch" role="tablist" aria-label="作答反馈状态演示">
-                  <button type="button" class="mode-btn is-active" data-recall-mode="correct" role="tab" aria-selected="true">理解准确态</button>
-                  <button type="button" class="mode-btn" data-recall-mode="misconception" role="tab" aria-selected="false">发现偏差态</button>
-                </div>
-                <button type="button" class="next-q-btn" data-recall-next>下一题 →</button>
-              </div>
-
-              <div class="recall-feedback is-correct" data-recall-feedback>
-                <span class="feedback-badge" data-feedback-badge>理解准确 · 掌握度 10 → 20</span>
-                <p class="feedback-note" data-feedback-note>准确抓住了职责分工：底部编码器一次产出共享表示，上半部由全局 KV 锚定远距依赖、SWA 高效处理局部上下文，避免重复投影。</p>
-              </div>
-
-              <div class="recall-foot">支持随时调整题量，例如「再来五道题」</div>
             </div>
           </div>
         </div>

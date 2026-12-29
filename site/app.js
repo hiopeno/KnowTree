@@ -117,80 +117,40 @@
     });
   }
 
-  /* ---------- Scenario 2: Active Recall Card ---------- */
-  const recallQuestions = [
-    {
-      counter: '今日巩固 · 第 10 / 10 题',
-      bar: '100%',
-      title: 'CED 架构的 Prefill 阶段',
-      body: 'Prefill 时，底部编码器层、上半部全局 KV 与上半部滑动窗口注意力（SWA）分别怎样协作？',
-      anchor: '回忆 · 12 月 25 日 · DeepSeek-V4.1-Flash 第 2.2 节',
-      correctBadge: '理解准确 · 掌握度 10 → 20',
-      correctNote: '准确抓住了职责分工：底部编码器一次产出共享表示，上半部由全局 KV 锚定远距依赖、SWA 高效处理局部上下文，避免重复投影。',
-      misBadge: '已记入误区本 · 明日再巩固',
-      misNote: '容易混淆的一点：并非把全局 KV 和 SWA 串行叠加，而是共用底部编码器表示后，在上半部按分工协同处理长短程依赖。'
-    },
-    {
-      counter: '加练巩固 · 第 1 / 5 题',
-      bar: '20%',
-      title: 'FlashAttention 提速的真正瓶颈',
-      body: '为什么 FlashAttention 在反向传播里宁愿重算部分注意力矩阵、略微增加理论 FLOPs，端到端速度反而快得多？',
-      anchor: '回忆 · 12 月 20 日 · FlashAttention 原论文第 3 节',
-      correctBadge: '理解准确 · 掌握度 60 → 70',
-      correctNote: '抓住了硬件本质：现代 GPU 的主要瓶颈在于 HBM 带宽而非算力，用少量片上 SRAM 重算换取 HBM 读写大幅下降，端到端反而更快。',
-      misBadge: '已记入误区本 · 明日再巩固',
-      misNote: '注意不要用理论 FLOPs 估算墙钟时间——注意力算子是典型的 Memory-Bound，决定速度的是 HBM 访存量而非纯浮点运算次数。'
-    }
-  ];
+  /* ---------- Scenario 2: Cognitive Guardrail & Verifier Briefing ---------- */
+  const grTabs = document.querySelectorAll('[data-gr-tab]');
+  const grPanes = document.querySelectorAll('[data-gr-pane]');
+  const grGotoBtns = document.querySelectorAll('[data-gr-goto]');
+  const grAcceptBtn = document.querySelector('[data-gr-accept]');
+  const grConfirmEl = document.querySelector('[data-gr-confirm]');
 
-  let recallIndex = 0;
-  let recallMode = 'correct';
-
-  const recallCounterEl = document.querySelector('[data-recall-counter]');
-  const recallBarEl = document.querySelector('[data-recall-bar]');
-  const recallTitleEl = document.querySelector('[data-recall-title]');
-  const recallBodyEl = document.querySelector('[data-recall-body]');
-  const recallAnchorEl = document.querySelector('[data-recall-anchor-text]');
-  const recallFeedbackEl = document.querySelector('[data-recall-feedback]');
-  const feedbackBadgeEl = document.querySelector('[data-feedback-badge]');
-  const feedbackNoteEl = document.querySelector('[data-feedback-note]');
-  const modeButtons = document.querySelectorAll('[data-recall-mode]');
-  const nextQBtn = document.querySelector('[data-recall-next]');
-
-  function renderRecall() {
-    const q = recallQuestions[recallIndex];
-    if (!q || !recallTitleEl) return;
-    recallCounterEl.textContent = q.counter;
-    recallBarEl.style.width = q.bar;
-    recallTitleEl.textContent = q.title;
-    recallBodyEl.textContent = q.body;
-    recallAnchorEl.textContent = q.anchor;
-
-    const isCorrect = recallMode === 'correct';
-    recallFeedbackEl.classList.toggle('is-correct', isCorrect);
-    recallFeedbackEl.classList.toggle('is-misconception', !isCorrect);
-    feedbackBadgeEl.textContent = isCorrect ? q.correctBadge : q.misBadge;
-    feedbackNoteEl.textContent = isCorrect ? q.correctNote : q.misNote;
-
-    modeButtons.forEach((btn) => {
-      const active = btn.dataset.recallMode === recallMode;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', String(active));
+  function switchGuardrailTab(target) {
+    grTabs.forEach((tab) => {
+      const active = tab.dataset.grTab === target;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+    grPanes.forEach((pane) => {
+      const active = pane.dataset.grPane === target;
+      pane.classList.toggle('is-active', active);
+      pane.hidden = !active;
     });
   }
 
-  modeButtons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      recallMode = btn.dataset.recallMode;
-      renderRecall();
-    });
+  grTabs.forEach((tab) => {
+    tab.addEventListener('click', () => switchGuardrailTab(tab.dataset.grTab));
   });
 
-  if (nextQBtn) {
-    nextQBtn.addEventListener('click', () => {
-      recallIndex = (recallIndex + 1) % recallQuestions.length;
-      recallMode = 'correct';
-      renderRecall();
+  grGotoBtns.forEach((btn) => {
+    btn.addEventListener('click', () => switchGuardrailTab(btn.dataset.grGoto));
+  });
+
+  if (grAcceptBtn && grConfirmEl) {
+    grAcceptBtn.addEventListener('click', () => {
+      const accepted = grAcceptBtn.classList.toggle('is-accepted');
+      grAcceptBtn.setAttribute('aria-pressed', String(accepted));
+      grAcceptBtn.textContent = accepted ? '已采纳轻量化方案 ✓' : '采纳建议并执行';
+      grConfirmEl.hidden = !accepted;
     });
   }
 
