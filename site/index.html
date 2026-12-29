@@ -278,10 +278,12 @@
                   <span>ChatGPT</span>
                   <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
                 </div>
-                <span class="cg-skill-status">
-                  <i class="cg-status-dot" aria-hidden="true"></i>
-                  <span>OneTree Skill</span>
-                </span>
+                <div class="cg-topbar-right">
+                  <span class="cg-skill-status">
+                    <i class="cg-status-dot" aria-hidden="true"></i>
+                    <span>OneTree Skill</span>
+                  </span>
+                </div>
               </div>
 
               <!-- Message Thread -->
@@ -311,13 +313,17 @@
 
                   <!-- Native Markdown Response -->
                   <div class="cg-prose">
-                    <p>你对标准 Softmax 和分块矩阵乘已经很熟，这里直接看核心技巧：<strong>在线 Softmax 在遍历分块时，只流式维护「当前已见最大分数」与「对应归一化分母」两个标量状态；每读入新分块，就用新旧最大值的指数差，对之前累积的分子输出和分母做一次统一重标定。</strong></p>
-                    <p>因此无需先把完整注意力矩阵写回高带宽显存（HBM），遍历完所有分块后的输出在数学上与全局 Softmax 严格等价。</p>
+                    <p>你对标准 Softmax 和分块矩阵乘已经很熟，这里跳过基础推导，直接看<strong>在线 Softmax</strong> 做到严格等价的两个核心步骤：</p>
+                    <ol class="cg-list">
+                      <li><strong>只维护两个流式标量</strong>：遍历分块时，仅记录「当前已见最大分数」与「对应归一化分母」，无需缓存整行注意力分数。</li>
+                      <li><strong>按指数差统一重标定</strong>：每读入新分块，用新旧最大值的指数差对之前累积的输出与分母做一次缩放修正，再叠加当前分块贡献。</li>
+                    </ol>
+                    <p>因此无需把完整注意力矩阵写回高带宽显存（HBM），遍历完所有分块后的输出与全局 Softmax 严格等价。</p>
                   </div>
 
                   <!-- Understated Native Skill Sync Disclosure -->
-                  <div class="cg-sync" data-sync-card>
-                    <button type="button" class="cg-sync-trigger" data-sync-toggle aria-expanded="false">
+                  <div class="cg-sync is-open" data-sync-card>
+                    <button type="button" class="cg-sync-trigger" data-sync-toggle aria-expanded="true">
                       <span class="cg-sync-left">
                         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true">
                           <path d="M10 16.5V9.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
@@ -451,7 +457,7 @@
               <!-- Native ChatGPT Bottom Composer -->
               <div class="cg-composer" aria-hidden="true">
                 <span class="cg-plus">+</span>
-                <span class="cg-placeholder">回复或继续追问…</span>
+                <span class="cg-placeholder">询问任何问题…</span>
                 <span class="cg-send">
                   <svg viewBox="0 0 16 16" width="13" height="13" fill="none"><path d="M8 12.5v-9m0 0L4.5 7M8 3.5 11.5 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
                 </span>
