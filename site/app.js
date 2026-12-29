@@ -583,7 +583,7 @@
       reviews: '486',
       sources: '255',
       breakdown: '42 篇论文 · 68 篇博客 · 15 本书籍 · 130 个网页',
-      activeDays: 364,
+      activeDays: 365,
       timeline: [
         {
           kind: '论文',
@@ -688,68 +688,173 @@
   const kpiBreakdownEl = document.querySelector('[data-kpi-breakdown]');
   const timelineListEl = document.querySelector('[data-timeline-list]');
   const heatmapGridEl = document.querySelector('[data-heatmap-grid]');
+  const heatmapMonthsEl = document.querySelector('[data-heatmap-months]');
+  const heatmapSummaryEl = document.querySelector('[data-heatmap-summary]');
   const inspectDateEl = document.querySelector('[data-inspect-date]');
   const inspectDetailEl = document.querySelector('[data-inspect-detail]');
 
-  const sampleSources = [
+  /* Realistic deterministic PRNG (Mulberry32) — zero artificial sine-wave stripes */
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const rand = mulberry32(20261229);
+  const weekdayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const realisticSources = [
     '《DeepSeek-V4.1-Flash 技术报告》',
-    '《FlashAttention 原论文》',
-    'Anthropic Engineering',
+    '《FlashAttention: IO-Awareness》',
+    'Anthropic Engineering · Building Effective Agents',
     '《Introduction to Linear Algebra》',
     'Stanford CS336 课程讲义',
     '模型上下文协议（MCP）官方规范',
+    '《CSAPP》第九章虚拟内存',
+    'Thinking Machines Lab 工程博客',
     '《猜想与反驳》',
-    '算法博弈论导读'
+    'SWE-bench Verified 评测分析',
+    'MIT 18.06 线性代数讲义',
+    'vLLM PagedAttention 论文精读',
+    '《统计学习方法》贝叶斯章节',
+    'Lil’Log · LLM Powered Agents',
+    'PyTorch 算子融合官方文档',
+    '《同济高等数学》多元微分学',
+    '《王道计算机组成原理》',
+    '算法博弈论机制设计导读'
   ];
 
-  const totalDays = 364;
+  // Build exact 365-day real calendar ending Tuesday Dec 29, 2026, aligned to Sunday top row
   const endDate = new Date(2026, 11, 29);
-  const heatDays = [];
+  const startDate = new Date(endDate);
+  startDate.setDate(endDate.getDate() - 364);
+  const leadingBlankDays = startDate.getDay(); // 0=Sun..6=Sat
 
-  for (let i = 0; i < totalDays; i++) {
-    const offset = totalDays - 1 - i;
-    const d = new Date(endDate);
-    d.setDate(endDate.getDate() - offset);
+  // Realistic human annual rhythm (quiet holidays, semester study bursts, natural rest days)
+  function getPhaseActivity(month, day, dow, offset) {
+    // Final 21-day active streak (Dec 9 - Dec 29)
+    if (offset < 21) return { prob: 1.0, heat: 0.62 };
+    // Chinese New Year & winter break lull (Jan 24 - Feb 16)
+    if ((month === 1 && day >= 24) || (month === 2 && day <= 16)) return { prob: 0.22, heat: 0.2 };
+    // Mid-June finals / paper sprint
+    if (month === 6 && day >= 5 && day <= 24) return { prob: 0.84, heat: 0.68 };
+    // Summer break relaxed pace (Jul 10 - Aug 18) with a mini sprint in early Aug
+    if (month === 8 && day >= 3 && day <= 12) return { prob: 0.82, heat: 0.56 };
+    if ((month === 7 && day >= 10) || (month === 8 && day <= 22)) return { prob: 0.36, heat: 0.28 };
+    // National Day holiday pause (Oct 1 - Oct 6)
+    if (month === 10 && day >= 1 && day <= 6) return { prob: 0.2, heat: 0.18 };
+    // Fall semester ramp-up (Sep - Nov)
+    if (month >= 9 && month <= 11) return { prob: dow === 0 || dow === 6 ? 0.56 : 0.72, heat: 0.5 };
+    // Spring semester steady rhythm (Mar - May)
+    return { prob: dow === 0 || dow === 6 ? 0.48 : 0.64, heat: 0.42 };
+  }
+
+  const heatDays = [];
+  let momentum = 0; // slight streak clustering like real study habits
+  let activeTotalCount = 0;
+
+  for (let i = 0; i < 365; i++) {
+    const offset = 364 - i;
+    const d = new Date(startDate);
+    d.setDate(startDate.getDate() + i);
+    const year = d.getFullYear();
     const month = d.getMonth() + 1;
     const day = d.getDate();
-    const label = `${month} 月 ${day} 日`;
+    const dow = d.getDay();
+    const label = `${year} 年 ${month} 月 ${day} 日（${weekdayNames[dow]}）`;
 
-    const wave = Math.sin(i * 0.21) + Math.cos(i * 0.085) + Math.sin(i * 0.63) * 0.5;
+    const phase = getPhaseActivity(month, day, dow, offset);
+    const effectiveProb = Math.min(0.96, Math.max(0.08, phase.prob + momentum * 0.12));
+    const isActive = offset === 21 ? false : offset < 21 ? true : rand() < effectiveProb;
+
     let level = 0;
-    if (offset < 21) {
-      level = ((i * 7 + offset * 3) % 3) + 2;
-      if (offset === 4) level = 4;
-    } else if (wave > 1.25) {
-      level = 4;
-    } else if (wave > 0.45) {
-      level = 3;
-    } else if (wave > -0.25) {
-      level = 2;
-    } else if (wave > -0.95) {
-      level = 1;
+    if (isActive) {
+      activeTotalCount += 1;
+      momentum = Math.min(1.5, momentum + 0.35);
+      const r = rand();
+      const boost = phase.heat;
+      if (r < 0.05 + boost * 0.08) level = 4;
+      else if (r < 0.18 + boost * 0.18) level = 3;
+      else if (r < 0.48 + boost * 0.22) level = 2;
+      else level = 1;
     } else {
-      level = 0;
+      momentum = Math.max(-1.0, momentum - 0.55);
     }
 
-    const newCount = level === 0 ? 0 : Math.max(1, Math.min(4, level));
-    const reviewCount = level === 0 ? 0 : level + ((i % 2) ? 1 : 0);
-    const src = sampleSources[i % sampleSources.length];
-    const isDec25 = month === 12 && day === 25;
+    // Make key real dates coherent with the Timeline showcase
+    const isDec25 = year === 2026 && month === 12 && day === 25;
+    const isDec22 = year === 2026 && month === 12 && day === 22;
+    const isDec18 = year === 2026 && month === 12 && day === 18;
+    const isDec14 = year === 2026 && month === 12 && day === 14;
+    if (isDec25) level = 4;
+    else if (isDec22) level = 3;
+    else if (isDec18) level = 3;
+    else if (isDec14) level = 2;
+
+    const newCount =
+      level === 0 ? 0 : level === 1 ? (rand() < 0.6 ? 1 : 0) : level === 2 ? 1 + (rand() < 0.45 ? 1 : 0) : level === 3 ? 2 + (rand() < 0.5 ? 1 : 0) : 3 + (rand() < 0.4 ? 1 : 0);
+    const reviewCount =
+      level === 0 ? 0 : level === 1 ? 1 + (rand() < 0.35 ? 1 : 0) : level === 2 ? 2 + (rand() < 0.4 ? 1 : 0) : level === 3 ? 3 + (rand() < 0.5 ? 1 : 0) : 4 + (rand() < 0.5 ? 1 : 0);
+    const src = realisticSources[Math.floor(rand() * realisticSources.length)];
+
+    let detail;
+    if (isDec25) {
+      detail = '新增 3 个知识点 · 巩固提分 4 次 · 来自《DeepSeek-V4.1-Flash 技术报告》';
+    } else if (isDec22) {
+      detail = '新增 2 个知识点 · 巩固提分 3 次 · 来自 Anthropic Engineering';
+    } else if (isDec18) {
+      detail = '新增 2 个知识点 · 巩固提分 3 次 · 来自《Introduction to Linear Algebra》';
+    } else if (isDec14) {
+      detail = '新增 2 个知识点 · 巩固提分 2 次 · 来自模型上下文协议（MCP）官方规范';
+    } else if (level === 0) {
+      detail = '当日无新增记录 · 休息放空';
+    } else if (newCount === 0) {
+      detail = `巩固复习 ${reviewCount} 个旧知识点 · 来自${src}`;
+    } else {
+      detail = `新增 ${newCount} 个知识点 · 巩固提分 ${reviewCount} 次 · 来自${src}`;
+    }
 
     heatDays.push({
       index: i,
       offset,
+      month,
+      day,
       label,
       level,
-      detail: isDec25
-        ? '新增 3 个知识点 · 巩固提分 4 次 · 来自《DeepSeek-V4.1-Flash 技术报告》'
-        : level === 0
-          ? '当日休息沉淀 · 保持思维呼吸节奏'
-          : `新增 ${newCount} 个知识点 · 巩固提分 ${reviewCount} 次 · 来自${src}`
+      detail
     });
   }
 
-  let selectedHeatIndex = heatDays.findIndex((d) => d.label === '12 月 25 日');
+  if (heatmapSummaryEl) {
+    heatmapSummaryEl.textContent = `全年累计点亮 ${activeTotalCount} 天 · 悬停或点击查看当日记录`;
+  }
+
+  // Render aligned Month Header Row
+  const totalSlots = leadingBlankDays + heatDays.length;
+  const totalWeeks = Math.ceil(totalSlots / 7);
+  if (heatmapMonthsEl) {
+    const monthLabels = new Array(totalWeeks).fill('');
+    let lastMonth = -1;
+    heatDays.forEach((d, idx) => {
+      const col = Math.floor((leadingBlankDays + idx) / 7);
+      if (d.month !== lastMonth) {
+        // Avoid crowded label right at column 0 if only 1-2 days of previous year remain
+        if (!(col === 0 && d.day > 20)) {
+          monthLabels[col] = `${d.month}月`;
+        }
+        lastMonth = d.month;
+      }
+    });
+    heatmapMonthsEl.innerHTML = monthLabels
+      .map((lbl) => `<span class="hm-month-lbl">${lbl}</span>`)
+      .join('');
+  }
+
+  let selectedHeatIndex = heatDays.findIndex((d) => d.month === 12 && d.day === 25);
   if (selectedHeatIndex < 0) selectedHeatIndex = heatDays.length - 1;
 
   function renderHeatmap() {
@@ -757,6 +862,14 @@
     const activeWindow = rangeData[currentRange].activeDays;
     heatmapGridEl.innerHTML = '';
     const frag = document.createDocumentFragment();
+
+    // Leading invisible spacers so row 0 is always Sunday
+    for (let p = 0; p < leadingBlankDays; p++) {
+      const pad = document.createElement('span');
+      pad.className = 'hm-cell-pad';
+      pad.setAttribute('aria-hidden', 'true');
+      frag.appendChild(pad);
+    }
 
     heatDays.forEach((d) => {
       const btn = document.createElement('button');

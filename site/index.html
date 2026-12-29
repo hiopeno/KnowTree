@@ -597,7 +597,7 @@
               <div class="heatmap-head">
                 <div class="heatmap-title-wrap">
                   <span class="heatmap-title">每日知识增长热力图</span>
-                  <span class="heatmap-sub">悬停或点击任意一格查看当日成长记录</span>
+                  <span class="heatmap-sub" data-heatmap-summary>全年累计点亮 228 天 · 悬停或点击查看当日记录</span>
                 </div>
                 <div class="heatmap-meta">
                   <span class="streak-badge">连续成长 <strong class="mono">21</strong> 天</span>
@@ -610,11 +610,25 @@
               </div>
 
               <div class="heatmap-scroll">
-                <div class="heatmap-grid" data-heatmap-grid role="grid" aria-label="全年 365 天知识增长热力图"></div>
+                <div class="heatmap-calendar">
+                  <div class="heatmap-months" data-heatmap-months aria-hidden="true"></div>
+                  <div class="heatmap-body">
+                    <div class="heatmap-weekdays" aria-hidden="true">
+                      <span></span>
+                      <span>一</span>
+                      <span></span>
+                      <span>三</span>
+                      <span></span>
+                      <span>五</span>
+                      <span></span>
+                    </div>
+                    <div class="heatmap-grid" data-heatmap-grid role="grid" aria-label="全年 365 天知识增长热力图"></div>
+                  </div>
+                </div>
               </div>
 
               <div class="heatmap-inspector" data-heatmap-inspector>
-                <span class="inspector-date mono" data-inspect-date>12 月 25 日</span>
+                <span class="inspector-date mono" data-inspect-date>2026 年 12 月 25 日（周五）</span>
                 <span class="inspector-sep">·</span>
                 <span class="inspector-detail" data-inspect-detail>新增 3 个知识点 · 巩固提分 4 次 · 来自《DeepSeek-V4.1-Flash 技术报告》</span>
               </div>
