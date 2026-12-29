@@ -1,65 +1,147 @@
-# OneTree
+<div align="center">
 
-**AI 时代的个人动态知识树** · 官网与交互体验：**[onetree.today](https://onetree.today)**
+<a href="https://onetree.today">
+  <img src="site/favicon.svg" width="68" height="68" alt="OneTree Logo" />
+</a>
 
-> **种一棵树，最好的时间是四年前，其次是现在。**
+<h1>OneTree</h1>
 
-AI 的迅猛发展让人每天都在「眩晕瘫坐」。很多人开始抱怨自己生在了一个知识和技术大幅贬值的时代——永远追不上 AI，仿佛刚学懂的东西，转眼就会被淘汰。
+<p><strong>种一棵树，最好的时间是四年前，其次是现在。</strong></p>
 
-但实际上，**贬值的从来不是学习本身，AI 时代依然存在真正有价值的新知识。** 在惊叹 AI 超能力之余，我们也应该与时俱进地更新学习方式——全面拥抱 AI。
+<p>AI 时代的个人动态知识树 · 静默伴随你与 AI 的每一次对话、阅读与追问，把转瞬即逝的启发种成只属于你的长期认知资产。</p>
 
-**OneTree** 静默伴随你与 AI 的每一次对话、阅读与追问，不打断你的思考心流，把转瞬即逝的启发种成只属于你的长期认知资产——也让 AI 越来越懂你。
+<p>
+  <a href="https://onetree.today">
+    <img src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91%E4%BA%A4%E4%BA%92%E4%BD%93%E9%AA%8C-onetree.today-1B4D3E?style=for-the-badge" alt="官网体验 onetree.today" />
+  </a>
+  <a href="#04--%E7%8E%B0%E5%9C%A8%E7%A7%8D%E4%B8%8B%E4%BD%A0%E7%9A%84%E7%AC%AC%E4%B8%80%E6%A3%B5%E6%A0%91">
+    <img src="https://img.shields.io/badge/%E4%B8%80%E5%8F%A5%E8%AF%9D%E4%B8%8A%E6%89%8B-Antigravity%20%7C%20Codex%20%7C%20Claude%20Code-2E7D5B?style=for-the-badge" alt="支持 Antigravity / Codex / Claude Code" />
+  </a>
+  <a href="SETUP_FOR_AI.md">
+    <img src="https://img.shields.io/badge/AI%20%E8%87%AA%E5%8A%A8%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97-SETUP__FOR__AI.md-B76E26?style=for-the-badge" alt="AI 自动接入指南" />
+  </a>
+</p>
+
+<p>
+  <a href="#01--%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81-onetree">为什么需要</a> ·
+  <a href="#02--%E4%B8%80%E6%A3%B5%E6%A0%91%E6%80%8E%E6%A0%B7%E9%99%AA%E4%BD%A0%E5%9C%A8-ai-%E6%97%B6%E4%BB%A3%E4%BB%8E%E5%AE%B9%E6%88%90%E9%95%BF">四大场景</a> ·
+  <a href="#03--%E8%87%B4%E4%B8%8D%E5%90%8C%E9%98%B6%E6%AE%B5%E7%9A%84%E4%BD%A0">致不同阶段的你</a> ·
+  <a href="#04--%E7%8E%B0%E5%9C%A8%E7%A7%8D%E4%B8%8B%E4%BD%A0%E7%9A%84%E7%AC%AC%E4%B8%80%E6%A3%B5%E6%A0%91">开始种树</a> ·
+  <a href="#%E8%81%94%E7%B3%BB%E4%BD%9C%E8%80%85">联系作者</a>
+</p>
+
+<br />
+
+<a href="https://onetree.today">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/hero-light.webp" />
+    <img src="docs/assets/readme/hero-light.webp" alt="OneTree 官网首屏：种一棵树，最好的时间是四年前，其次是现在。" width="100%" />
+  </picture>
+</a>
+
+<sub>页面支持 <b>暖纸森系 / 深夜书房</b> 双主题自动适配 · 点击图片前往 <a href="https://onetree.today">onetree.today</a> 体验全部交互演示</sub>
+
+</div>
+
+<br />
+
+> AI 的迅猛发展让人每天都在「眩晕瘫坐」。很多人开始抱怨自己生在了一个知识和技术大幅贬值的时代——永远追不上 AI，仿佛刚学懂的东西，转眼就会被淘汰。
+>
+> 但实际上，**贬值的从来不是学习本身，AI 时代依然存在真正有价值的新知识。** 在惊叹 AI 超能力之余，我们也应该与时俱进地更新学习方式——全面拥抱 AI。
 
 ---
 
-## 为什么需要 OneTree？
+## 01 · 为什么需要 OneTree？
 
 在 AI 时代，真正让你变强的不是「聊过多少轮」，而是「留下了多少棵树」。
 
 | 现在的困扰 | 有了 OneTree 之后 |
 | :--- | :--- |
-| **聊完即忘**：每天和 AI 聊几十个问题、划词查一堆概念，关掉窗口却散落一地。 | **边聊边沉淀**：在后台静默收拢核心要点、曾踩过的误区、独到感悟与原文出处，每一次对话都算数。 |
-| **高度依赖 AI，自己反而成了局外人**：任务全丢给 AI，既不敢插手，也不知如何把关。 | **明确作为「验收者」该懂的知识**：结合你的知识树，梳理清楚本次任务中作为验收者必须掌握的核心知识与关键边界。 |
-| **没有方向，大把时间都在瞎忙**：面对层出不穷的新概念，茫然不知道该学什么。 | **跟紧同方向大牛的知识树，实时对齐**：对照同方向大牛的知识脉络，实时对齐差距、看清下一步最该点亮的节点。 |
-| **只剩焦虑，感觉自己毫无长进**：信息流让人眩晕瘫坐，说不清这周、这月、今年究竟收获了什么。 | **亲眼看见自己每天的进步**：以时间轴回顾读过的论文、博客、书籍与网页，搭配每日热力图，看见整棵树一点点长高。 |
+| **聊完即忘**<br />每天和 AI 聊几十个问题、划词查一堆概念，关掉窗口却散落一地。 | **边聊边沉淀**<br />在后台静默收拢核心要点、曾踩过的误区、独到感悟与原文出处，每一次对话都算数。 |
+| **高度依赖 AI，自己反而成了局外人**<br />任务全丢给 AI，既不敢插手，也不知如何把关。 | **明确作为「验收者」该懂的知识**<br />结合你的知识树，梳理清楚本次任务中作为验收者必须掌握的核心知识与关键边界。 |
+| **没有方向，大把时间都在瞎忙**<br />面对层出不穷的新概念，茫然不知道该学什么。 | **跟紧同方向大牛的知识树，实时对齐**<br />对照同方向大牛的知识脉络，实时对齐差距、看清下一步最该点亮的节点。 |
+| **只剩焦虑，感觉自己毫无长进**<br />信息流让人眩晕瘫坐，说不清这周、这月、今年究竟收获了什么。 | **亲眼看见自己每天的进步**<br />以时间轴回顾读过的论文、博客、书籍与网页，搭配每日热力图，看见整棵树一点点长高。 |
 
 ---
 
-## 一棵树，怎样陪你在 AI 时代从容成长？
+## 02 · 一棵树，怎样陪你在 AI 时代从容成长？
 
-- **不用改变习惯，知识会自己长出来**
-  不需要打开任何新软件，也不用改变你每天和 AI 对话的习惯。在熟悉的聊天窗口里随口抛出你的理解与追问，OneTree 会在后台静默捕捉你灵光一现的**个人感悟**，并把对话中暴露的**历史误区**与原文献出处一并收拢进你的知识树。
+### 场景一 · 不用改变习惯，知识会自己长出来
 
-- **不盲目照办，在你踩坑前拦下你**
-  当你提出一个「听起来很稳妥、实则暗藏高额开销」的需求时，AI 会先读取你的知识树——识别出你在该领域的认知盲区后主动暂停改动，讲清利弊、给出更稳妥的替代方案，并把你作为「验收者」该懂的关键知识一次讲透。
+不需要打开任何新软件，也不用改变你每天和 AI 对话的习惯。在熟悉的聊天窗口里随口抛出你的理解与追问，OneTree 会在后台静默捕捉你灵光一现的**个人感悟**，并把对话中暴露的**历史误区**与原文献出处一并收拢进你的知识树。
 
-- **像逛开源热榜一样逛知识树广场，直接 Fork 大牛的认知路线**
-  逛一逛 OneTree 开源知识树广场，参考同方向大牛的真实学历与实战背景，直接浏览整棵树的完整知识大纲、模块脉络与沉淀密度，一键 Fork 对齐并持续追踪更新。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/scenario-1-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/scenario-1-light.webp" />
+    <img src="docs/assets/readme/scenario-1-light.webp" alt="场景一：在原生 AI 对话中无感记录个人感悟与历史误区" width="100%" />
+  </picture>
+</p>
 
-- **缓解 AI 时代焦虑最好的解药，是亲眼看见自己走过的路**
-  自由切换不同课程的**知识树掌握度全景图**，一眼看清哪些枝干已经枝繁叶茂、哪些薄弱点还待浇水；再结合一整年的**每日知识增长热力图**与「近一周 / 近一月 / 近一年」**知识溯源时间轴**，回头看见自己亲手种出的一片森林。
+<br />
 
-> 想直观体验上述四个场景的交互演示，欢迎直接访问官网：**[https://onetree.today](https://onetree.today)**
+### 场景二 · 不盲目照办，在你踩坑前拦下你
+
+当你提出一个「听起来很稳妥、实则暗藏高额开销」的需求时，AI 会先读取你的知识树——识别出你在该领域的认知盲区后主动暂停改动，讲清利弊、给出更稳妥的替代方案，并把你作为「验收者」该懂的关键知识一次讲透。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/scenario-2-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/scenario-2-light.webp" />
+    <img src="docs/assets/readme/scenario-2-light.webp" alt="场景二：结合知识树拦截过度需求并补齐验收者认知" width="100%" />
+  </picture>
+</p>
+
+<br />
+
+### 场景三 · 像逛 GitHub 热榜一样逛知识树广场，直接 Fork 大牛的认知路线
+
+逛一逛 **OneTree 开源知识树广场**，按「本周飙升 / 最多 Star / 最近更新」发现同方向最火的公开知识树。参考作者的真实学历经历与开源自述，直接浏览整棵树的完整知识大纲与沉淀密度，一键 **Fork 对齐**并持续追踪更新。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/scenario-3-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/scenario-3-light.webp" />
+    <img src="docs/assets/readme/scenario-3-light.webp" alt="场景三：OneTree 开源知识树广场热榜与目录大纲" width="100%" />
+  </picture>
+</p>
+
+<br />
+
+### 场景四 · 缓解焦虑最好的解药，是亲眼看见自己走过的路
+
+自由切换不同课程的**知识树掌握度全景图**，一眼看清哪些枝干已经枝繁叶茂、哪些薄弱点还待浇水；再结合一整年的**每日知识增长热力图**与「近一周 / 近一月 / 近一年」**知识溯源时间轴**，把看不见的思考变成每天点亮的一片森林。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/scenario-4-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/scenario-4-light.webp" />
+    <img src="docs/assets/readme/scenario-4-light.webp" alt="场景四：个人知识树掌握度全景、每日增长热力图与知识溯源时间轴" width="100%" />
+  </picture>
+</p>
 
 ---
 
-## 致不同阶段的你
+## 03 · 致不同阶段的你
 
-- **致大学生 · 高中有一数，大学有一树。**
-  不再靠考前突击和散落各处的截图笔记。把大学里每一门课、每一次向 AI 的提问与跨学科探索，种成真正属于你、毕业后也带得走的知识体系。
-
-- **致研究生与科研人 · 搞学术前，先搞“学树”。**
-  读过的每一篇论文、追问过的每一个底层机制、实验里踩过的每一次坑，不再沉没在聊天记录里——它们会长成你做研究、写论文、走上答辩台时最扎实的认知护城河。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/posters-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/posters-light.webp" />
+    <img src="docs/assets/readme/posters-light.webp" alt="高中有一数，大学有一树；搞学术前，先搞学树。" width="100%" />
+  </picture>
+</p>
 
 ---
 
-## 现在，种下你的第一棵树
+## 04 · 现在，种下你的第一棵树
 
 不需要懂编程，也不需要自己敲任何命令——把一句话交给你的 AI 助手即可：
 
-1. **复制启动口令**：打开 Antigravity、Codex 或 Claude Code，把下方口令直接发送给它；
-2. **亲自开启冷启动**：AI 会自动完成环境准备与客户端接入，随后引导你亲自填写学习背景、选择课程并完成自评；
-3. **重启客户端，开始种树**：重启后像平时一样提问、读论文与复盘，你的 OneTree 就会自然生长。
+| `01` 复制启动口令 | `02` 亲自开启冷启动 | `03` 重启客户端，开始种树 |
+| :--- | :--- | :--- |
+| 打开 **Antigravity**、**Codex** 或 **Claude Code**，把下方口令直接发送给它。 | AI 自动完成环境准备与客户端接入，随后引导你亲自填写学习背景、选择课程并完成自评。 | 重启后像平时一样提问、读论文与复盘，你的 OneTree 就会自然生长。 |
 
 ```text
 请先检查当前本地是否已有 OneTree 仓库（https://github.com/hiopeno/KnowTree）；如果还没有，先帮我克隆到本地并进入仓库目录。然后完整阅读根目录下的 SETUP_FOR_AI.md，按里面的步骤帮我完成环境安装与客户端接入，并引导我进入个人知识树冷启动初始化，由我自己填写个人信息和课程自评。
@@ -69,9 +151,14 @@ AI 的迅猛发展让人每天都在「眩晕瘫坐」。很多人开始抱怨�
 
 ## 联系作者
 
-- **官网**：[https://onetree.today](https://onetree.today)
-- **电话**：`18888781024`
-- **邮箱**：`hiopeno@qq.com`
-- **微信（wxid）**：`hiopeno`
+<div align="center">
 
-> **给 AI 助手与技术用户的文档**：完整环境要求、自动安装执行清单、环境变量、命令参考与测试说明请查看 [`SETUP_FOR_AI.md`](SETUP_FOR_AI.md)。
+| 官网体验 | 电话 | 邮箱 | 微信（wxid） | AI 接入文档 |
+| :---: | :---: | :---: | :---: | :---: |
+| [onetree.today](https://onetree.today) | `18888781024` | `hiopeno@qq.com` | `hiopeno` | [`SETUP_FOR_AI.md`](SETUP_FOR_AI.md) |
+
+<br />
+
+<sub><b>OneTree</b> · Plant knowledge that compounds.</sub>
+
+</div>
