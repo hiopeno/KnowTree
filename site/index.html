@@ -678,7 +678,10 @@
 
             <div class="timeline-panel">
               <div class="timeline-head">
-                <span class="timeline-title">知识溯源时间轴</span>
+                <div class="timeline-title-wrap">
+                  <span class="timeline-title">知识溯源时间轴</span>
+                  <span class="timeline-sub" data-timeline-summary>按月份回看问过 AI 的论文、博客、书籍与网页</span>
+                </div>
                 <div class="source-filters" data-source-filters>
                   <button type="button" class="filter-chip is-active" data-filter="all">全部</button>
                   <button type="button" class="filter-chip" data-filter="论文">论文</button>
@@ -687,7 +690,20 @@
                   <button type="button" class="filter-chip" data-filter="网页">网页</button>
                 </div>
               </div>
-              <div class="timeline-list" data-timeline-list></div>
+
+              <div class="timeline-months-bar" data-timeline-months role="tablist" aria-label="按月份筛选时间轴">
+                <button type="button" class="month-chip is-active" data-month="12" role="tab" aria-selected="true">12月</button>
+                <button type="button" class="month-chip" data-month="11" role="tab" aria-selected="false">11月</button>
+                <button type="button" class="month-chip" data-month="10" role="tab" aria-selected="false">10月</button>
+                <button type="button" class="month-chip" data-month="9" role="tab" aria-selected="false">9月</button>
+                <button type="button" class="month-chip" data-month="6" role="tab" aria-selected="false">6月</button>
+                <button type="button" class="month-chip" data-month="all" role="tab" aria-selected="false">全年</button>
+              </div>
+
+              <ol class="timeline-axis" data-timeline-list></ol>
+              <div class="timeline-more-wrap" data-timeline-more-wrap hidden>
+                <button type="button" class="timeline-more-btn" data-timeline-more>展开更多足迹</button>
+              </div>
             </div>
           </div>
         </div>

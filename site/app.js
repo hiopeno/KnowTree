@@ -953,117 +953,367 @@
   renderMasterySwitcher();
   renderMasteryTree();
 
-  /* ---------- Scenario 4B: Range Switcher + 365-Day Heatmap + Timeline ---------- */
+  /* ---------- Scenario 4B: Range Switcher + 365-Day Heatmap + Month Timeline ---------- */
   const rangeData = {
     year: {
       nodes: '312',
       reviews: '486',
       sources: '255',
       breakdown: '42 篇论文 · 68 篇博客 · 15 本书籍 · 130 个网页',
-      activeDays: 365,
-      timeline: [
-        {
-          kind: '论文',
-          date: '12 月 25 日',
-          title: '《DeepSeek-V4.1-Flash 技术报告》',
-          tags: ['因果编码器—解码器（CED）', '全局 KV 逐层投影']
-        },
-        {
-          kind: '博客',
-          date: '12 月 22 日',
-          title: 'Anthropic Engineering',
-          tags: ['智能体 Harness 边界', '权限隔离原则']
-        },
-        {
-          kind: '书籍',
-          date: '12 月 18 日',
-          title: '《Introduction to Linear Algebra》',
-          tags: ['奇异值分解（SVD）几何直觉', '低秩近似']
-        },
-        {
-          kind: '网页',
-          date: '12 月 14 日',
-          title: '模型上下文协议（MCP）官方规范',
-          tags: ['规范提案机制（SEP）', '工具调用边界']
-        }
-      ]
+      activeDays: 365
     },
     month: {
       nodes: '34',
       reviews: '62',
       sources: '29',
       breakdown: '6 篇论文 · 9 篇博客 · 2 本书籍 · 12 个网页',
-      activeDays: 30,
-      timeline: [
-        {
-          kind: '论文',
-          date: '12 月 25 日',
-          title: '《DeepSeek-V4.1-Flash 技术报告》',
-          tags: ['因果编码器—解码器（CED）', '全局 KV 逐层投影']
-        },
-        {
-          kind: '博客',
-          date: '12 月 22 日',
-          title: 'Anthropic Engineering',
-          tags: ['智能体 Harness 边界', '权限隔离原则']
-        },
-        {
-          kind: '论文',
-          date: '12 月 20 日',
-          title: '《FlashAttention: IO-Awareness》',
-          tags: ['在线 Softmax 重标定', 'HBM 访存瓶颈']
-        },
-        {
-          kind: '书籍',
-          date: '12 月 18 日',
-          title: '《Introduction to Linear Algebra》',
-          tags: ['奇异值分解（SVD）几何直觉', '低秩近似']
-        }
-      ]
+      activeDays: 30
     },
     week: {
       nodes: '9',
       reviews: '19',
       sources: '8',
       breakdown: '2 篇论文 · 3 篇博客 · 1 本书籍 · 2 个网页',
-      activeDays: 7,
-      timeline: [
-        {
-          kind: '论文',
-          date: '12 月 28 日',
-          title: '《SWE-bench Verified 评测分析》',
-          tags: ['测试床隔离设计', '独立验证依据']
-        },
-        {
-          kind: '论文',
-          date: '12 月 25 日',
-          title: '《DeepSeek-V4.1-Flash 技术报告》',
-          tags: ['因果编码器—解码器（CED）', '全局 KV 逐层投影']
-        },
-        {
-          kind: '博客',
-          date: '12 月 24 日',
-          title: 'Thinking Machines Lab · 推理系统札记',
-          tags: ['Prefill 与 Decode 分离', '显存带宽墙']
-        },
-        {
-          kind: '网页',
-          date: '12 月 23 日',
-          title: 'Stanford CS336 课程讲义',
-          tags: ['张量并行通信开销', '算子融合']
-        }
-      ]
+      activeDays: 7
     }
   };
 
+  const allTimelineItems = [
+    /* 12 月 */
+    {
+      month: 12,
+      inWeek: true,
+      kind: '论文',
+      date: '12 月 28 日',
+      tree: 'MIT 11-768',
+      venue: 'arXiv · 评测分析',
+      gain: '巩固 +15 · 含感悟',
+      title: '《SWE-bench Verified: Human-Validated Evaluation for Coding Agents》',
+      note: '拆解了代码智能体评测里的测试床隔离设计，厘清了为何不能用同一模型既生成样本又当裁判。',
+      tags: ['SWE-bench 测试床隔离设计', '独立判分与防模型自评偏差']
+    },
+    {
+      month: 12,
+      inWeek: true,
+      kind: '博客',
+      date: '12 月 27 日',
+      tree: 'MIT 11-768',
+      venue: 'blog.langchain.dev',
+      gain: '新增 1 节点 · +10',
+      title: 'LangSmith Engineering · 《Observability Overhead in Multi-Step Agents》',
+      note: '对比逐 Step 全量快照与轻量 Span Trace 的延迟开销，建立性能优化场景的验收判断边界。',
+      tags: ['轻量 Trace 与异常按需快照', '轨迹失败归因与回归集构建']
+    },
+    {
+      month: 12,
+      inWeek: true,
+      kind: '论文',
+      date: '12 月 26 日',
+      tree: '线性代数',
+      venue: 'ICLR · Hu et al.',
+      gain: '感悟 +1 · 误区 +1',
+      title: '《LoRA: Low-Rank Adaptation of Large Language Models》',
+      note: '悟透任务更新量 ΔW 落在低维内在子空间并自带结构正则化，纠正了线上推理必变慢的误区。',
+      tags: ['LoRA 低秩更新与内在子空间', 'Eckart-Young 最优低秩近似']
+    },
+    {
+      month: 12,
+      inWeek: true,
+      kind: '论文',
+      date: '12 月 25 日',
+      tree: 'CS 336',
+      venue: 'DeepSeek AI 技术报告',
+      gain: '新增 2 节点 · +20',
+      title: '《DeepSeek-V4.1-Flash 技术报告》第 2.2 节',
+      note: '精读因果编码器—解码器在 Prefill 与 Decode 阶段的分工，理解全局 KV 与局部 SWA 如何协同压缩显存。',
+      tags: ['因果编码器—解码器（CED）', 'KV Cache 与 Prefill / Decode']
+    },
+    {
+      month: 12,
+      inWeek: true,
+      kind: '博客',
+      date: '12 月 24 日',
+      tree: 'CS 336',
+      venue: 'thinkingmachines.ai',
+      gain: '巩固 +10 · 含感悟',
+      title: 'Thinking Machines Lab · 《Disaggregated Prefill and Decode》',
+      note: '结合算术强度重新梳理 Prefill（算力受限）与 Decode（显存带宽受限）分离部署的底层动机。',
+      tags: ['KV Cache 与 Prefill / Decode', 'HBM 带宽墙与 Roofline 模型']
+    },
+    {
+      month: 12,
+      inWeek: true,
+      kind: '网页',
+      date: '12 月 23 日',
+      tree: 'CS 336',
+      venue: 'stanford-cs336.github.io',
+      gain: '巩固 +10',
+      title: 'Stanford CS336 Course Notes · Lecture 8 Distributed Parallelism',
+      note: '复盘张量并行中 AllReduce 通信量估算与 ZeRO-3 参数分片的显存换通信权衡。',
+      tags: ['张量并行（TP）与集合通信', 'ZeRO-1/2/3 显存切分策略']
+    },
+    {
+      month: 12,
+      inWeek: true,
+      kind: '书籍',
+      date: '12 月 23 日',
+      tree: '408 考研',
+      venue: '王道计算机组成原理 · 第 3 章',
+      gain: '巩固 +10',
+      title: '《王道计算机组成原理》存储系统综合复盘',
+      note: '串讲 Cache 组相联地址划分、TLB 命中率计算与缺页异常处理时序。',
+      tags: ['虚拟内存 · 页表与 TLB 命中', 'Cache 组相联映射与替换策略']
+    },
+    {
+      month: 12,
+      inWeek: false,
+      kind: '博客',
+      date: '12 月 22 日',
+      tree: 'MIT 11-768',
+      venue: 'anthropic.com/engineering',
+      gain: '修正误区 · +15',
+      title: 'Anthropic Engineering · 《Building Effective Agent Harnesses》',
+      note: '修正了“靠系统提示词就能约束高风险操作”的误区，建立工具层最小权限与沙箱硬隔离原则。',
+      tags: ['智能体 Harness 与权限隔离', '沙箱执行与最小权限设计']
+    },
+    {
+      month: 12,
+      inWeek: false,
+      kind: '论文',
+      date: '12 月 20 日',
+      tree: 'CS 336',
+      venue: 'NeurIPS · Tri Dao et al.',
+      gain: '掌握度 85 · 含感悟',
+      title: '《FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness》',
+      note: '推导在线 Softmax 指数差重标定，彻底分清 HBM 带宽墙与理论 FLOPs 的主次矛盾。',
+      tags: ['FlashAttention · 在线 Softmax', 'HBM 带宽墙与 Roofline 模型']
+    },
+    {
+      month: 12,
+      inWeek: false,
+      kind: '书籍',
+      date: '12 月 18 日',
+      tree: '线性代数',
+      venue: 'Gilbert Strang · 第 7 章',
+      gain: '掌握度 90 · 含感悟',
+      title: '《Introduction to Linear Algebra》（Fifth Edition）',
+      note: '从正交旋转与主轴缩放打通 SVD 几何本质，并串联到 Eckart-Young 最优低秩近似。',
+      tags: ['奇异值分解（SVD）几何本质', 'Eckart-Young 最优低秩近似']
+    },
+    {
+      month: 12,
+      inWeek: false,
+      kind: '网页',
+      date: '12 月 14 日',
+      tree: 'MIT 11-768',
+      venue: 'modelcontextprotocol.io',
+      gain: '巩固 +10',
+      title: '模型上下文协议（MCP）官方规范与 SEP 提案目录',
+      note: '查阅 Streamable HTTP 传输规范与工具调用权限边界，梳理 MCP Server 与客户端解耦方式。',
+      tags: ['MCP 模型上下文协议与 SEP', '工具调用参数校验与自愈重试']
+    },
+    {
+      month: 12,
+      inWeek: false,
+      kind: '书籍',
+      date: '12 月 08 日',
+      tree: '408 考研',
+      venue: 'Randal E. Bryant · 第 9 章',
+      gain: '修正误区 · 掌握 90',
+      title: '《深入理解计算机系统（CSAPP）》虚拟内存专题',
+      note: '结合 408 历年大题彻底区分 TLB 缺失与缺页异常，将存储层次统一为局部性缓存结构。',
+      tags: ['虚拟内存 · 页表与 TLB 命中', 'Cache 组相联映射与替换策略']
+    },
+
+    /* 11 月 */
+    {
+      month: 11,
+      inWeek: false,
+      kind: '网页',
+      date: '11 月 29 日',
+      tree: '408 考研',
+      venue: 'RFC 5681 & MDN Docs',
+      gain: '巩固 +15',
+      title: 'TCP 拥塞控制规范与 HTTP/2 多路复用技术文档',
+      note: '对照抓包实验复习慢启动阈值变化规律，并理解应用层多路复用为何仍受底层 TCP 队头阻塞限制。',
+      tags: ['TCP 拥塞控制与慢启动阈值', 'HTTP/2 多路复用与队头阻塞']
+    },
+    {
+      month: 11,
+      inWeek: false,
+      kind: '书籍',
+      date: '11 月 26 日',
+      tree: '高等数学',
+      venue: '同济大学数学系 · 第三章',
+      gain: '掌握度 90 · 含感悟',
+      title: '《高等数学（第八版）》泰勒展开与二阶近似专题',
+      note: '把一元泰勒多项式与多元海森矩阵局部二次近似串联，彻底看清梯度下降与牛顿法的步长来源。',
+      tags: ['泰勒展开与局部多项式拟合', '海森矩阵与凸优化二阶条件']
+    },
+    {
+      month: 11,
+      inWeek: false,
+      kind: '博客',
+      date: '11 月 19 日',
+      tree: 'CS 336',
+      venue: 'pytorch.org/blog',
+      gain: '新增 1 节点 · +15',
+      title: 'PyTorch Dev Blog · 《Accelerating Attention with Triton Block Kernels》',
+      note: '跟着教程拆解 Triton 分块加载与算子融合技巧，理解减少中间张量写回的关键收益。',
+      tags: ['Triton 分块与算子融合', 'HBM 带宽墙与 Roofline 模型']
+    },
+    {
+      month: 11,
+      inWeek: false,
+      kind: '论文',
+      date: '11 月 14 日',
+      tree: 'CS 336',
+      venue: 'SOSP · vLLM Team',
+      gain: '掌握度 75 · 含感悟',
+      title: '《Efficient Memory Management for LLM Serving with PagedAttention》',
+      note: '将操作系统虚拟内存分页思想迁移到 KV Cache 显存块管理，消除长短句混排下的显存碎片。',
+      tags: ['PagedAttention 分页显存管理', 'KV Cache 与 Prefill / Decode']
+    },
+
+    /* 10 月 */
+    {
+      month: 10,
+      inWeek: false,
+      kind: '书籍',
+      date: '10 月 28 日',
+      tree: '高等数学',
+      venue: '同济大学数学系 · 第九章',
+      gain: '修正误区 · 掌握 90',
+      title: '《高等数学（第八版）》多元函数微分学与反例选讲',
+      note: '通过反例厘清“各方向导数存在”并不等价于“可微”，把雅可比矩阵与反向传播链式法则打通。',
+      tags: ['梯度、方向导数与全微分', '雅可比矩阵与链式法则推广']
+    },
+    {
+      month: 10,
+      inWeek: false,
+      kind: '网页',
+      date: '10 月 22 日',
+      tree: '线性代数',
+      venue: 'ocw.mit.edu · MIT 18.06',
+      gain: '修正误区 · +15',
+      title: 'MIT 18.06 Lecture Notes · Projections & Least Squares',
+      note: '从列空间正交投影重新推导正规方程，理解投影矩阵的幂等性与对称性几何含义。',
+      tags: ['最小二乘投影与正规方程', '四个基本子空间与正交补']
+    },
+    {
+      month: 10,
+      inWeek: false,
+      kind: '博客',
+      date: '10 月 14 日',
+      tree: 'MIT 11-768',
+      venue: 'lilianweng.github.io',
+      gain: '新增 2 节点 · +20',
+      title: 'Lil’Log · 《LLM Powered Autonomous Agents》',
+      note: '系统梳理任务规划、工具调用与长期记忆三大模块，明确 ReAct 循环与外部记忆检索的边界。',
+      tags: ['ReAct 推理—行动闭环', '长周期上下文压缩与记忆衰减']
+    },
+    {
+      month: 10,
+      inWeek: false,
+      kind: '论文',
+      date: '10 月 08 日',
+      tree: 'CS 336',
+      venue: 'SC · Microsoft DeepSpeed',
+      gain: '掌握度 80 · 含感悟',
+      title: '《ZeRO: Memory Optimizations Toward Training Trillion Parameter Models》',
+      note: '手算优化器状态、梯度与参数三阶段切分的显存收益与通信增量，建立分布式训练估算直觉。',
+      tags: ['ZeRO-1/2/3 显存切分策略', '张量并行（TP）与集合通信']
+    },
+
+    /* 9 月 */
+    {
+      month: 9,
+      inWeek: false,
+      kind: '博客',
+      date: '09 月 27 日',
+      tree: '高等数学',
+      venue: '3blue1brown.com',
+      gain: '含 2 条感悟',
+      title: '3Blue1Brown · 《Essence of Calculus & Multivariable Gradients》',
+      note: '建立泰勒展开局部多项式逼近与海森矩阵鞍点判别的直观几何图像。',
+      tags: ['泰勒展开与局部多项式拟合', '海森矩阵与凸优化二阶条件']
+    },
+    {
+      month: 9,
+      inWeek: false,
+      kind: '网页',
+      date: '09 月 19 日',
+      tree: 'CS 336',
+      venue: 'stanford-cs336.github.io',
+      gain: '新增 2 节点 · +20',
+      title: 'Stanford CS336 Lecture 5 · GPU Hardware & Memory Hierarchy',
+      note: '初次梳理 GPU 计算单元、片上 SRAM 与高带宽显存 HBM 的带宽量级差异。',
+      tags: ['FlashAttention · 在线 Softmax', 'HBM 带宽墙与 Roofline 模型']
+    },
+    {
+      month: 9,
+      inWeek: false,
+      kind: '书籍',
+      date: '09 月 11 日',
+      tree: '408 考研',
+      venue: '王道数据结构 · 第 7 章',
+      gain: '巩固 +15',
+      title: '《王道数据结构考研复习指导》平衡树与 B+ 树专题',
+      note: '对比红黑树旋转代价与 B+ 树多路扇出对磁盘 I/O 次数的影响，打通数据库索引结构。',
+      tags: ['红黑树与 B+ 树查询复杂度', 'Dijkstra 与最短路松弛条件']
+    },
+
+    /* 6 月 */
+    {
+      month: 6,
+      inWeek: false,
+      kind: '书籍',
+      date: '06 月 18 日',
+      tree: '408 考研',
+      venue: '王道计算机组成原理 · 第 5 章',
+      gain: '巩固 +15',
+      title: '《王道计算机组成原理》CPU 五级流水线与冒险处理',
+      note: '系统区分结构冒险、数据冒险与控制冒险，弄清旁路转发与分支预测如何减少流水线停顿。',
+      tags: ['五级流水线冒险与转发旁路', '信号量 PV 操作与死锁条件']
+    },
+    {
+      month: 6,
+      inWeek: false,
+      kind: '网页',
+      date: '06 月 12 日',
+      tree: '线性代数',
+      venue: 'ocw.mit.edu · MIT 18.06',
+      gain: '巩固 +20',
+      title: 'MIT OpenCourseWare 18.06 · Four Fundamental Subspaces 讲义',
+      note: '系统梳理行空间、列空间、零空间与左零空间的正交补关系，补齐秩—零度定理的几何图像。',
+      tags: ['四个基本子空间与正交补', '秩—零度定理与信息压缩']
+    },
+    {
+      month: 6,
+      inWeek: false,
+      kind: '论文',
+      date: '06 月 06 日',
+      tree: 'CS 336',
+      venue: 'NeurIPS · Vaswani et al.',
+      gain: '巩固 +15',
+      title: '《Attention Is All You Need》多头注意力与缩放因子复盘',
+      note: '重推点积缩放系数 1/√d 防止 Softmax 梯度饱和的方差证明，衔接后续长上下文演进。',
+      tags: ['KV Cache 与 Prefill / Decode', 'FlashAttention · 在线 Softmax']
+    }
+  ];
+
   let currentRange = 'year';
+  let currentMonth = '12';
   let currentFilter = 'all';
+  let timelineExpanded = false;
 
   const kpiNodesEl = document.querySelector('[data-kpi-nodes]');
   const kpiReviewsEl = document.querySelector('[data-kpi-reviews]');
   const kpiSourcesEl = document.querySelector('[data-kpi-sources]');
   const kpiBreakdownEl = document.querySelector('[data-kpi-breakdown]');
   const timelineListEl = document.querySelector('[data-timeline-list]');
+  const timelineMoreWrapEl = document.querySelector('[data-timeline-more-wrap]');
+  const timelineMoreBtnEl = document.querySelector('[data-timeline-more]');
   const heatmapGridEl = document.querySelector('[data-heatmap-grid]');
   const heatmapMonthsEl = document.querySelector('[data-heatmap-months]');
   const heatmapSummaryEl = document.querySelector('[data-heatmap-summary]');
@@ -1278,36 +1528,104 @@
     }
   }
 
+  function getMonthPool() {
+    if (currentRange === 'week' && currentMonth === '12') {
+      return allTimelineItems.filter((it) => it.inWeek);
+    }
+    if (currentMonth === 'all') {
+      return allTimelineItems;
+    }
+    const targetMonth = Number(currentMonth);
+    return allTimelineItems.filter((it) => it.month === targetMonth);
+  }
+
+  function updateFilterCounts(pool) {
+    document.querySelectorAll('[data-filter]').forEach((btn) => {
+      const f = btn.dataset.filter;
+      const count = f === 'all' ? pool.length : pool.filter((it) => it.kind === f).length;
+      const base = f === 'all' ? '全部' : f;
+      btn.textContent = `${base} (${count})`;
+    });
+  }
+
+  function syncMonthChips() {
+    document.querySelectorAll('[data-month]').forEach((btn) => {
+      const active = btn.dataset.month === currentMonth;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+  }
+
   function renderTimeline() {
     if (!timelineListEl) return;
-    const items = rangeData[currentRange].timeline.filter(
-      (item) => currentFilter === 'all' || item.kind === currentFilter
-    );
-    if (!items.length) {
-      timelineListEl.innerHTML = '<div class="timeline-item"><p class="timeline-source-title">当前时间范围下暂无该分类记录，试试切换到「全部」或「近一年」。</p></div>';
+    const pool = getMonthPool();
+    const filtered = pool.filter((item) => currentFilter === 'all' || item.kind === currentFilter);
+    updateFilterCounts(pool);
+    syncMonthChips();
+
+    if (!filtered.length) {
+      timelineListEl.innerHTML =
+        '<li class="timeline-entry"><span class="tl-date-col mono">—</span><span class="tl-rail-col"><span class="tl-node-dot"></span></span><article class="timeline-item"><p class="timeline-source-title">该月份下暂无此分类记录，试试切换为「全部」或其他月份。</p></article></li>';
+      if (timelineMoreWrapEl) timelineMoreWrapEl.hidden = true;
       return;
     }
-    timelineListEl.innerHTML = items
+
+    const previewLimit = 2;
+    const shouldClamp = !timelineExpanded && filtered.length > previewLimit;
+    const visible = shouldClamp ? filtered.slice(0, previewLimit) : filtered;
+
+    timelineListEl.innerHTML = visible
       .map(
         (item) => `
-      <article class="timeline-item">
-        <div class="timeline-meta">
-          <span class="kind-badge kind-${item.kind}">${item.kind}</span>
-          <span class="mono">${item.date}</span>
-        </div>
-        <h4 class="timeline-source-title">${item.title}</h4>
-        <div class="timeline-tags">
-          ${item.tags.map((t) => `<span class="timeline-tag">${t}</span>`).join('')}
-        </div>
-      </article>
+      <li class="timeline-entry">
+        <span class="tl-date-col mono">${item.date}</span>
+        <span class="tl-rail-col" aria-hidden="true">
+          <span class="tl-node-dot tl-dot-${item.kind}"></span>
+        </span>
+        <article class="timeline-item">
+          <div class="timeline-meta">
+            <div class="timeline-meta-left">
+              <span class="kind-badge kind-${item.kind}">${item.kind}</span>
+              <span class="tl-tree-pill">${item.tree}</span>
+              <span class="tl-venue">${item.venue}</span>
+            </div>
+            <span class="tl-gain mono">${item.gain}</span>
+          </div>
+          <h4 class="timeline-source-title">${item.title}</h4>
+          <p class="tl-note">${item.note}</p>
+          <div class="timeline-tags">
+            ${item.tags.map((t) => `<span class="timeline-tag">${t}</span>`).join('')}
+          </div>
+        </article>
+      </li>
     `
       )
       .join('');
+
+    if (timelineMoreWrapEl && timelineMoreBtnEl) {
+      if (filtered.length > previewLimit) {
+        timelineMoreWrapEl.hidden = false;
+        const remain = filtered.length - previewLimit;
+        timelineMoreBtnEl.textContent = timelineExpanded
+          ? '收起其余记录 ↑'
+          : `展开其余 ${remain} 条足迹 ↓`;
+      } else {
+        timelineMoreWrapEl.hidden = true;
+      }
+    }
+  }
+
+  if (timelineMoreBtnEl) {
+    timelineMoreBtnEl.addEventListener('click', () => {
+      timelineExpanded = !timelineExpanded;
+      renderTimeline();
+    });
   }
 
   function renderRange() {
     const data = rangeData[currentRange];
     if (!data) return;
+    timelineExpanded = false;
     kpiNodesEl.textContent = data.nodes;
     kpiReviewsEl.textContent = data.reviews;
     kpiSourcesEl.textContent = data.sources;
@@ -1326,13 +1644,30 @@
   document.querySelectorAll('[data-range]').forEach((btn) => {
     btn.addEventListener('click', () => {
       currentRange = btn.dataset.range;
+      if (currentRange === 'week' || currentRange === 'month') {
+        currentMonth = '12';
+      }
       renderRange();
+    });
+  });
+
+  document.querySelectorAll('[data-month]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      currentMonth = btn.dataset.month;
+      timelineExpanded = false;
+      if (currentMonth !== '12' && currentRange !== 'year') {
+        currentRange = 'year';
+        renderRange();
+      } else {
+        renderTimeline();
+      }
     });
   });
 
   document.querySelectorAll('[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       currentFilter = btn.dataset.filter;
+      timelineExpanded = false;
       document.querySelectorAll('[data-filter]').forEach((b) => {
         b.classList.toggle('is-active', b.dataset.filter === currentFilter);
       });
