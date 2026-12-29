@@ -1230,13 +1230,22 @@ body {
   gap: 6px;
 }
 
-.cg-sync-delta {
-  font-size: 0.72rem;
+.cg-sync-delta,
+.cg-sync-warn {
+  font-size: 0.71rem;
   font-weight: 600;
-  color: var(--accent);
-  background: var(--accent-soft);
   padding: 1px 7px;
   border-radius: 999px;
+}
+
+.cg-sync-delta {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cg-sync-warn {
+  color: var(--warm);
+  background: var(--warm-soft);
 }
 
 .cg-sync-caret {
@@ -1259,7 +1268,7 @@ body {
 
 .cg-sync-row {
   display: grid;
-  grid-template-columns: 56px 1fr;
+  grid-template-columns: 60px 1fr;
   gap: 8px;
   align-items: baseline;
 }
@@ -1269,6 +1278,9 @@ body {
   font-weight: 600;
   color: var(--ink-muted);
 }
+
+.cg-key-insight { color: var(--accent); }
+.cg-key-mis { color: var(--warm); }
 
 .cg-sync-row p {
   margin: 0;

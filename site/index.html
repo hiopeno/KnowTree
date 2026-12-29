@@ -263,7 +263,7 @@
           <div class="scenario-copy">
             <span class="scenario-kicker">场景一 · 日常问答与读论文，无感长树</span>
             <h3>不用改变习惯，知识会自己长出来</h3>
-            <p>不需要打开任何新软件，也不用改变你每天和 AI 对话的习惯。在熟悉的聊天窗口里直接提问，OneTree 会作为静默 Skill 在思考阶段自动读取你的掌握深浅、跳过早已熟悉的基础铺垫，并在回答后悄然记下新收获与原文出处。</p>
+            <p>不需要打开任何新软件，也不用改变你每天和 AI 对话的习惯。在熟悉的聊天窗口里随口抛出你的理解与追问，OneTree 会作为静默 Skill 在后台自动捕捉你灵光一现的<strong>个人感悟</strong>，同时把对话中暴露的<strong>历史误区</strong>与原论文出处一并收拢进你的知识树。</p>
             <div class="interactive-cue">
               <span class="cue-dot"></span>
               <span>点击「已思考 · 调用 OneTree」或底部同步微条可折叠 / 展开详情</span>
@@ -271,7 +271,7 @@
           </div>
 
           <div class="showcase-stage showcase-chat">
-            <div class="cg-window" aria-label="原生对话界面示例：日常问答无感沉淀">
+            <div class="cg-window" aria-label="原生对话界面示例：日常问答自动记录个人感悟与历史误区">
               <!-- Native ChatGPT Top Bar -->
               <div class="cg-topbar">
                 <div class="cg-model-pill">
@@ -289,36 +289,36 @@
               <!-- Message Thread -->
               <div class="cg-thread">
                 <div class="cg-turn-user">
-                  <div class="cg-user-pill">读 FlashAttention 论文时有个地方一直没转过弯：分块计算注意力时还不知道整行的最大值和分母，在线 Softmax（Online Softmax）怎么做到结果和全局 Softmax 完全等价？</div>
+                  <div class="cg-user-pill">刚啃完 LoRA 论文，我觉得它用很小的秩就能逼近全量微调，本质不只是省显存——而是下游任务的参数更新量 ΔW 本身就落在极低维的内在子空间里，低秩约束反而成了一种结构正则化，能抑制微调时的灾难性遗忘。不过多挂了低秩旁路，线上推理每次前向都要多算一遍，响应速度应该会变慢吧？</div>
                 </div>
 
                 <div class="cg-turn-ai">
                   <!-- Native Thinking + Skill Call Trace -->
                   <div class="cg-thought is-open" data-cg-thought>
                     <button type="button" class="cg-thought-trigger" data-cg-thought-toggle aria-expanded="true">
-                      <span>已思考 3 秒 · 调用 OneTree</span>
+                      <span>已思考 4 秒 · 调用 OneTree</span>
                       <svg class="cg-chevron" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
                     </button>
                     <div class="cg-thought-body">
                       <div class="cg-step">
                         <span class="cg-tool-chip">OneTree · 读取知识树</span>
-                        <p>命中「FlashAttention · 在线 Softmax」（当前掌握度 <span class="mono">10</span>）；用户已熟悉标准 Softmax 与分块矩阵乘。</p>
+                        <p>命中「大模型微调 › LoRA 低秩适配」（当前掌握度 <span class="mono">30</span>）；识别到 1 条高深度「个人感悟」与 1 处典型「历史误区」。</p>
                       </div>
                       <div class="cg-step">
                         <span class="cg-think-label">思考</span>
-                        <p>跳过基础公式铺垫，直接讲清流式维护最大值与归一化分母的指数差重标定技巧，并在答后沉淀知识点与论文出处。</p>
+                        <p>肯定用户对「低维内在子空间 + 结构正则化缓解灾难性遗忘」的深层判断并记入个人感悟；纠正“推理必变慢”的误区（部署前可将低秩乘积合并回原权重，零额外延迟），同步记入历史误区。</p>
                       </div>
                     </div>
                   </div>
 
                   <!-- Native Markdown Response -->
                   <div class="cg-prose">
-                    <p>你对标准 Softmax 和分块矩阵乘已经很熟，这里跳过基础推导，直接看<strong>在线 Softmax</strong> 做到严格等价的两个核心步骤：</p>
+                    <p>前半段的理解抓到了 LoRA 最核心的理论根基，不过最后关于线上推理速度的推断有个常见误区：</p>
                     <ol class="cg-list">
-                      <li><strong>只维护两个流式标量</strong>：遍历分块时，仅记录「当前已见最大分数」与「对应归一化分母」，无需缓存整行注意力分数。</li>
-                      <li><strong>按指数差统一重标定</strong>：每读入新分块，用新旧最大值的指数差对之前累积的输出与分母做一次缩放修正，再叠加当前分块贡献。</li>
+                      <li><strong>洞察很深</strong>：把「任务更新量 ΔW 位于低维内在子空间」与「低秩约束充当结构正则化、抑制灾难性遗忘」打通，正解释了为什么 LoRA 在中小数据微调时往往比全量微调更稳健。</li>
+                      <li><strong>推理不会变慢</strong>：部署前可以直接将低秩旁路的乘积加回原权重矩阵，前向计算维度与原模型完全一致，<strong>线上推理零额外延迟</strong>。</li>
                     </ol>
-                    <p>因此无需把完整注意力矩阵写回高带宽显存（HBM），遍历完所有分块后的输出与全局 Softmax 严格等价。</p>
+                    <p>只有在需要同时服务多个不同 LoRA 适配器做动态热切换时，才会保留旁路单独计算。</p>
                   </div>
 
                   <!-- Understated Native Skill Sync Disclosure -->
@@ -330,21 +330,26 @@
                           <path d="M10 10.6C10 7.7 12.1 5.6 15 5.4C14.8 8.3 12.8 10.4 10 10.6Z" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
                           <path d="M10 12.2C10 9.8 8.2 8.1 5.8 8C5.9 10.4 7.7 12 10 12.2Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
                         </svg>
-                        <span class="cg-sync-path">已同步至 OneTree · <strong>FlashAttention · 在线 Softmax</strong></span>
+                        <span class="cg-sync-path">已同步至 OneTree · <strong>LoRA 低秩适配</strong></span>
                       </span>
                       <span class="cg-sync-right">
-                        <span class="cg-sync-delta mono">10 → 20 (+10)</span>
+                        <span class="cg-sync-delta">感悟 +1</span>
+                        <span class="cg-sync-warn">误区 +1</span>
                         <svg class="cg-sync-caret" viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
                       </span>
                     </button>
                     <div class="cg-sync-body">
                       <div class="cg-sync-row">
-                        <span class="cg-sync-key">沉淀要点</span>
-                        <p>分块遍历时流式维护最大值与归一化分母，读入新块时按指数差统一重标定，无需物化完整注意力矩阵即可与全局 Softmax 等价。</p>
+                        <span class="cg-sync-key cg-key-insight">个人感悟</span>
+                        <p>LoRA 有效的深层原因在于任务更新量 ΔW 落在低维内在子空间内；低秩约束兼具结构正则化作用，有助于缓解微调时的灾难性遗忘。</p>
+                      </div>
+                      <div class="cg-sync-row">
+                        <span class="cg-sync-key cg-key-mis">历史误区</span>
+                        <p>曾误以为 LoRA 线上推理必须每次额外计算低秩旁路导致变慢，实际部署前可合并回原权重，推理零额外延迟。</p>
                       </div>
                       <div class="cg-sync-row">
                         <span class="cg-sync-key">关联文献</span>
-                        <p>论文 · FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</p>
+                        <p>论文 · LoRA: Low-Rank Adaptation of Large Language Models</p>
                       </div>
                     </div>
                   </div>
