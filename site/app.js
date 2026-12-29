@@ -576,7 +576,384 @@
   renderPlazaCards();
   renderPlazaDetail();
 
-  /* ---------- Scenario 4: Range Switcher + 365-Day Heatmap + Timeline ---------- */
+  /* ---------- Scenario 4A: Interactive Horizontal SVG Mastery Tree ---------- */
+  const masteryTrees = [
+    {
+      id: 'cs336',
+      tab: 'CS 336 大模型系统',
+      rootTitle: 'CS 336',
+      rootSub: '大模型系统与训练',
+      modules: [
+        {
+          name: 'GPU 硬件与算子优化',
+          leaves: [
+            { name: 'FlashAttention · 在线 Softmax', score: 85, updated: '12 月 20 日', meta: '2 条个人感悟 · 1 条已修正误区' },
+            { name: 'HBM 带宽墙与 Roofline 模型', score: 80, updated: '12 月 16 日', meta: '1 条个人感悟 · 已通过巩固检验' },
+            { name: 'Triton 分块与算子融合', score: 55, updated: '12 月 11 日', meta: '1 条已修正误区 · 来自 CS336 作业' },
+            { name: 'FP8 混合精度与动态缩放', score: 25, updated: '12 月 04 日', meta: '初次接触 · 来自 DeepSeek-V3 报告' }
+          ]
+        },
+        {
+          name: '分布式并行与通信',
+          leaves: [
+            { name: 'ZeRO-1/2/3 显存切分策略', score: 80, updated: '12 月 14 日', meta: '2 条个人感悟 · 熟练掌握通信开销' },
+            { name: '张量并行（TP）与集合通信', score: 65, updated: '12 月 09 日', meta: '1 条个人感悟 · AllReduce 瓶颈分析' },
+            { name: '流水线并行与 1F1B 气泡优化', score: 45, updated: '11 月 28 日', meta: '1 条已修正误区 · 建议本周巩固' },
+            { name: 'Expert Parallelism 负载均衡', score: 0, updated: '尚未点亮', meta: '待探索节点 · 建议对照前沿论文学习' }
+          ]
+        },
+        {
+          name: '长上下文与高效推理',
+          leaves: [
+            { name: 'KV Cache 与 Prefill / Decode', score: 90, updated: '12 月 24 日', meta: '2 条个人感悟 · 核心原理透彻' },
+            { name: '因果编码器—解码器（CED）', score: 60, updated: '12 月 25 日', meta: '1 条个人感悟 · 来自 DeepSeek-V4.1-Flash' },
+            { name: 'PagedAttention 分页显存管理', score: 75, updated: '12 月 02 日', meta: '1 条个人感悟 · 来自 vLLM 论文' },
+            { name: '投机采样（Speculative Decoding）', score: 30, updated: '11 月 21 日', meta: '略有印象 · 尚缺工程落地复盘' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'mit11768',
+      tab: 'MIT 11-768 智能体',
+      rootTitle: 'MIT 11-768',
+      rootSub: '智能体系统前沿',
+      modules: [
+        {
+          name: '核心循环与工具协议',
+          leaves: [
+            { name: 'ReAct 推理—行动闭环', score: 90, updated: '12 月 10 日', meta: '1 条个人感悟 · 熟练应用' },
+            { name: 'MCP 模型上下文协议与 SEP', score: 75, updated: '12 月 14 日', meta: '1 条个人感悟 · 来自官方规范' },
+            { name: '工具调用参数校验与自愈重试', score: 60, updated: '12 月 06 日', meta: '1 条已修正误区 · 来自项目实战' },
+            { name: '多智能体状态同步与任务路由', score: 20, updated: '11 月 29 日', meta: '略有印象 · 建议结合 Swarm 案例深化' }
+          ]
+        },
+        {
+          name: 'Harness 与安全边界',
+          leaves: [
+            { name: '智能体 Harness 与权限隔离', score: 80, updated: '12 月 22 日', meta: '2 条个人感悟 · 1 条已修正误区' },
+            { name: '沙箱执行与最小权限设计', score: 70, updated: '12 月 15 日', meta: '1 条个人感悟 · 硬边界优先于提示词' },
+            { name: '长周期上下文压缩与记忆衰减', score: 50, updated: '12 月 03 日', meta: '1 条个人感悟 · 结合实战调优' },
+            { name: '轻量 Trace 与异常按需快照', score: 30, updated: '12 月 27 日', meta: '新建立验收判断边界 · 待实操巩固' }
+          ]
+        },
+        {
+          name: '评测基准与红队验证',
+          leaves: [
+            { name: 'SWE-bench 测试床隔离设计', score: 70, updated: '12 月 28 日', meta: '1 条个人感悟 · 来自 Verified 分析' },
+            { name: '独立判分与防模型自评偏差', score: 65, updated: '12 月 23 日', meta: '1 条已修正误区 · 红队交叉检验' },
+            { name: '轨迹失败归因与回归集构建', score: 35, updated: '12 月 01 日', meta: '略有印象 · 待结合评测脚本复习' },
+            { name: '在线奖励建模（Process Reward）', score: 0, updated: '尚未点亮', meta: '待探索节点 · 后续专题补充' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'calculus',
+      tab: '高等数学',
+      rootTitle: '高等数学',
+      rootSub: '微积分与几何直觉',
+      modules: [
+        {
+          name: '极限与一元微积分',
+          leaves: [
+            { name: 'ε-δ 语言与局部逼近思想', score: 85, updated: '11 月 12 日', meta: '2 条个人感悟 · 概念扎实' },
+            { name: '泰勒展开与局部多项式拟合', score: 90, updated: '11 月 26 日', meta: '2 条个人感悟 · 贯穿优化推导' },
+            { name: '中值定理家族的几何联系', score: 70, updated: '10 月 19 日', meta: '1 条个人感悟 · 熟练应用' },
+            { name: '反常积分敛散性判别', score: 45, updated: '10 月 08 日', meta: '1 条已修正误区 · 建议考前复盘' }
+          ]
+        },
+        {
+          name: '多元微分与梯度优化',
+          leaves: [
+            { name: '梯度、方向导数与全微分', score: 90, updated: '12 月 05 日', meta: '2 条个人感悟 · 1 条已修正误区' },
+            { name: '雅可比矩阵与链式法则推广', score: 80, updated: '12 月 12 日', meta: '1 条个人感悟 · 与反向传播贯通' },
+            { name: '海森矩阵与凸优化二阶条件', score: 60, updated: '11 月 30 日', meta: '1 条个人感悟 · 鞍点判别清晰' },
+            { name: '拉格朗日乘子法几何直觉', score: 50, updated: '11 月 15 日', meta: '熟悉等高线相切含义' }
+          ]
+        },
+        {
+          name: '重积分与场论基础',
+          leaves: [
+            { name: '极坐标与球坐标换元雅可比', score: 65, updated: '10 月 28 日', meta: '1 条个人感悟 · 面积微元缩放直觉' },
+            { name: '格林公式与环量—旋度联系', score: 40, updated: '10 月 14 日', meta: '略有印象 · 边界与内部转化' },
+            { name: '高斯散度定理与通量守恒', score: 25, updated: '09 月 29 日', meta: '初次建立物理图像' },
+            { name: '斯托克斯公式统一形式', score: 0, updated: '尚未点亮', meta: '待探索节点 · 后续补齐' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'linalg',
+      tab: '线性代数',
+      rootTitle: '线性代数',
+      rootSub: '空间变换与分解',
+      modules: [
+        {
+          name: '向量空间与线性映射',
+          leaves: [
+            { name: '矩阵作为空间线性变换', score: 90, updated: '11 月 18 日', meta: '2 条个人感悟 · 几何直觉透彻' },
+            { name: '四个基本子空间与正交补', score: 85, updated: '11 月 24 日', meta: '1 条个人感悟 · Strang 主线贯通' },
+            { name: '秩—零度定理与信息压缩', score: 80, updated: '11 月 09 日', meta: '1 条个人感悟 · 熟练应用' },
+            { name: '最小二乘投影与正规方程', score: 70, updated: '10 月 22 日', meta: '1 条已修正误区 · 投影矩阵性质' }
+          ]
+        },
+        {
+          name: '特征分析与二次型',
+          leaves: [
+            { name: '特征值、特征向量与不变方向', score: 85, updated: '12 月 01 日', meta: '2 条个人感悟 · 动力系统视角' },
+            { name: '实对称矩阵正交对角化（谱定理）', score: 75, updated: '11 月 20 日', meta: '1 条个人感悟 · 正交主轴分解' },
+            { name: '正定矩阵与能量椭圆面', score: 60, updated: '11 月 06 日', meta: '熟悉判别条件与凸性关联' },
+            { name: '若尔当标准型与亏损矩阵', score: 20, updated: '10 月 11 日', meta: '略有印象 · 仅掌握核心概念' }
+          ]
+        },
+        {
+          name: '奇异值与低秩近似',
+          leaves: [
+            { name: '奇异值分解（SVD）几何本质', score: 90, updated: '12 月 18 日', meta: '2 条个人感悟 · 1 条已修正误区' },
+            { name: 'Eckart-Young 最优低秩近似', score: 80, updated: '12 月 18 日', meta: '1 条个人感悟 · LoRA 与 PCA 共同底座' },
+            { name: 'LoRA 低秩更新与内在子空间', score: 70, updated: '12 月 26 日', meta: '1 条个人感悟 · 1 条已修正误区' },
+            { name: '伪逆（Moore-Penrose）求解', score: 30, updated: '11 月 02 日', meta: '略有印象 · 待结合数值计算复习' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'kaoyan408',
+      tab: '408 考研',
+      rootTitle: '408 考研',
+      rootSub: '计科四大核心基础',
+      modules: [
+        {
+          name: '数据结构与算法',
+          leaves: [
+            { name: '红黑树与 B+ 树查询复杂度', score: 85, updated: '12 月 13 日', meta: '1 条个人感悟 · 数据库索引贯通' },
+            { name: 'Dijkstra 与最短路松弛条件', score: 80, updated: '11 月 27 日', meta: '1 条已修正误区 · 负权边边界' },
+            { name: 'KMP 前缀函数与状态转移', score: 60, updated: '11 月 19 日', meta: '1 条已修正误区 · next 数组推导' },
+            { name: '外部排序与败者树归并', score: 30, updated: '10 月 25 日', meta: '略有印象 · 建议刷两道真题巩固' }
+          ]
+        },
+        {
+          name: '计组与操作系统',
+          leaves: [
+            { name: '虚拟内存 · 页表与 TLB 命中', score: 90, updated: '12 月 08 日', meta: '2 条个人感悟 · 1 条已修正误区' },
+            { name: 'Cache 组相联映射与替换策略', score: 80, updated: '12 月 04 日', meta: '1 条个人感悟 · 局部性原理清晰' },
+            { name: '信号量 PV 操作与死锁条件', score: 65, updated: '11 月 22 日', meta: '1 条已修正误区 · 经典同步问题' },
+            { name: '五级流水线冒险与转发旁路', score: 45, updated: '11 月 07 日', meta: '熟悉数据冒险与控制冒险区别' }
+          ]
+        },
+        {
+          name: '计算机网络协议',
+          leaves: [
+            { name: 'TCP 拥塞控制与慢启动阈值', score: 85, updated: '12 月 11 日', meta: '1 条个人感悟 · 抓包验证清晰' },
+            { name: 'HTTP/2 多路复用与队头阻塞', score: 70, updated: '11 月 29 日', meta: '1 条个人感悟 · 理解 QUIC 动机' },
+            { name: '路由聚合（CIDR）与最长前缀匹配', score: 55, updated: '11 月 14 日', meta: '真题正确率稳定' },
+            { name: 'BGP 路径向量与自治系统策略', score: 15, updated: '10 月 16 日', meta: '略有印象 · 待考前集中串讲' }
+          ]
+        }
+      ]
+    }
+  ];
+
+  let activeMasteryTreeId = masteryTrees[0].id;
+  let activeLeafKey = '0-0';
+
+  const treeSwitcherEl = document.querySelector('[data-tree-switcher]');
+  const masterySummaryEl = document.querySelector('[data-mastery-summary]');
+  const masterySvgEl = document.querySelector('[data-mastery-svg]');
+  const miBadgeEl = document.querySelector('[data-mi-badge]');
+  const miPathEl = document.querySelector('[data-mi-path]');
+  const miMetaEl = document.querySelector('[data-mi-meta]');
+
+  function getMasteryTier(score) {
+    if (score >= 80) return { tier: 3, label: '掌握' };
+    if (score >= 40) return { tier: 2, label: '熟悉' };
+    if (score > 0) return { tier: 1, label: '略有印象' };
+    return { tier: 0, label: '未接触' };
+  }
+
+  function renderMasterySwitcher() {
+    if (!treeSwitcherEl) return;
+    treeSwitcherEl.innerHTML = masteryTrees
+      .map((t) => {
+        const active = t.id === activeMasteryTreeId;
+        return `<button type="button" class="tree-switch-btn ${active ? 'is-active' : ''}" data-mt-tree="${t.id}" role="tab" aria-selected="${active}">${t.tab}</button>`;
+      })
+      .join('');
+
+    treeSwitcherEl.querySelectorAll('[data-mt-tree]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeMasteryTreeId = btn.dataset.mtTree;
+        activeLeafKey = '0-0';
+        renderMasterySwitcher();
+        renderMasteryTree();
+      });
+    });
+  }
+
+  function highlightActiveLeaf(tree) {
+    const [selModIdx, selLeafIdx] = activeLeafKey.split('-').map(Number);
+
+    masterySvgEl.querySelectorAll('[data-trunk-mod]').forEach((el) => {
+      const active = Number(el.dataset.trunkMod) === selModIdx;
+      el.classList.toggle('is-lit', active);
+      el.classList.toggle('is-dimmed', !active);
+    });
+
+    masterySvgEl.querySelectorAll('[data-mod-idx]').forEach((el) => {
+      const active = Number(el.dataset.modIdx) === selModIdx;
+      el.classList.toggle('is-selected', active);
+      el.classList.toggle('is-dimmed', !active);
+      const rect = el.querySelector('.mt-mod-rect');
+      if (rect) {
+        rect.setAttribute('stroke', active ? 'var(--accent)' : 'var(--mt-mod-stroke)');
+        rect.setAttribute('stroke-width', active ? '1.6' : '1');
+      }
+    });
+
+    masterySvgEl.querySelectorAll('[data-leaf-edge]').forEach((el) => {
+      const active = el.dataset.leafEdge === activeLeafKey;
+      el.classList.toggle('is-lit', active);
+      el.classList.toggle('is-dimmed', !active);
+    });
+
+    masterySvgEl.querySelectorAll('[data-leaf-key]').forEach((el) => {
+      const active = el.dataset.leafKey === activeLeafKey;
+      el.classList.toggle('is-selected', active);
+      el.classList.toggle('is-dimmed', !active);
+    });
+
+    const selMod = tree.modules[selModIdx] || tree.modules[0];
+    const selLeaf = selMod.leaves[selLeafIdx] || selMod.leaves[0];
+    const selInfo = getMasteryTier(selLeaf.score);
+    if (miBadgeEl) miBadgeEl.textContent = `${selInfo.label} · ${selLeaf.score}`;
+    if (miPathEl) miPathEl.textContent = `${tree.rootTitle} › ${selMod.name} › ${selLeaf.name}`;
+    if (miMetaEl) miMetaEl.textContent = `最近更新 ${selLeaf.updated} · ${selLeaf.meta}`;
+  }
+
+  function renderMasteryTree() {
+    const tree = masteryTrees.find((t) => t.id === activeMasteryTreeId);
+    if (!tree || !masterySvgEl) return;
+
+    const allLeaves = tree.modules.flatMap((m) => m.leaves);
+    const avgScore = Math.round(allLeaves.reduce((s, l) => s + l.score, 0) / allLeaves.length);
+    const litCount = allLeaves.filter((l) => l.score > 0).length;
+
+    if (masterySummaryEl) {
+      masterySummaryEl.textContent = `综合掌握 ${avgScore} · 已点亮 ${litCount} / ${allLeaves.length} 节点`;
+    }
+
+    // Geometry constants inside viewBox 980 x 392
+    const rootX = 14;
+    const rootW = 166;
+    const rootH = 74;
+    const rootCY = 196;
+    const rootRight = rootX + rootW;
+
+    const modX = 266;
+    const modW = 186;
+    const modH = 54;
+    const modRight = modX + modW;
+    const modCenters = [71, 197, 323];
+
+    const leafX = 546;
+    const leafW = 418;
+    const leafH = 24;
+    const groupBaseY = [26, 152, 278];
+    const leafStepY = 30;
+
+    let edgesSvg = '';
+    let nodesSvg = '';
+
+    // 1. Trunk -> Module curves & Module cards
+    tree.modules.forEach((mod, mIdx) => {
+      const modAvg = Math.round(mod.leaves.reduce((s, l) => s + l.score, 0) / mod.leaves.length);
+      const modTier = getMasteryTier(modAvg).tier;
+      const my = modCenters[mIdx];
+
+      const c1x = rootRight + 44;
+      const c2x = modX - 44;
+      const trunkWidth = (1.8 + (modAvg / 100) * 1.1).toFixed(1);
+      edgesSvg += `<path class="mt-edge" data-trunk-mod="${mIdx}" d="M ${rootRight} ${rootCY} C ${c1x} ${rootCY}, ${c2x} ${my}, ${modX} ${my}" stroke="var(--mt-t${modTier}-edge)" stroke-width="${trunkWidth}" />`;
+
+      // Module -> Leaf curves & Leaf pills
+      mod.leaves.forEach((leaf, lIdx) => {
+        const ly = groupBaseY[mIdx] + lIdx * leafStepY;
+        const { tier, label } = getMasteryTier(leaf.score);
+        const key = `${mIdx}-${lIdx}`;
+
+        const lc1x = modRight + 40;
+        const lc2x = leafX - 40;
+        const dashAttr = tier === 0 ? 'stroke-dasharray="4 4"' : '';
+        const edgeW = tier === 3 ? 2.2 : 1.6;
+        edgesSvg += `<path class="mt-edge" data-leaf-edge="${key}" d="M ${modRight} ${my} C ${lc1x} ${my}, ${lc2x} ${ly}, ${leafX} ${ly}" stroke="var(--mt-t${tier}-edge)" stroke-width="${edgeW}" ${dashAttr} />`;
+
+        const barW = 46;
+        const fillW = Math.round((leaf.score / 100) * barW);
+        const barBg = tier === 3 ? 'rgba(255,255,255,0.22)' : 'var(--border)';
+        const barFill = tier === 3 ? '#FAF8F4' : `var(--mt-t${tier}-edge)`;
+        const scoreColor = tier === 3 ? 'var(--mt-t3-ink)' : 'var(--ink-secondary)';
+
+        nodesSvg += `
+          <g class="mt-leaf-group" data-leaf-key="${key}" tabindex="0" role="button" aria-label="${leaf.name}，${label} ${leaf.score}">
+            <rect class="mt-leaf-rect" x="${leafX}" y="${ly - leafH / 2}" width="${leafW}" height="${leafH}" rx="12" fill="var(--mt-t${tier}-bg)" stroke="var(--mt-t${tier}-stroke)" stroke-width="1" />
+            <circle cx="${leafX + 14}" cy="${ly}" r="3.6" fill="${tier === 3 ? '#6EE7B7' : `var(--mt-t${tier}-edge)`}" />
+            <text x="${leafX + 26}" y="${ly + 4}" font-size="11.8" font-weight="${tier >= 2 ? 600 : 500}" fill="var(--mt-t${tier}-ink)">${leaf.name}</text>
+            <rect x="${leafX + leafW - 102}" y="${ly - 2.5}" width="${barW}" height="5" rx="2.5" fill="${barBg}" />
+            ${fillW > 0 ? `<rect x="${leafX + leafW - 102}" y="${ly - 2.5}" width="${fillW}" height="5" rx="2.5" fill="${barFill}" />` : ''}
+            <text x="${leafX + leafW - 14}" y="${ly + 3.8}" text-anchor="end" font-size="11" font-weight="700" font-family="var(--font-mono)" fill="${scoreColor}">${leaf.score}</text>
+          </g>
+        `;
+      });
+
+      // Module Card
+      const modBarW = modW - 28;
+      const modFillW = Math.round((modAvg / 100) * modBarW);
+      nodesSvg += `
+        <g class="mt-mod-group" data-mod-idx="${mIdx}">
+          <rect class="mt-mod-rect" x="${modX}" y="${my - modH / 2}" width="${modW}" height="${modH}" rx="14" fill="var(--mt-mod-bg)" stroke="var(--mt-mod-stroke)" stroke-width="1" />
+          <text x="${modX + 14}" y="${my - 4}" font-size="12.5" font-weight="700" fill="var(--ink)">${mod.name}</text>
+          <text x="${modX + modW - 14}" y="${my - 4}" text-anchor="end" font-size="11" font-weight="700" font-family="var(--font-mono)" fill="var(--accent)">${modAvg}</text>
+          <rect x="${modX + 14}" y="${my + 9}" width="${modBarW}" height="5" rx="2.5" fill="var(--border)" />
+          <rect x="${modX + 14}" y="${my + 9}" width="${modFillW}" height="5" rx="2.5" fill="var(--mt-t${modTier}-edge)" />
+        </g>
+      `;
+    });
+
+    // Root Course Card
+    const rootBarW = rootW - 28;
+    const rootFillW = Math.round((avgScore / 100) * rootBarW);
+    nodesSvg += `
+      <g class="mt-root-group">
+        <rect x="${rootX}" y="${rootCY - rootH / 2}" width="${rootW}" height="${rootH}" rx="16" fill="var(--mt-root-bg)" stroke="var(--accent-border)" stroke-width="1.2" />
+        <text x="${rootX + 14}" y="${rootCY - 12}" font-size="15.5" font-weight="700" font-family="var(--font-serif)" fill="var(--mt-root-ink)">${tree.rootTitle}</text>
+        <text x="${rootX + 14}" y="${rootCY + 6}" font-size="11" fill="var(--mt-root-sub)">${tree.rootSub}</text>
+        <rect x="${rootX + 14}" y="${rootCY + 17}" width="${rootBarW}" height="5" rx="2.5" fill="rgba(255,255,255,0.18)" />
+        <rect x="${rootX + 14}" y="${rootCY + 17}" width="${rootFillW}" height="5" rx="2.5" fill="#6EE7B7" />
+      </g>
+    `;
+
+    masterySvgEl.innerHTML = `<g class="mt-edges">${edgesSvg}</g><g class="mt-nodes">${nodesSvg}</g>`;
+
+    // Bind in-place smooth hover / click / keyboard focus on every leaf
+    masterySvgEl.querySelectorAll('[data-leaf-key]').forEach((el) => {
+      const selectLeaf = () => {
+        if (activeLeafKey === el.dataset.leafKey) return;
+        activeLeafKey = el.dataset.leafKey;
+        highlightActiveLeaf(tree);
+      };
+      el.addEventListener('mouseenter', selectLeaf);
+      el.addEventListener('click', selectLeaf);
+      el.addEventListener('focus', selectLeaf);
+    });
+
+    highlightActiveLeaf(tree);
+  }
+
+  renderMasterySwitcher();
+  renderMasteryTree();
+
+  /* ---------- Scenario 4B: Range Switcher + 365-Day Heatmap + Timeline ---------- */
   const rangeData = {
     year: {
       nodes: '312',

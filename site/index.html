@@ -407,7 +407,7 @@
               <!-- Message Thread -->
               <div class="cg-thread" data-cg-thread>
                 <div class="cg-turn-user">
-                  <div class="cg-user-pill">帮我尽量详细记录好 Agent 每一步的运行轨迹，方便复现以及进行针对性的优化。</div>
+                  <div class="cg-user-pill">帮我新增一个：对 codex 每一步运行轨迹的尽量详细的监控，方便复现以及进行针对性的优化。</div>
                 </div>
 
                 <div class="cg-turn-ai">
@@ -570,10 +570,10 @@
         <div class="scenario-block scenario-wide">
           <div class="scenario-head-inline">
             <div>
-              <span class="scenario-kicker">场景四 · 时间轴与每日增长热力图，回头看见自己走过的路</span>
+              <span class="scenario-kicker">场景四 · 知识树全景、热力图与时间轴，回头看见自己走过的路</span>
               <h3>缓解 AI 时代焦虑最好的解药，是亲眼看见自己走过的路</h3>
             </div>
-            <p>切换 <strong>「近一周 / 近一月 / 近一年」</strong> 时间轴，从容回顾每一阶段你问过 AI 哪些<strong>网页、博客、书籍与论文</strong>、又从中真正学会了哪些知识点，同时看见整棵知识树的持续拔节。配合一整年的<strong>每日知识增长热力图</strong>，把看不见的思考变成每天点亮的一格绿意。</p>
+            <p>自由切换不同课程的<strong>知识树掌握度全景图</strong>，一眼看清哪些枝干已经枝繁叶茂、哪些薄弱点还待浇水；再结合一整年的<strong>每日知识增长热力图</strong>与<strong>「近一周 / 近一月 / 近一年」</strong>溯源时间轴，把看不见的思考变成每天点亮的一片森林。</p>
           </div>
 
           <div class="growth-studio" data-growth-studio>
@@ -601,6 +601,37 @@
                   <span class="kpi-label">份沉淀来源</span>
                 </div>
                 <span class="kpi-breakdown" data-kpi-breakdown>42 篇论文 · 68 篇博客 · 15 本书籍 · 130 个网页</span>
+              </div>
+            </div>
+
+            <!-- Interactive Horizontal Organic SVG Mastery Tree -->
+            <div class="mastery-panel" data-mastery-panel>
+              <div class="mastery-head">
+                <div class="mastery-title-wrap">
+                  <span class="mastery-title">个人知识树掌握度全景</span>
+                  <span class="mastery-summary-pill mono" data-mastery-summary>综合掌握 66 · 已点亮 11 / 12 节点</span>
+                </div>
+                <div class="tree-switcher" data-tree-switcher role="tablist" aria-label="切换查看不同课程的知识树"></div>
+              </div>
+
+              <div class="mastery-legend-bar">
+                <span class="mastery-hint">悬停或点击右侧任意概念叶片，高亮对应生长脉络并查看详情</span>
+                <div class="mastery-legend" aria-label="掌握度色阶图例">
+                  <span><i class="mt-dot mt-t0"></i>未接触</span>
+                  <span><i class="mt-dot mt-t1"></i>略有印象</span>
+                  <span><i class="mt-dot mt-t2"></i>熟悉</span>
+                  <span><i class="mt-dot mt-t3"></i>掌握</span>
+                </div>
+              </div>
+
+              <div class="mastery-scroll">
+                <svg class="mastery-svg" viewBox="0 0 980 392" role="img" aria-label="个人知识树掌握度横向枝脉图" data-mastery-svg></svg>
+              </div>
+
+              <div class="mastery-inspector" data-mastery-inspector>
+                <span class="mi-badge" data-mi-badge>掌握 · 85</span>
+                <span class="mi-path" data-mi-path>CS 336 › GPU 硬件与算子优化 › FlashAttention · 在线 Softmax</span>
+                <span class="mi-meta" data-mi-meta>最近更新 12 月 20 日 · 2 条感悟 · 1 条已修正误区</span>
               </div>
             </div>
 
