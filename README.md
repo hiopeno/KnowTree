@@ -148,39 +148,38 @@
   </picture>
 </p>
 
-> **一键复制启动口令**：点击下方代码块**右上角的复制按钮**直接复制发给你的 AI 助手。
+<p><strong>发给你的 AI 助手</strong> &nbsp;<sub>· 点击下方代码块右上角图标即可一键复制</sub></p>
 
 ```text
-请先检查当前本地是否已有 OneTree 仓库：
-https://github.com/hiopeno/KnowTree
-
-如果还没有，先帮我克隆到本地并进入仓库目录。
-然后完整阅读根目录下的 SETUP_FOR_AI.md，
-按里面的步骤帮我完成环境安装与客户端接入，
-并引导我进入个人知识树冷启动初始化，
-由我自己填写个人信息和课程自评。
+请先检查当前本地是否已有 OneTree 仓库（https://github.com/hiopeno/KnowTree）；
+如果还没有，先帮我克隆到本地并进入仓库目录。然后完整阅读根目录下的 SETUP_FOR_AI.md，
+按里面的步骤帮我完成环境安装与客户端接入，并引导我进入个人知识树冷启动初始化，由我自己填写个人信息和课程自评。
 ```
 
 ---
 
-## 联系作者
-
 <div align="center">
 
+<h3>联系作者</h3>
+
 <p>
-  <a href="https://onetree.today"><strong>官网 onetree.today</strong></a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  电话 <code>18888781024</code>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  邮箱 <a href="mailto:hiopeno@qq.com"><code>hiopeno@qq.com</code></a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  微信 <code>hiopeno</code>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  AI 接入文档 <a href="SETUP_FOR_AI.md"><code>SETUP_FOR_AI.md</code></a>
+  <a href="https://onetree.today">
+    <img src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-onetree.today-1B4D3E?style=flat-square&labelColor=24342C" alt="官网 onetree.today" />
+  </a>
+  <a href="tel:18888781024">
+    <img src="https://img.shields.io/badge/%E7%94%B5%E8%AF%9D-18888781024-2E7D5B?style=flat-square&labelColor=24342C" alt="电话 18888781024" />
+  </a>
+  <a href="mailto:hiopeno@qq.com">
+    <img src="https://img.shields.io/badge/%E9%82%AE%E7%AE%B1-hiopeno%40qq.com-2E7D5B?style=flat-square&labelColor=24342C" alt="邮箱 hiopeno@qq.com" />
+  </a>
+  <img src="https://img.shields.io/badge/%E5%BE%AE%E4%BF%A1-hiopeno-2E7D5B?style=flat-square&labelColor=24342C" alt="微信 hiopeno" />
+  <a href="SETUP_FOR_AI.md">
+    <img src="https://img.shields.io/badge/AI%20%E6%8E%A5%E5%85%A5%E6%96%87%E6%A1%A3-SETUP__FOR__AI.md-B76E26?style=flat-square&labelColor=24342C" alt="AI 接入文档 SETUP_FOR_AI.md" />
+  </a>
 </p>
 
 <br />
 
-<sub><b>OneTree</b> · Plant knowledge that compounds.</sub>
+<sub><b>OneTree</b> · 种一棵树，最好的时间是四年前，其次是现在。 · <i>Plant knowledge that compounds.</i></sub>
 
 </div>
