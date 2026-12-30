@@ -8,7 +8,7 @@
 
 <p><strong>种一棵树，最好的时间是四年前，其次是现在。</strong></p>
 
-<p>AI 时代的个人动态知识树 · 静默伴随你与 AI 的每一次对话，把转瞬即逝的启发种成只属于你的长期认知资产。</p>
+<p>AI 时代的个人动态知识树 · 静默伴随你与 AI 的每一次对话、阅读与追问，把转瞬即逝的启发种成只属于你的长期认知资产。</p>
 
 <p>
   <a href="https://onetree.today">
@@ -56,12 +56,13 @@
 
 因为对话会沉底、外包会空心、追新会迷路——你缺的不是更好的工具，而是一棵能沉淀一切的知识树。
 
-| 现在的困扰 | 有了 OneTree 之后 |
-| :--- | :--- |
-| **聊完即忘**<br />每天和 AI 聊几十个问题、划词查一堆概念，关掉窗口却散落一地。 | **边聊边沉淀**<br />在后台静默收拢核心要点、曾踩过的误区、独到感悟与原文出处，每一次对话都算数。 |
-| **高度依赖 AI，自己反而成了局外人**<br />任务全丢给 AI，既不敢插手，也不知如何把关。 | **明确作为「验收者」该懂的知识**<br />结合你的知识树，梳理清楚本次任务中作为验收者必须掌握的核心知识与关键边界。 |
-| **没有方向，大把时间都在瞎忙**<br />面对层出不穷的新概念，茫然不知道该学什么。 | **跟紧同方向大牛的知识树，实时对齐**<br />对照同方向大牛的知识脉络，实时对齐差距、看清下一步最该点亮的节点。 |
-| **只剩焦虑，感觉自己毫无长进**<br />信息流让人眩晕瘫坐，说不清这周、这月、今年究竟收获了什么。 | **亲眼看见自己每天的进步**<br />以时间轴回顾读过的论文、博客、书籍与网页，搭配每日热力图，看见整棵树一点点长高。 |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/why-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/why-light.webp" />
+    <img src="docs/assets/readme/why-light.webp" alt="现在的困扰与有了 OneTree 之后的四组对比" width="100%" />
+  </picture>
+</p>
 
 ---
 
@@ -139,12 +140,25 @@
 
 不需要懂编程，也不需要自己敲任何命令——把一句话交给你的 AI 助手即可：
 
-| `01` 复制启动口令 | `02` 亲自开启冷启动 | `03` 重启客户端，开始种树 |
-| :--- | :--- | :--- |
-| 打开 **Antigravity**、**Codex** 或 **Claude Code**，把下方口令直接发送给它。 | AI 自动完成环境准备与客户端接入，随后引导你亲自填写学习背景、选择课程并完成自评。 | 重启后像平时一样提问、读论文与复盘，你的 OneTree 就会自然生长。 |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/steps-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/steps-light.webp" />
+    <img src="docs/assets/readme/steps-light.webp" alt="三步上手：复制启动口令、亲自开启冷启动、重启客户端开始种树" width="100%" />
+  </picture>
+</p>
+
+> **一键复制启动口令**：点击下方代码块**右上角的复制按钮**直接复制发给你的 AI 助手。
 
 ```text
-请先检查当前本地是否已有 OneTree 仓库（https://github.com/hiopeno/KnowTree）；如果还没有，先帮我克隆到本地并进入仓库目录。然后完整阅读根目录下的 SETUP_FOR_AI.md，按里面的步骤帮我完成环境安装与客户端接入，并引导我进入个人知识树冷启动初始化，由我自己填写个人信息和课程自评。
+请先检查当前本地是否已有 OneTree 仓库：
+https://github.com/hiopeno/KnowTree
+
+如果还没有，先帮我克隆到本地并进入仓库目录。
+然后完整阅读根目录下的 SETUP_FOR_AI.md，
+按里面的步骤帮我完成环境安装与客户端接入，
+并引导我进入个人知识树冷启动初始化，
+由我自己填写个人信息和课程自评。
 ```
 
 ---
@@ -153,9 +167,17 @@
 
 <div align="center">
 
-| 官网体验 | 电话 | 邮箱 | 微信（wxid） | AI 接入文档 |
-| :---: | :---: | :---: | :---: | :---: |
-| [onetree.today](https://onetree.today) | `18888781024` | `hiopeno@qq.com` | `hiopeno` | [`SETUP_FOR_AI.md`](SETUP_FOR_AI.md) |
+<p>
+  <a href="https://onetree.today"><strong>官网 onetree.today</strong></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  电话 <code>18888781024</code>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  邮箱 <a href="mailto:hiopeno@qq.com"><code>hiopeno@qq.com</code></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  微信 <code>hiopeno</code>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  AI 接入文档 <a href="SETUP_FOR_AI.md"><code>SETUP_FOR_AI.md</code></a>
+</p>
 
 <br />
 
